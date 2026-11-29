@@ -10,7 +10,7 @@ const contactFormSelector = '.jContactForm, .jDnDStaffContactForm'
 // scrollTop.
 window.App = window.App || {}
 App.initContactSelect2 = function () {
-  $('select.select2').each(function () {
+  $(contactFormSelector).find('select.select2').each(function () {
     const $select = $(this)
     const $modalContent = $select.closest('.modal-content')
     $select.select2({ dropdownParent: $modalContent.length ? $modalContent : $select.closest('form') })
