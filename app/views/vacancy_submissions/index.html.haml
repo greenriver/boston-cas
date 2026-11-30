@@ -57,7 +57,7 @@
                       = bedrooms
                 - changes_requested = submission.changes_requested_display
                 - change_class = changes_requested.length > 1 ? 'text-danger' : ''
-                %td{ class: change_class }= truncate(changes_requested, length:50, separator: ' ')
+                %td{ class: change_class, style: 'max-width: 25rem' }= changes_requested
           - else
             %tr
               %td{colspan: 8} No vacancy submissions found.
