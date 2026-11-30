@@ -15,3 +15,8 @@
       $(this).closest('form').trigger('submit');
       $('.modal:visible .btn-close').trigger('click');
     });
+
+- unless ajax_modal_request?
+  = content_for :page_js do
+    :javascript
+      App.initContactSelect2();
