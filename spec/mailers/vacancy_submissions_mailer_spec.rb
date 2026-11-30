@@ -74,17 +74,51 @@ RSpec.describe VacancySubmissionsMailer, type: :mailer do
       expect(mail.subject).to eq('Changes requested on your vacancy submission')
     end
 
-    it 'includes the changes-requested intro without leaking the reviewer note body' do
+    it 'includes the intro, link, and the reviewer note as a quote in the text part' do
       body = mail.text_part.body.to_s
       expect(body).to include('Changes have been requested on your vacancy submission before it can be approved.')
       expect(body).to include("/vacancy_submissions/#{submission.id}")
-      expect(body).not_to include('Please add the elevator details.')
-      expect(body).not_to include('Requested changes')
+      expect(body).to include("**Requested changes:**\n\n> Please add the elevator details.")
     end
 
-    it 'does not render the reviewer note in the html part' do
+    it 'renders the reviewer note as a blockquote in the html part' do
       html = mail.html_part.body.to_s
-      expect(html).not_to include('Please add the elevator details.')
+      expect(html).to match(/<blockquote>\s*<p>Please add the elevator details\.<\/p>\s*<\/blockquote>/)
+    end
+
+    it 'uses the most recent reviewer note when the submission was returned more than once' do
+      submission.vacancy_submission_notes.create!(
+        user: reviewer,
+        note_type: 'reviewer_note',
+        body: 'Also add the parking details.',
+      )
+
+      body = mail.text_part.body.to_s
+      expect(body).to include('> Also add the parking details.')
+      expect(body).not_to include('Please add the elevator details.')
+    end
+
+    it 'quotes every line of a multi-line note' do
+      submission.vacancy_submission_notes.create!(
+        user: reviewer,
+        note_type: 'reviewer_note',
+        body: "First line.\r\nSecond line.",
+      )
+
+      body = mail.text_part.body.to_s
+      expect(body).to include("> First line.\n> Second line.")
+    end
+
+    it 'escapes HTML in the reviewer note in the html part' do
+      submission.vacancy_submission_notes.create!(
+        user: reviewer,
+        note_type: 'reviewer_note',
+        body: '<img src="https://evil.example/x.png"> fix it',
+      )
+
+      html = mail.html_part.body.to_s
+      expect(html).not_to include('<img')
+      expect(html).to include('&lt;img')
     end
   end
 end

@@ -50,8 +50,6 @@ class VacancySubmissionsMailer < DatabaseMailer
     ].join("\n")
   end
 
-  # Intentionally omits the reviewer's free-text note: it may contain
-  # human-entered PII, so we link back to the app rather than emailing it.
   def changes_requested_body
     [
       Translation.translate('Changes have been requested on your vacancy submission before it can be approved.'),
@@ -59,8 +57,25 @@ class VacancySubmissionsMailer < DatabaseMailer
       "- **#{Translation.translate('Program')}:** #{program_name}",
       "- **#{Translation.translate('Reviewer')}:** #{reviewer_name}",
       '',
+      "**#{Translation.translate('Requested changes')}:**",
+      '',
+      requested_changes_quote,
+      '',
       "[#{Translation.translate('View submission')}](#{@url})",
     ].join("\n")
+  end
+
+  # The note is entered by CAS staff with review access, which meets
+  # render_markdown's trusted-author requirement; its escape_html keeps any
+  # HTML in the note inert.
+  def requested_changes_quote
+    note = last_reviewer_note&.body.presence || '—'
+    note.lines(chomp: true).map { |line| "> #{line}".rstrip }.join("\n")
+  end
+
+  def last_reviewer_note
+    @submission.vacancy_submission_notes.
+      select { |n| n.note_type == 'reviewer_note' }.last
   end
 
   def program_name
@@ -72,7 +87,6 @@ class VacancySubmissionsMailer < DatabaseMailer
   end
 
   def reviewer_name
-    @submission.vacancy_submission_notes.
-      select { |n| n.note_type == 'reviewer_note' }.last&.user&.name.presence || 'the CAS Admin'
+    last_reviewer_note&.user&.name.presence || 'the CAS Admin'
   end
 end
