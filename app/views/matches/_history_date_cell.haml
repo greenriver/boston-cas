@@ -1,0 +1,7 @@
+%td.history--date
+  - date_text = event.timestamp.try(:strftime, '%m/%d/%Y')
+  - tooltip = event.timestamp_tooltip
+  - if tooltip.present?
+    %span{tabindex: 0, data: {bs_toggle: 'tooltip', bs_placement: 'top', bs_title: tooltip}}= date_text
+  - else
+    = date_text
