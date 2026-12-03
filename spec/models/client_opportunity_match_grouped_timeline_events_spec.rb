@@ -17,14 +17,11 @@ RSpec.describe ClientOpportunityMatch, type: :model do
     let(:author) { create(:contact) }
     let(:contact_x) { create(:contact).tap { |c| create(:user, contact: c) } }
     let(:contact_y) { create(:contact).tap { |c| create(:user, contact: c) } }
+    let(:contact_w) { create(:contact).tap { |c| create(:user, contact: c) } }
     let(:contact_z) { create(:contact).tap { |c| create(:user, contact: c) } }
 
     around do |example|
       travel_to(Time.zone.local(2026, 3, 4, 9, 0, 0)) { example.run }
-    end
-
-    before do
-      ActiveJob::Base.queue_adapter = :test
     end
 
     def add_note(text)
@@ -49,6 +46,10 @@ RSpec.describe ClientOpportunityMatch, type: :model do
       add_note('first')
       travel 1.second
       email_note('first', contact_x, contact_y)
+      travel_to(Time.zone.local(2026, 3, 4, 12, 0, 0))
+      create(:match_note, match: create(:client_opportunity_match, match_route: route), contact: author)
+      travel_to(Time.zone.local(2026, 3, 4, 13, 0, 0))
+      email_note('first', contact_w)
       travel_to(Time.zone.local(2026, 3, 4, 14, 0, 0))
       note_b = add_note('second')
       travel 1.second
@@ -57,7 +58,7 @@ RSpec.describe ClientOpportunityMatch, type: :model do
       rows = note_sent_rows
 
       expect(rows.map { |row| row.contacts.map(&:id) }).to contain_exactly(
-        contain_exactly(contact_x.id, contact_y.id),
+        contain_exactly(contact_x.id, contact_y.id, contact_w.id),
         [contact_z.id],
       )
       row_b = rows.find { |row| row.contacts == [contact_z] }
@@ -92,20 +93,24 @@ RSpec.describe ClientOpportunityMatch, type: :model do
     end
 
     it 'still collapses same-day deliveries of one non-note notification into one row' do
+      add_note('earlier')
+      travel 1.second
       [contact_x, contact_y].each do |contact|
         notification = Notifications::MatchInitiationForManualNotification.create!(match: match, recipient: contact)
         notification.record_delivery_event!
         travel 1.second
       end
+      email_note('earlier', contact_z)
 
       rows = fresh_rows.select { |row| row.name == Notifications::MatchInitiationForManualNotification.new.event_label }
 
       expect(rows.size).to eq(1)
       expect(rows.first.grouped).to be(true)
       expect(rows.first.contacts).to contain_exactly(contact_x, contact_y)
+      expect(note_sent_rows.map(&:contacts)).to eq([[contact_z]])
     end
 
-    it 'renders a note email whose notification row is missing' do
+    it 'keeps the contact of a note email whose notification row is missing, in its own date-keyed row' do
       add_note('first')
       travel 1.second
       email_note('first', contact_x)
@@ -115,7 +120,7 @@ RSpec.describe ClientOpportunityMatch, type: :model do
 
       rows = fresh_rows.select { |row| row.event.is_a?(MatchEvents::NotificationDelivery) }
 
-      expect(rows.map { |row| row.contacts.map(&:id) }.flatten).to contain_exactly(contact_x.id, contact_y.id)
+      expect(rows.map { |row| row.contacts.map(&:id) }).to contain_exactly([contact_x.id], [contact_y.id])
     end
   end
 end

@@ -1,10 +1,5 @@
 %tr.history-row{data: event.history_row_metadata}
-  %td.history--date
-    - date_text = event.timestamp.try(:strftime, '%m/%d/%Y')
-    - if event.timestamp_tooltip.present?
-      %span{tabindex: 0, data: {bs_toggle: 'tooltip', bs_placement: 'top', bs_title: event.timestamp_tooltip}}= date_text
-    - else
-      = date_text
+  = render 'matches/history_date_cell', event: event
   %td.history--event-name
     = event.name
     - if event.client_last_seen.present?

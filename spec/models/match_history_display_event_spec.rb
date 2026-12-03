@@ -60,7 +60,7 @@ RSpec.describe MatchHistoryDisplayEvent, type: :model do
 
   describe '#timestamp_tooltip' do
     def event_at(time)
-      instance_double('MatchEvent', timestamp: time)
+      instance_double('MatchEvents::Base', timestamp: time)
     end
 
     it 'shows date, time, and zone for an ungrouped event' do
