@@ -96,6 +96,10 @@ RSpec.describe VacancySubmissionsMailer, type: :mailer do
       body = mail.text_part.body.to_s
       expect(body).to include('> Also add the parking details.')
       expect(body).not_to include('Please add the elevator details.')
+
+      html = mail.html_part.body.to_s
+      expect(html).to include('Also add the parking details.')
+      expect(html).not_to include('Please add the elevator details.')
     end
 
     it 'quotes the reviewer note with the latest created_at, regardless of insert order' do
@@ -112,6 +116,12 @@ RSpec.describe VacancySubmissionsMailer, type: :mailer do
       expect(body).to include('Rev Iewer')
       expect(body).not_to include('Older request.')
       expect(body).not_to include('Old Reviewer')
+
+      html = mail.html_part.body.to_s
+      expect(html).to include('Please add the elevator details.')
+      expect(html).to include('Rev Iewer')
+      expect(html).not_to include('Older request.')
+      expect(html).not_to include('Old Reviewer')
     end
 
     it 'quotes every line of a multi-line note' do
@@ -123,6 +133,25 @@ RSpec.describe VacancySubmissionsMailer, type: :mailer do
 
       body = mail.text_part.body.to_s
       expect(body).to include("> First line.\n> Second line.")
+
+      html = mail.html_part.body.to_s
+      expect(html).to match(/<blockquote>\s*<p>First line\.\n<br \/>Second line\.<\/p>\s*<\/blockquote>/)
+    end
+
+    it 'shows Markdown syntax in the reviewer note literally in the html part' do
+      submission.vacancy_submission_notes.create!(
+        user: reviewer,
+        note_type: 'reviewer_note',
+        body: "Change rent from 5*2 to 5*3 for unit_a and unit_b.\r\n#2 bathroom\r\n[View submission](https://other.example)",
+      )
+
+      html = mail.html_part.body.to_s
+      expect(html).to include('Change rent from 5*2 to 5*3 for unit_a and unit_b.')
+      expect(html).to include('#2 bathroom')
+      expect(html).to include('[View submission](https://other.example)')
+      expect(html).not_to include('<em>')
+      expect(html).not_to include('<h1>')
+      expect(html).not_to include('href="https://other.example"')
     end
 
     it 'escapes HTML in the reviewer note in the html part' do

@@ -27,7 +27,10 @@ class VacancySubmissionsMailer < DatabaseMailer
 
   def changes_requested(vacancy_submission, submitter)
     setup(vacancy_submission, submitter)
-    @body = changes_requested_body
+    @intro = changes_requested_intro
+    @note = latest_reviewer_note&.body.presence || '—'
+    @outro = view_submission_link
+    @body = [@intro, '', requested_changes_quote, '', @outro].join("\n")
     mail to: submitter.email, subject: Translation.translate('Changes requested on your vacancy submission')
   end
 
@@ -46,11 +49,11 @@ class VacancySubmissionsMailer < DatabaseMailer
       "- **#{Translation.translate('Program')}:** #{program_name}",
       "- **#{Translation.translate('Submitted by')}:** #{submitter_name}",
       '',
-      "[#{Translation.translate('View submission')}](#{@url})",
+      view_submission_link,
     ].join("\n")
   end
 
-  def changes_requested_body
+  def changes_requested_intro
     [
       Translation.translate('Changes have been requested on your vacancy submission before it can be approved.'),
       '',
@@ -58,19 +61,15 @@ class VacancySubmissionsMailer < DatabaseMailer
       "- **#{Translation.translate('Reviewer')}:** #{reviewer_name}",
       '',
       "**#{Translation.translate('Requested changes')}:**",
-      '',
-      requested_changes_quote,
-      '',
-      "[#{Translation.translate('View submission')}](#{@url})",
     ].join("\n")
   end
 
-  # The note is entered by CAS staff with review access, which meets
-  # render_markdown's trusted-author requirement; its escape_html keeps any
-  # HTML in the note inert.
+  def view_submission_link
+    "[#{Translation.translate('View submission')}](#{@url})"
+  end
+
   def requested_changes_quote
-    note = latest_reviewer_note&.body.presence || '—'
-    note.lines(chomp: true).map { |line| "> #{line}".rstrip }.join("\n")
+    @note.lines(chomp: true).map { |line| "> #{line}".rstrip }.join("\n")
   end
 
   def latest_reviewer_note
