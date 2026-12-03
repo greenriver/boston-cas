@@ -37,6 +37,25 @@ class MatchHistoryDisplayEvent
     @event.timestamp
   end
 
+  TOOLTIP_DATE_TIME_FORMAT = '%m/%d/%Y %-l:%M:%S %p'
+  TOOLTIP_TIME_FORMAT = '%-l:%M:%S %p'
+
+  # Full timestamp for the date cell; grouped events show earliest to latest.
+  def timestamp_tooltip
+    times = @events.map(&:timestamp).compact
+    return nil if times.empty?
+
+    first, last = times.minmax
+    zone = ->(t) { t.strftime('%Z') }
+    return "#{first.strftime(TOOLTIP_DATE_TIME_FORMAT)} #{zone.call(first)}" if first == last
+
+    if first.to_date == last.to_date
+      "#{first.strftime(TOOLTIP_DATE_TIME_FORMAT)} – #{last.strftime(TOOLTIP_TIME_FORMAT)} #{zone.call(last)}"
+    else
+      "#{first.strftime(TOOLTIP_DATE_TIME_FORMAT)} #{zone.call(first)} – #{last.strftime(TOOLTIP_DATE_TIME_FORMAT)} #{zone.call(last)}"
+    end
+  end
+
   def date
     timestamp.try(:to_date)
   end
