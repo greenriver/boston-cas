@@ -47,7 +47,7 @@ class MatchHistoryDisplayEvent
 
     first, last = times.minmax
     zone = ->(t) { t.strftime('%Z') }
-    return "#{first.strftime(TOOLTIP_DATE_TIME_FORMAT)} #{zone.call(first)}" if first == last
+    return "#{first.strftime(TOOLTIP_DATE_TIME_FORMAT)} #{zone.call(first)}" if first.change(usec: 0) == last.change(usec: 0)
 
     if first.to_date == last.to_date
       "#{first.strftime(TOOLTIP_DATE_TIME_FORMAT)} – #{last.strftime(TOOLTIP_TIME_FORMAT)} #{zone.call(last)}"

@@ -97,6 +97,15 @@ RSpec.describe MatchHistoryDisplayEvent, type: :model do
       expect(display_event.timestamp_tooltip).to eq("03/04/2026 1:05:09 PM #{t.strftime('%Z')}")
     end
 
+    it 'shows a single time when grouped events fall in the same second with different microseconds' do
+      t = Time.zone.local(2026, 3, 4, 13, 5, 9)
+      one = event_at(t)
+      two = event_at(t + 0.25.seconds)
+      display_event = described_class.new(event: one, events: [one, two])
+
+      expect(display_event.timestamp_tooltip).to eq("03/04/2026 1:05:09 PM #{t.strftime('%Z')}")
+    end
+
     it 'is nil when the event has no timestamp' do
       display_event = described_class.new(event: event_at(nil))
 
