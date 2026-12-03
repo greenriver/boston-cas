@@ -98,6 +98,22 @@ RSpec.describe VacancySubmissionsMailer, type: :mailer do
       expect(body).not_to include('Please add the elevator details.')
     end
 
+    it 'quotes the reviewer note with the latest created_at, regardless of insert order' do
+      other_reviewer = create :user, first_name: 'Old', last_name: 'Reviewer'
+      submission.vacancy_submission_notes.create!(
+        user: other_reviewer,
+        note_type: 'reviewer_note',
+        body: 'Older request.',
+        created_at: 1.hour.ago,
+      )
+
+      body = mail.text_part.body.to_s
+      expect(body).to include('> Please add the elevator details.')
+      expect(body).to include('Rev Iewer')
+      expect(body).not_to include('Older request.')
+      expect(body).not_to include('Old Reviewer')
+    end
+
     it 'quotes every line of a multi-line note' do
       submission.vacancy_submission_notes.create!(
         user: reviewer,

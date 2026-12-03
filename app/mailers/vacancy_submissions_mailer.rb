@@ -69,13 +69,14 @@ class VacancySubmissionsMailer < DatabaseMailer
   # render_markdown's trusted-author requirement; its escape_html keeps any
   # HTML in the note inert.
   def requested_changes_quote
-    note = last_reviewer_note&.body.presence || '—'
+    note = latest_reviewer_note&.body.presence || '—'
     note.lines(chomp: true).map { |line| "> #{line}".rstrip }.join("\n")
   end
 
-  def last_reviewer_note
-    @submission.vacancy_submission_notes.
-      select { |n| n.note_type == 'reviewer_note' }.last
+  def latest_reviewer_note
+    return @latest_reviewer_note if defined?(@latest_reviewer_note)
+
+    @latest_reviewer_note = @submission.latest_reviewer_note
   end
 
   def program_name
@@ -87,6 +88,6 @@ class VacancySubmissionsMailer < DatabaseMailer
   end
 
   def reviewer_name
-    last_reviewer_note&.user&.name.presence || 'the CAS Admin'
+    latest_reviewer_note&.user&.name.presence || 'the CAS Admin'
   end
 end
