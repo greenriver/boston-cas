@@ -74,17 +74,96 @@ RSpec.describe VacancySubmissionsMailer, type: :mailer do
       expect(mail.subject).to eq('Changes requested on your vacancy submission')
     end
 
-    it 'includes the changes-requested intro without leaking the reviewer note body' do
+    it 'includes the intro, link, and the reviewer note as a quote in the text part' do
       body = mail.text_part.body.to_s
       expect(body).to include('Changes have been requested on your vacancy submission before it can be approved.')
       expect(body).to include("/vacancy_submissions/#{submission.id}")
-      expect(body).not_to include('Please add the elevator details.')
-      expect(body).not_to include('Requested changes')
+      expect(body).to include("**Requested changes:**\n\n> Please add the elevator details.")
     end
 
-    it 'does not render the reviewer note in the html part' do
+    it 'renders the reviewer note as a blockquote in the html part' do
       html = mail.html_part.body.to_s
+      expect(html).to match(/<blockquote>\s*<p>Please add the elevator details\.<\/p>\s*<\/blockquote>/)
+    end
+
+    it 'uses the most recent reviewer note when the submission was returned more than once' do
+      submission.vacancy_submission_notes.create!(
+        user: reviewer,
+        note_type: 'reviewer_note',
+        body: 'Also add the parking details.',
+      )
+
+      body = mail.text_part.body.to_s
+      expect(body).to include('> Also add the parking details.')
+      expect(body).not_to include('Please add the elevator details.')
+
+      html = mail.html_part.body.to_s
+      expect(html).to include('Also add the parking details.')
       expect(html).not_to include('Please add the elevator details.')
+    end
+
+    it 'quotes the reviewer note with the latest created_at, regardless of insert order' do
+      other_reviewer = create :user, first_name: 'Old', last_name: 'Reviewer'
+      submission.vacancy_submission_notes.create!(
+        user: other_reviewer,
+        note_type: 'reviewer_note',
+        body: 'Older request.',
+        created_at: 1.hour.ago,
+      )
+
+      body = mail.text_part.body.to_s
+      expect(body).to include('> Please add the elevator details.')
+      expect(body).to include('Rev Iewer')
+      expect(body).not_to include('Older request.')
+      expect(body).not_to include('Old Reviewer')
+
+      html = mail.html_part.body.to_s
+      expect(html).to include('Please add the elevator details.')
+      expect(html).to include('Rev Iewer')
+      expect(html).not_to include('Older request.')
+      expect(html).not_to include('Old Reviewer')
+    end
+
+    it 'quotes every line of a multi-line note' do
+      submission.vacancy_submission_notes.create!(
+        user: reviewer,
+        note_type: 'reviewer_note',
+        body: "First line.\r\nSecond line.",
+      )
+
+      body = mail.text_part.body.to_s
+      expect(body).to include("> First line.\n> Second line.")
+
+      html = mail.html_part.body.to_s
+      expect(html).to match(/<blockquote>\s*<p>First line\.\n<br \/>Second line\.<\/p>\s*<\/blockquote>/)
+    end
+
+    it 'shows Markdown syntax in the reviewer note literally in the html part' do
+      submission.vacancy_submission_notes.create!(
+        user: reviewer,
+        note_type: 'reviewer_note',
+        body: "Change rent from 5*2 to 5*3 for unit_a and unit_b.\r\n#2 bathroom\r\n[View submission](https://other.example)",
+      )
+
+      html = mail.html_part.body.to_s
+      expect(html).to include('Change rent from 5*2 to 5*3 for unit_a and unit_b.')
+      expect(html).to include('#2 bathroom')
+      expect(html).to include('[View submission](https://other.example)')
+      expect(html).not_to include('<em>')
+      expect(html).not_to include('<h1>')
+      expect(html).not_to include('href="https://other.example"')
+    end
+
+    it 'escapes HTML in the reviewer note in the html part' do
+      submission.vacancy_submission_notes.create!(
+        user: reviewer,
+        note_type: 'reviewer_note',
+        body: '<img src="https://evil.example/x.png"> fix it',
+      )
+
+      html = mail.html_part.body.to_s
+      expect(html).not_to include('<img')
+      expect(html).to include('&lt;img')
     end
   end
 end
