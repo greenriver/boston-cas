@@ -161,7 +161,11 @@ class VacancySubmission < ApplicationRecord
   def changes_requested_display
     return '—' if status != 'return_changes_requested'
 
-    vacancy_submission_notes.select { |n| n.note_type == 'reviewer_note' }.last&.body || '—'
+    latest_reviewer_note&.body || '—'
+  end
+
+  def latest_reviewer_note
+    vacancy_submission_notes.reviewer_notes.chronological.last
   end
 
   # Reviewers can approve from either queue state — including return_changes_requested —
