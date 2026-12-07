@@ -670,25 +670,43 @@ class ClientOpportunityMatch < ApplicationRecord
   end
 
   def grouped_timeline_events
-    events = timeline_events
-    notification_deliveries, others = events.partition { |e| e.is_a?(MatchEvents::NotificationDelivery) }
+    @grouped_timeline_events ||= begin
+      events = timeline_events
+      notification_deliveries, others = events.partition { |e| e.is_a?(MatchEvents::NotificationDelivery) }
 
-    display_events = others.map { |e| MatchHistoryDisplayEvent.new(event: e) }
+      display_events = others.map { |e| MatchHistoryDisplayEvent.new(event: e) }
 
-    grouped = notification_deliveries.group_by do |e|
-      [
-        e.notification&.class&.name,
-        e.notification&.decision&.id,
-        e.created_at&.to_date,
-      ]
+      note_boundaries = nil
+      grouped = notification_deliveries.group_by do |e|
+        if e.notification.is_a?(Notifications::NoteSent)
+          note_boundaries ||= MatchEvents::Note.with_deleted.where(match_id: id).order(:created_at, :id).pluck(:id, :created_at)
+          note_id = preceding_note_id(note_boundaries, e.created_at)
+          next ['Notifications::NoteSent', :note, note_id] if note_id
+        end
+
+        [
+          e.notification&.class&.name,
+          e.notification&.decision&.id,
+          e.created_at&.to_date,
+        ]
+      end
+
+      grouped.each_value do |group|
+        first = group.min_by(&:created_at)
+        display_events << MatchHistoryDisplayEvent.new(event: first, events: group)
+      end
+
+      display_events.sort_by(&:timestamp).reverse
     end
+  end
 
-    grouped.each_value do |group|
-      first = group.min_by(&:created_at)
-      display_events << MatchHistoryDisplayEvent.new(event: first, events: group)
-    end
+  # Id of the latest note created at or before the timestamp. Boundaries are [id, created_at] sorted ascending.
+  private def preceding_note_id(boundaries, timestamp)
+    return nil unless timestamp
 
-    display_events.sort_by(&:timestamp).reverse
+    index = boundaries.bsearch_index { |_, created_at| created_at > timestamp }
+    last = index.nil? ? boundaries.size - 1 : index - 1
+    last.negative? ? nil : boundaries[last].first
   end
 
   def can_create_overall_note? contact

@@ -49,9 +49,10 @@ class Translation < ApplicationRecord
     import!(to_add)
   end
 
-  # All known translations
-  # Please insert new translations in alphabetical order and run:
-  # Translation.maintain_keys
+  # Keys seeded by maintain_keys (run from db/seeds.rb). New keys don't need to
+  # be added here: translate creates a missing key the first time it's used.
+  # Add a key only if translators need to edit its text before the app first
+  # renders it.
   def self.known_translations
     [
       '3D. Total # of Boston Homeless Nights',

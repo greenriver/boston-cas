@@ -13,7 +13,8 @@ jobs:
     name: Rubocop
     # Containers must run in Linux based operating systems
     runs-on: ubuntu-24.04
-
+    permissions:
+      contents: read
     # Docker Hub image that the job executes in
     container: ruby:4.0.10-slim-bookworm
     steps:
