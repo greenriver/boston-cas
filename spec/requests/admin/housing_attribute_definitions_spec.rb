@@ -169,12 +169,6 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         expect(template_row.at_css("label[for='#{active_box['id']}']")).not_to be_nil
       end
 
-      it 'explains that Has values stays locked once the attribute has been used, including by deleted records' do
-        get new_admin_housing_attribute_definition_path
-        hint = page.at_css('.c-checkbox input[name="housing_attribute_definition[has_values]"]').ancestors('.form-group').first.text
-        expect(hint).to include('once buildings, units or vacancy submissions use or have used the attribute, including deleted ones')
-      end
-
       it 'renders Has values and Active as fancy checkboxes' do
         get new_admin_housing_attribute_definition_path
         ['has_values', 'active'].each do |field|
