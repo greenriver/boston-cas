@@ -30,10 +30,6 @@ module HousingAttributeDefinitions
       @definition = definition
     end
 
-    def count
-      MODELS.sum { |type, model| model.where(id: held_ids(type)).count } + VacancySubmission.holding_housing_attribute_definition(@definition.id).count
-    end
-
     def entries(page: 1, per: 50)
       stubs = ordered_stubs
       page_stubs = Kaminari.paginate_array(stubs).page(page).per(per).to_a

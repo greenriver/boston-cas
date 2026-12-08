@@ -19,5 +19,5 @@ App.remoteSelectLoad.init = (root) =>
       if $select.hasClass('select2')
         $modalContent = $select.closest('.modal-content')
         dropdownParent = if $modalContent.length then $modalContent else $select.parent()
-        $select.select2('destroy')
+        $select.select2('destroy') if $select.hasClass('select2-hidden-accessible')
         new App.Form.Select2Input this, { placeholder: original_placeholder, dropdownParent: dropdownParent }
