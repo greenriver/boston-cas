@@ -111,6 +111,13 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
     end
 
     describe 'GET edit' do
+      it 'generates integer keys for new value rows' do
+        get edit_admin_housing_attribute_definition_path(create(:housing_attribute_definition, has_values: true))
+
+        expect(response.body).to include('String(nextIndex++)')
+        expect(response.body).not_to include("'new_'")
+      end
+
       it 'escapes HTML in definition, value and group names' do
         definition = create(:housing_attribute_definition, name: '<script>alert(1)</script>', group_name: '<b>Grp</b>', has_values: true)
         create(:housing_attribute_definition_value, definition: definition, value: '<img src=x onerror=alert(2)>')
@@ -125,6 +132,19 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
     end
 
     describe 'POST create' do
+      it 'saves values sent under a large integer key, as the Add value button generates' do
+        expect do
+          post admin_housing_attribute_definitions_path, params: {
+            housing_attribute_definition: {
+              name: 'Pets', group_name: 'Unit', has_values: '1', active: '1',
+              definition_values_attributes: { '1796737599767' => { value: 'Cats', sort_order: 0, active: '1' } }
+            },
+          }
+        end.to change(HousingAttributeDefinitionValue, :count).by(1)
+
+        expect(HousingAttributeDefinition.find_by!(name: 'Pets').definition_values.map(&:value)).to eq(['Cats'])
+      end
+
       it 'creates a definition with values and applicability' do
         expect do
           post admin_housing_attribute_definitions_path, params: {
@@ -197,6 +217,18 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         expect(version.whodunnit).to eq(admin.id.to_s)
       ensure
         PaperTrail.enabled = false
+      end
+
+      it 'saves a new value sent under a large integer key, as the Add value button generates' do
+        definition.update!(has_values: true)
+
+        expect do
+          patch admin_housing_attribute_definition_path(definition), params: {
+            housing_attribute_definition: { definition_values_attributes: { '1796737599767' => { value: 'Garage', sort_order: 0, active: '1' } } },
+          }
+        end.to change { definition.definition_values.count }.by(1)
+
+        expect(definition.definition_values.reload.map(&:value)).to eq(['Garage'])
       end
 
       it 'renames, reorders and deactivates values without destroying them' do
