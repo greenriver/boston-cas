@@ -48,9 +48,7 @@ module Admin
       result = merge_value? ? merge_values : merge_definitions
       redirect_to admin_housing_attribute_definitions_path, notice: merge_notice(result) if result
     rescue HousingAttributeDefinitions::Merge::Error => e
-      @merge_error = e.message
-      load_merge_form
-      render :merge_form, status: :unprocessable_entity
+      render_merge_error(e.message)
     end
 
     private def merge_value?
@@ -59,21 +57,27 @@ module Admin
 
     private def merge_values
       source = @definition.definition_values.find(params[:source_value_id])
-      target = @definition.definition_values.find(params[:target_value_id])
+      target = @definition.definition_values.find_by(id: params[:target_value_id])
+      return render_merge_error('Choose a value to merge into.') if target.nil?
+
       HousingAttributeDefinitions::Merge.values(source: source, target: target)
     end
 
     private def merge_definitions
-      target = HousingAttributeDefinition.find(params[:target_id])
+      target = HousingAttributeDefinition.find_by(id: params[:target_id])
+      return render_merge_error('Choose an attribute to merge into.') if target.nil?
+
       target_value = HousingAttributeDefinitionValue.find_by(id: params[:target_value_id]) if params[:target_value_id].present?
-      if HousingAttributeDefinitions::Merge.needs_target_value?(source: @definition, target: target) && target_value.nil?
-        @merge_error = 'Choose a value to give the moved rows.'
-        load_merge_form
-        render :merge_form, status: :unprocessable_entity
-        return
-      end
+      return render_merge_error('Choose a value to give the moved rows.') if HousingAttributeDefinitions::Merge.needs_target_value?(source: @definition, target: target) && target_value.nil?
 
       HousingAttributeDefinitions::Merge.definitions(source: @definition, target: target, target_value: target_value)
+    end
+
+    private def render_merge_error(message)
+      @merge_error = message
+      load_merge_form
+      render :merge_form, status: :unprocessable_entity
+      nil
     end
 
     private def merge_notice(result)

@@ -23,7 +23,10 @@ class UnitForBuildingController < ApplicationController
       flash[:notice] = unit_link_message(@unit, 'created')
       redirect_to program_sub_program_vouchers_path(program_id: params[:program_id].to_i, sub_program_id: params[:sub_program_id].to_i)
     else
-      flash[:error] = @unit.errors.full_messages.to_sentence
+      flash.now[:error] = @unit.errors.full_messages.to_sentence
+      @buildings = building_scope
+      @units = []
+      render :new, status: :unprocessable_entity
     end
   end
 

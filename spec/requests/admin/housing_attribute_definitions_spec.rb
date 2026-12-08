@@ -312,6 +312,30 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         expect(row.reload.definition_id).to eq(source.id)
       end
 
+      it 're-renders the merge form when no target is given' do
+        row = create(:housing_attribute, housingable: create(:building), definition: source)
+
+        post merge_admin_housing_attribute_definition_path(source)
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response).to render_template(:merge_form)
+        expect(response.body).to include('Choose an attribute to merge into.')
+        expect(row.reload.definition_id).to eq(source.id)
+      end
+
+      it 're-renders the merge form when no target value is given for a value merge' do
+        valued = create(:housing_attribute_definition, :with_values, name: 'Sized')
+        one = valued.definition_values.ordered.first
+        row = create(:housing_attribute, housingable: create(:building), definition: valued, definition_value: one)
+
+        post merge_admin_housing_attribute_definition_path(valued), params: { source_value_id: one.id }
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.body).to include('Choose a value to merge into.')
+        expect(row.reload.definition_value_id).to eq(one.id)
+        expect(HousingAttributeDefinitionValue.find_by(id: one.id)).to be_present
+      end
+
       it 're-renders the merge form when a value is needed and missing' do
         valued = create(:housing_attribute_definition, :with_values, name: 'Sized')
         row = create(:housing_attribute, housingable: create(:building), definition: source)
@@ -355,7 +379,8 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
 
         post merge_admin_housing_attribute_definition_path(valued), params: { source_value_id: valued.definition_values.first.id, target_value_id: stray.id }
 
-        expect(response).to have_http_status(:not_found)
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.body).to include('Choose a value to merge into.')
         expect(valued.definition_values.count).to eq(2)
       end
     end

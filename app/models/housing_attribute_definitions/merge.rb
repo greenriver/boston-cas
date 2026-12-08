@@ -126,7 +126,7 @@ module HousingAttributeDefinitions
         end
 
         counts[:valued_moved] += 1 if row.definition_value_id
-        # Imported rows can hold a blank value that fails validation; the move does not change that.
+        # Skips validation so a move cannot fail on a row that was already invalid before the merge.
         row.assign_attributes(definition_id: definition.id, definition_value_id: new_value_id)
         row.save!(validate: false)
         counts[:rows_moved] += 1
