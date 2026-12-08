@@ -24,6 +24,7 @@ class HousingAttributeDefinition < ApplicationRecord
   validate :values_only_when_has_values
 
   scope :active, -> { where(active: true) }
+  scope :offerable, -> { where(has_values: false).or(where(id: HousingAttributeDefinitionValue.where(active: true).select(:definition_id))) }
   scope :ordered, -> { order(:sort_order, Arel.sql('lower(housing_attribute_definitions.name)')) }
 
   # Keeps definitions with no rule for a field, or with a rule matching the
@@ -41,6 +42,11 @@ class HousingAttributeDefinition < ApplicationRecord
     relation.ordered.to_a.group_by(&:group_name).sort_by do |group_name, definitions|
       [definitions.map(&:sort_order).min, group_name.downcase]
     end
+  end
+
+  # Callers should includes(:definition_values) first.
+  def offerable_values(held_ids = [])
+    definition_values.select { |value| value.active? || held_ids.include?(value.id) }
   end
 
   def in_use?
@@ -67,14 +73,7 @@ class HousingAttributeDefinition < ApplicationRecord
   private
 
   def in_vacancy_drafts?
-    VacancySubmission.where(<<~SQL.squish, id).exists?
-      EXISTS (
-        SELECT 1
-        FROM jsonb_array_elements(CASE WHEN jsonb_typeof(draft_data -> 'units') = 'array' THEN draft_data -> 'units' ELSE '[]'::jsonb END) AS unit,
-             jsonb_array_elements(CASE WHEN jsonb_typeof(unit -> 'housing_attributes') = 'array' THEN unit -> 'housing_attributes' ELSE '[]'::jsonb END) AS pair
-        WHERE (pair ->> 'definition_id')::bigint = ?
-      )
-    SQL
+    VacancySubmission.holding_housing_attribute_definition(id).exists?
   end
 
   def values_only_when_has_values

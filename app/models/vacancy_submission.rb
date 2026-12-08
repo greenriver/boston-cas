@@ -66,6 +66,24 @@ class VacancySubmission < ApplicationRecord
       or(where(user_id: submitter_ids))
   end
 
+  scope :holding_housing_attribute_definition, ->(definition_id) do
+    where(<<~SQL.squish, definition_id)
+      EXISTS (
+        SELECT 1
+        FROM jsonb_array_elements(CASE WHEN jsonb_typeof(draft_data -> 'units') = 'array' THEN draft_data -> 'units' ELSE '[]'::jsonb END) AS unit,
+             jsonb_array_elements(CASE WHEN jsonb_typeof(unit -> 'housing_attributes') = 'array' THEN unit -> 'housing_attributes' ELSE '[]'::jsonb END) AS pair
+        WHERE (pair ->> 'definition_id')::bigint = ?
+      )
+    SQL
+  end
+
+  def self.housing_attribute_definition_counts
+    joins(<<~SQL.squish).group(Arel.sql("(pair ->> 'definition_id')::bigint")).distinct.count('vacancy_submissions.id')
+      CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(draft_data -> 'units') = 'array' THEN draft_data -> 'units' ELSE '[]'::jsonb END) AS unit
+      CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(unit -> 'housing_attributes') = 'array' THEN unit -> 'housing_attributes' ELSE '[]'::jsonb END) AS pair
+    SQL
+  end
+
   def self.filtered(program_id:, status_filter:)
     scope = all
     scope = scope.where("draft_data ->> 'program_id' = ?", program_id.to_s) if program_id.present?

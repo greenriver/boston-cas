@@ -118,4 +118,24 @@ RSpec.describe HousingAttributeDefinition, type: :model do
       expect(rule.errors[:value]).to include('is not a valid value for this field')
     end
   end
+  describe '.offerable and #offerable_values' do
+    let(:definition) { create(:housing_attribute_definition, :with_values, name: 'Utilities') }
+    let!(:retired) { create(:housing_attribute_definition_value, definition: definition, value: 'Old', active: false) }
+
+    it 'offers active values, plus retired ones only when held' do
+      expect(definition.offerable_values.map(&:value)).to contain_exactly('One', 'Two')
+      expect(definition.offerable_values([retired.id])).to include(retired)
+      expect(definition.offerable_values([])).not_to include(retired)
+    end
+
+    it 'keeps value-less definitions and ones with an active value, and drops Has values with none' do
+      valueless = create(:housing_attribute_definition, name: 'Laundry')
+      empty = create(:housing_attribute_definition, name: 'No Choices', has_values: true)
+      only_retired = create(:housing_attribute_definition, name: 'Retired Only', has_values: true)
+      create(:housing_attribute_definition_value, definition: only_retired, value: 'Old', active: false)
+
+      expect(described_class.offerable).to contain_exactly(definition, valueless)
+      expect(empty.offerable_values).to eq([])
+    end
+  end
 end
