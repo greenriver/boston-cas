@@ -14,22 +14,30 @@
         - existing_groups.each do |group_name|
           %option{ value: group_name }
       = f.input :sort_order, hint: 'Lower numbers appear first.'
-      = f.input :has_values, label: 'Has values', hint: 'Check if users pick one of a list of values. This cannot be changed while buildings, units or draft vacancy submissions use the attribute, or while it has values.'
-      = f.input :active
+      = f.input :has_values, as: :pretty_boolean, label: 'Has values', hint: 'Check if users pick one of a list of values. This cannot be changed while buildings, units or draft vacancy submissions use the attribute, or while it has values.'
+      = f.input :active, as: :pretty_boolean
 
       %h2.h5.mt-4 Applies to
       %p.text-muted Leave a field empty to apply everywhere.
       .form-group
         %label.control-label{ for: 'applicabilities_match_route_id' } Match routes
         = hidden_field_tag 'housing_attribute_definition[applicabilities][match_route_id][]', '', id: nil
-        = select_tag 'housing_attribute_definition[applicabilities][match_route_id][]', options_for_select(route_options, applicable['match_route_id']), multiple: true, id: 'applicabilities_match_route_id', class: 'select2 form-control'
+        = select_tag 'housing_attribute_definition[applicabilities][match_route_id][]', options_for_select(route_options, applicable['match_route_id']), multiple: true, id: 'applicabilities_match_route_id', class: 'select2 form-control', style: 'width: 100%;'
+        :javascript
+          new App.Form.Select2Input('applicabilities_match_route_id')
       .form-group
         %label.control-label{ for: 'applicabilities_program_type' } Program types
         = hidden_field_tag 'housing_attribute_definition[applicabilities][program_type][]', '', id: nil
-        = select_tag 'housing_attribute_definition[applicabilities][program_type][]', options_for_select(type_options, applicable['program_type']), multiple: true, id: 'applicabilities_program_type', class: 'select2 form-control'
+        = select_tag 'housing_attribute_definition[applicabilities][program_type][]', options_for_select(type_options, applicable['program_type']), multiple: true, id: 'applicabilities_program_type', class: 'select2 form-control', style: 'width: 100%;'
+        :javascript
+          new App.Form.Select2Input('applicabilities_program_type')
 
       %h2.h5.mt-4 Values
       %p.text-muted Values are never deleted. Deactivate a value to stop offering it.
+      .row.g-2.small.text-muted.fw-bold
+        .col-7 Value
+        .col-3 Sort order
+        .col-2 Active
       #housing-attribute-values
         = f.simple_fields_for :definition_values, @definition.definition_values.sort_by { |value| [value.sort_order.to_i, value.value.to_s.downcase] } do |vf|
           = render 'value_fields', f: vf
@@ -49,10 +57,11 @@
     var button = document.getElementById('add-housing-attribute-value')
     var template = document.getElementById('housing-attribute-value-template')
     var container = document.getElementById('housing-attribute-values')
+    // PrettyBooleanInput lower-cases the placeholder in ids, so the match is case-insensitive.
     // Keys must stay all-digit: strong params drops non-numeric keys in definition_values_attributes.
     var nextIndex = Date.now()
     button.addEventListener('click', function () {
-      var html = template.innerHTML.replace(/NEW_INDEX/g, String(nextIndex++))
+      var html = template.innerHTML.replace(/NEW_INDEX/gi, String(nextIndex++))
       container.insertAdjacentHTML('beforeend', html)
     })
   })()

@@ -122,6 +122,57 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
       end
     end
 
+    describe 'form inputs' do
+      let(:page) { Nokogiri::HTML(response.body) }
+
+      it 'renders Match routes and Program types as select2 multi-selects that post a blank when cleared' do
+        definition = create(:housing_attribute_definition)
+        create(:housing_attribute_applicability, definition: definition, field: 'program_type', value: 'Project-Based')
+        get edit_admin_housing_attribute_definition_path(definition)
+
+        name = 'housing_attribute_definition[applicabilities][program_type][]'
+        select = page.at_css("select.select2[multiple][name='#{name}']")
+        expect(select.css('option[selected]').map { _1['value'] }).to eq(['Project-Based'])
+        expect(page.css("input[type=hidden][name='#{name}']").map { _1['value'] }).to eq([''])
+        expect(response.body).to include("new App.Form.Select2Input('#{select['id']}')")
+      end
+
+      it 'renders each value row Active checkbox with its own id, label and unchecked hidden field' do
+        definition = create(:housing_attribute_definition, :with_values)
+        get edit_admin_housing_attribute_definition_path(definition)
+
+        boxes = page.css('#housing-attribute-values .c-checkbox input[type=checkbox][name$="[active]"]')
+        expect(boxes.size).to eq(2)
+        expect(boxes.map { _1['id'] }.uniq.size).to eq(2)
+        boxes.each do |box|
+          expect(page.at_css("label[for='#{box['id']}'] .visually-hidden").text).to eq('Active')
+          expect(page.at_css("input[type=hidden][name='#{box['name']}'][value='0']")).not_to be_nil
+        end
+      end
+
+      it 'renders each value as one row of Value, Sort order and Active under a single header' do
+        definition = create(:housing_attribute_definition, :with_values)
+        get edit_admin_housing_attribute_definition_path(definition)
+
+        rows = page.css('#housing-attribute-values .jValueRow')
+        expect(rows.size).to eq(2)
+        rows.each do |row|
+          expect(row.css('input[name$="[value]"], input[name$="[sort_order]"], input[type=checkbox][name$="[active]"]').size).to eq(3)
+          expect(row.css('label').map { _1.text.strip }).not_to include('Value', 'Sort order')
+        end
+        template_row = Nokogiri::HTML(page.at_css('#housing-attribute-value-template').inner_html).at_css('.jValueRow')
+        # value, sort_order, Active's unchecked hidden field, Active checkbox
+        expect(template_row.css('input[name*="[NEW_INDEX]"]').size).to eq(4)
+      end
+
+      it 'renders Has values and Active as fancy checkboxes' do
+        get new_admin_housing_attribute_definition_path
+        %w[has_values active].each do |field|
+          expect(page.at_css(".c-checkbox input[type=checkbox][name='housing_attribute_definition[#{field}]']")).not_to be_nil
+        end
+      end
+    end
+
     describe 'POST create' do
       it 'saves values sent under a large integer key, as the Add value button generates' do
         expect do
