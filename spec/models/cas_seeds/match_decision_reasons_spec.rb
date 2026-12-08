@@ -37,5 +37,22 @@ RSpec.describe CasSeeds::MatchDecisionReasons do
 
       expect(MatchDecisionReasons::Base.count).to eq(count_after_first_run)
     end
+
+    it 'does not re-create a seeded reason that an admin renamed' do
+      described_class.new.run!
+      MatchDecisionReasons::Base.find_by!(name: 'Unwilling to live in SRO').update!(name: 'Unwilling or cannot live in Single Room Occupancy (SRO)')
+
+      described_class.new.run!
+
+      expect(MatchDecisionReasons::Base.with_deleted.where(name: 'Unwilling to live in SRO')).to be_empty
+    end
+
+    it 'seeds nothing when the only existing reason is soft-deleted' do
+      create(:match_decision_reason, name: 'Admin-created reason').destroy
+
+      described_class.new.run!
+
+      expect(MatchDecisionReasons::Base.with_deleted.pluck(:name)).to contain_exactly('Admin-created reason')
+    end
   end
 end

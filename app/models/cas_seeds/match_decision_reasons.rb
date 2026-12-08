@@ -10,7 +10,11 @@ require 'csv'
 
 module CasSeeds
   class MatchDecisionReasons
+    # Seeds only an empty catalog. Admins rename and add reasons after that, and
+    # this matches rows by name, so a re-run would re-create renamed reasons.
     def run!
+      return if ::MatchDecisionReasons::Base.with_deleted.exists?
+
       csv_text = File.read(Rails.root.join('db', 'seeds', 'match_decision_reasons.csv'))
       CSV.parse(csv_text, headers: true).each do |row|
         referral_result = row['referral_result'].presence&.to_i

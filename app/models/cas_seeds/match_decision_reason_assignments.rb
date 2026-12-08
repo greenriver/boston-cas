@@ -41,11 +41,14 @@ module CasSeeds
       'Health and Safety',
     ].freeze
 
-    # Assignment lookups include soft-deleted rows: the unique index covers them,
-    # and a reason an admin removed must stay removed when this runs on deploy.
+    # Assignments are seeded only when none exist, soft-deleted included: after
+    # that, admins own each route's reasons. Steps are still ensured on every run
+    # so new routes get their step rows.
     def run!
       MatchRoutes::Base.ensure_all
       ensure_all_match_decision_steps_exist!
+      return if MatchDecisionReasonAssignment.with_deleted.exists?
+
       seed_from_csv!
       seed_approve_match_housing_subsidy_admin_reasons!
     end

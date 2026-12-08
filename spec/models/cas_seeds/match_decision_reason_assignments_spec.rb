@@ -83,6 +83,26 @@ RSpec.describe CasSeeds::MatchDecisionReasonAssignments do
       expect(rows.map { |row| [row.id, row.deleted?] }).to contain_exactly([csv_assignment.id, true], [hsa_assignment.id, true])
     end
 
+    it 'seeds no assignments once any assignment exists, but still ensures every route step exists' do
+      route = MatchRoutes::Default.first || create(:default_route)
+      existing = create(:match_decision_reason_assignment, route: route, decision_type: 'MatchDecisions::MatchRecommendationDndStaff', kind: 'decline')
+
+      described_class.new.run!
+
+      expect(MatchDecisionReasonAssignment.with_deleted.pluck(:id)).to contain_exactly(existing.id)
+      expect(MatchDecisionStep.exists?(route: route, decision_type: 'MatchDecisions::ConfirmMatchSuccessDndStaff')).to be true
+    end
+
+    it 'seeds no assignments when the only existing assignment is soft-deleted' do
+      route = MatchRoutes::Default.first || create(:default_route)
+      removed = create(:match_decision_reason_assignment, route: route, decision_type: 'MatchDecisions::MatchRecommendationDndStaff', kind: 'decline')
+      removed.destroy
+
+      described_class.new.run!
+
+      expect(MatchDecisionReasonAssignment.with_deleted.pluck(:id)).to contain_exactly(removed.id)
+    end
+
     it "seeds route four's post-approval HSA decline steps with their own reason list, not the shared route-wide one" do
       route_four = MatchRoutes::Four.first || create(:route_four)
 
