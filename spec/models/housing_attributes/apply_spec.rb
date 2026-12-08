@@ -22,20 +22,37 @@ RSpec.describe HousingAttributes::Apply do
   end
 
   describe '#call' do
-    it 'treats a concurrent duplicate add as success without exposing database text' do
-      calls = 0
-      allow_any_instance_of(HousingAttribute).to receive(:save!).and_wrap_original do |original, *args, **opts|
-        calls += 1
-        raise ActiveRecord::RecordNotUnique.new('PG::UniqueViolation: duplicate key value violates unique index idx_housing_attributes') if calls == 1
+    context 'when the first insert hits a real duplicate' do
+      let(:service) { apply(utilities, [two.id], enforce_active: false) }
+      let(:calls) { [] }
 
-        original.call(*args, **opts)
+      before do
+        create(:housing_attribute, housingable: unit, definition: utilities, definition_value: one)
+        create(:housing_attribute, housingable: unit, definition: utilities, definition_value: two)
+        # The first sync sees no held values, so create! of Two violates the real unique index.
+        allow(service).to receive(:held_value_ids).and_wrap_original do |original|
+          calls << :held_value_ids
+          calls.size == 1 ? [] : original.call
+        end
       end
 
-      service = apply(utilities, [one.id])
+      it 'redoes a rolled-back removal and skips the existing row when a real duplicate add is retried' do
+        expect(service.call).to be(true)
 
-      expect(service.call).to be(true)
-      expect(service.errors).to be_empty
-      expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('One')
+        expect(service.errors).to be_empty
+        expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('Two')
+        expect(HousingAttribute.only_deleted.where(definition_value: one).count).to eq(1)
+        expect(calls.size).to eq(2)
+      end
+
+      it 'recovers from a real duplicate add when called inside an open transaction' do
+        result = nil
+        ActiveRecord::Base.transaction { result = service.call }
+
+        expect(result).to be(true)
+        expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('Two')
+        expect(HousingAttribute.where(definition: utilities).count).to eq(1)
+      end
     end
 
     it 'reports a generic error, not database text, when duplicates keep failing' do
@@ -45,7 +62,7 @@ RSpec.describe HousingAttributes::Apply do
 
       expect(service.call).to be(false)
       expect(service.errors.join).not_to match(/PG::|idx_|unique/i)
-      expect(service.errors.join).to include('Utilities')
+      expect(service.errors).to eq(['Utilities could not be saved. Please try again.'])
     end
 
     it 'adds new values and removes unselected ones for a valued definition' do

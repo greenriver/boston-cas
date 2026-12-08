@@ -36,7 +36,7 @@ module HousingAttributes
       @errors = [e.message]
       false
     rescue ActiveRecord::RecordNotUnique
-      @errors = ["#{definition.name} could not be saved, please try again"]
+      @errors = ["#{definition.name} could not be saved. Please try again."]
       false
     end
 
@@ -49,11 +49,12 @@ module HousingAttributes
     attr_reader :housingable, :definition, :value_ids
 
     # A concurrent add of the same row rolls this transaction back; the retry sees
-    # the committed row and only adds what is still missing.
+    # the committed row and only adds what is still missing. requires_new makes each
+    # attempt a savepoint so the retry also works inside a caller's open transaction.
     def sync_once_retrying_duplicates
-      HousingAttribute.transaction { sync }
+      HousingAttribute.transaction(requires_new: true) { sync }
     rescue ActiveRecord::RecordNotUnique
-      HousingAttribute.transaction { sync }
+      HousingAttribute.transaction(requires_new: true) { sync }
     end
 
     def held
