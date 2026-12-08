@@ -2,4 +2,4 @@
 = content_for :modal_title do
   Edit Attribute
 
-= render 'housing_attributes/modal_form', definition: @definition, value_ids: @value_ids, errors: @errors, url: polymorphic_path([@housingable, @attribute]), method: :patch, adding: false
+= render 'housing_attributes/modal_form', definition: @definition, value_ids: @value_ids, text_value: @text_value, errors: @errors, url: polymorphic_path([@housingable, @attribute]), method: :patch, adding: false

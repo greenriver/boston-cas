@@ -21,6 +21,8 @@ RSpec.describe 'matches/_building_details', type: :view do
     hud = create(:housing_attribute_definition_value, definition: source, value: 'HUD')
     create(:housing_attribute, housingable: unit, definition: laundry)
     create(:housing_attribute, housingable: unit, definition: source, definition_value: hud)
+    rent = create(:housing_attribute_definition, :free_text, name: 'Rent', group: create(:housing_attribute_group, name: 'Costs', sort_order: 30))
+    create(:housing_attribute, housingable: unit, definition: rent, text_value: '<b>$1,200</b>')
     allow(view).to receive(:can_edit_buildings?).and_return(false)
   end
 
@@ -30,5 +32,13 @@ RSpec.describe 'matches/_building_details', type: :view do
     expect(rendered).to include('Laundry').and include('Source: HUD')
     expect(rendered).not_to include('Laundry:')
     expect(rendered.index('Funding')).to be < rendered.index('Amenities')
+  end
+
+  it 'shows free text as literal text' do
+    render partial: 'matches/building_details', locals: { match: match }
+
+    item = Nokogiri::HTML.fragment(rendered).css('.unit-attributes li').find { _1.text.include?('Rent') }
+    expect(item.text.strip).to eq('Rent: <b>$1,200</b>')
+    expect(Nokogiri::HTML.fragment(rendered).css('.unit-attributes b')).to be_empty
   end
 end

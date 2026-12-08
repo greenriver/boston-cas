@@ -51,6 +51,14 @@ RSpec.describe 'Buildings::HousingAttributes', type: :request do
       expect(response).to redirect_to(edit_building_path(building))
     end
 
+    it 'adds a free-text attribute with its text' do
+      rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+
+      post building_housing_attributes_path(building), params: { housing_attribute: { definition_id: rent.id, text_value: ' $1,200 ' } }
+
+      expect(building.housing_attributes.reload.pluck(:definition_id, :text_value)).to eq([[rent.id, '$1,200']])
+    end
+
     it 'updates the values for the row definition' do
       row = create(:housing_attribute, housingable: building, definition: utilities, definition_value: one)
 

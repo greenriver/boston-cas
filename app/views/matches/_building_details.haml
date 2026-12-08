@@ -24,7 +24,7 @@
       - unit_attributes = match.opportunity_details&.unit_attributes
       - if unit_attributes.present?
         .unit-attributes.mt-2
-          = render 'housing_attributes/grouped', pairs: unit_attributes.map { |a| [a.definition, a.definition_value] }, mode: 'read'
+          = render 'housing_attributes/grouped', pairs: unit_attributes.map { |a| [a.definition, a.definition_value, a.text_value] }, mode: 'read'
       - if match.opportunity_details&.unit_media_links.length > 0
         .unit-media-links.mt-2
           %h4= Translation.translate('Photos and Videos')

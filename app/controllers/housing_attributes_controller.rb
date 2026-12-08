@@ -19,11 +19,13 @@ class HousingAttributesController < ApplicationController
   def new
     @definition = nil
     @value_ids = []
+    @text_value = nil
   end
 
   def create
     @definition = HousingAttributeDefinition.find_by(id: attribute_params[:definition_id])
     @value_ids = submitted_value_ids
+    @text_value = attribute_params[:text_value]
     return render_with_errors(:new, ['Choose an attribute']) unless @definition
 
     apply_and_respond(:new)
@@ -32,11 +34,13 @@ class HousingAttributesController < ApplicationController
   def edit
     @definition = @attribute.definition
     @value_ids = held_rows.pluck(:definition_value_id)
+    @text_value = held_rows.first&.text_value
   end
 
   def update
     @definition = @attribute.definition
     @value_ids = submitted_value_ids
+    @text_value = attribute_params[:text_value]
     apply_and_respond(:edit)
   end
 
@@ -62,7 +66,7 @@ class HousingAttributesController < ApplicationController
   private
 
   def apply_and_respond(template)
-    apply = HousingAttributes::Apply.new(housingable: @housingable, definition: @definition, value_ids: @value_ids)
+    apply = HousingAttributes::Apply.new(housingable: @housingable, definition: @definition, value_ids: @value_ids, text_value: @text_value)
     if apply.call
       redirect_to edit_polymorphic_path(@housingable)
     else
@@ -84,7 +88,7 @@ class HousingAttributesController < ApplicationController
   end
 
   def attribute_params
-    params.fetch(:housing_attribute, {}).permit(:definition_id, definition_value_ids: [])
+    params.fetch(:housing_attribute, {}).permit(:definition_id, :text_value, definition_value_ids: [])
   end
 
   def submitted_value_ids

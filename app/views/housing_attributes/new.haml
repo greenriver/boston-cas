@@ -2,4 +2,4 @@
 = content_for :modal_title do
   Add Attribute
 
-= render 'housing_attributes/modal_form', definition: @definition, value_ids: @value_ids, errors: @errors, url: polymorphic_path([@housingable, :housing_attributes]), method: :post, adding: true
+= render 'housing_attributes/modal_form', definition: @definition, value_ids: @value_ids, text_value: @text_value, errors: @errors, url: polymorphic_path([@housingable, :housing_attributes]), method: :post, adding: true

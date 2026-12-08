@@ -9,6 +9,7 @@
   - held_definition_ids = held_pairs.map { |pair| pair['definition_id'] }
   - held_value_ids = held_pairs.filter_map { |pair| pair['definition_value_id'] }
   - selected_pairs = Array(unit['housing_attributes']).map { |pair| [pair['definition_id'], pair['definition_value_id']] }
+  - selected_texts = Array(unit['housing_attributes']).select { |pair| pair['text_value'] }.to_h { |pair| [pair['definition_id'], pair['text_value']] }
   - definitions.each do |group, group_definitions|
     %fieldset.mb-4
       %legend= group.name
@@ -23,6 +24,11 @@
               %select.form-select.select2{ id: field_id, multiple: true, name: "vacancy_submission[units][#{index}][housing_attribute_value_ids][]" }
                 - definition.offerable_values(held_value_ids).each do |value|
                   %option{ value: value.id, selected: selected_value_ids.include?(value.id) }= "#{value.value}#{' (retired)' unless value.active?}"
+          - elsif definition.free_text?
+            .w-100
+              %label.form-label{ for: field_id }= "#{definition.name}#{suffix}"
+              %input.form-control{ type: 'text', id: field_id, maxlength: 255, name: "vacancy_submission[units][#{index}][housing_attribute_texts][#{definition.id}]", value: selected_texts[definition.id] }
+              .form-text Leave blank if it does not apply. Do not enter client information.
           - else
             .c-checkbox
               %input{ type: 'checkbox', name: "vacancy_submission[units][#{index}][housing_attribute_definition_ids][]", value: definition.id, id: field_id, checked: selected_pairs.include?([definition.id, nil]) }

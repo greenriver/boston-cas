@@ -115,7 +115,7 @@ class VacancySubmission < ApplicationRecord
 
   # Builds housing attribute pairs from the ids posted by the form. A value id
   # carries its own definition. Ids that no longer match a record are dropped.
-  def self.normalize_housing_attributes(definition_ids:, value_ids:)
+  def self.normalize_housing_attributes(definition_ids:, value_ids:, texts: {})
     value_ids = integer_ids(value_ids)
     definition_ids = integer_ids(definition_ids)
     values = HousingAttributeDefinitionValue.where(id: value_ids).index_by(&:id)
@@ -123,8 +123,23 @@ class VacancySubmission < ApplicationRecord
     pairs += value_ids.filter_map do |id|
       values[id] && { 'definition_id' => values[id].definition_id, 'definition_value_id' => id }
     end
+    pairs += text_pairs(texts)
     existing_housing_attribute_pairs(pairs)
   end
+
+  # Blank text means the attribute is not on the unit. Entries that are not a String keyed by an
+  # integer id are dropped.
+  def self.text_pairs(texts)
+    return [] unless texts.is_a?(Hash)
+
+    texts.filter_map do |key, text|
+      id = Integer(key, exception: false)
+      next unless id && text.is_a?(String) && text.strip.present?
+
+      { 'definition_id' => id, 'definition_value_id' => nil, 'text_value' => text.strip }
+    end
+  end
+  private_class_method :text_pairs
 
   # Cleans pairs that were forwarded back to the server: integer ids, no duplicates, and nothing
   # that points at a definition or value that no longer exists.
@@ -136,14 +151,34 @@ class VacancySubmission < ApplicationRecord
       value_id = Integer(pair['definition_value_id'], exception: false) if pair['definition_value_id'].present?
       next if pair['definition_value_id'].present? && value_id.nil?
 
-      { 'definition_id' => definition_id, 'definition_value_id' => value_id }
+      text = pair['text_value']
+      next if pair.key?('text_value') && !text.is_a?(String)
+
+      cleaned = { 'definition_id' => definition_id, 'definition_value_id' => value_id }
+      cleaned['text_value'] = text.strip if text.present?
+      cleaned
     end.uniq
+    pairs = single_text_pairs(pairs)
     definition_ids = HousingAttributeDefinition.where(id: pairs.map { |pair| pair['definition_id'] }).pluck(:id)
     value_ids = HousingAttributeDefinitionValue.where(id: pairs.filter_map { |pair| pair['definition_value_id'] }).pluck(:id)
     pairs.select do |pair|
       definition_ids.include?(pair['definition_id']) && (pair['definition_value_id'].nil? || value_ids.include?(pair['definition_value_id']))
     end
   end
+
+  # One text pair per definition, and no bare pair beside it.
+  def self.single_text_pairs(pairs)
+    text_definition_ids = pairs.select { |pair| pair['text_value'] }.map { |pair| pair['definition_id'] }
+    seen = []
+    pairs.select do |pair|
+      id = pair['definition_id']
+      next true unless text_definition_ids.include?(id)
+      next false if pair['definition_value_id'].nil? && !pair['text_value']
+
+      seen.exclude?(id) && seen << id
+    end
+  end
+  private_class_method :single_text_pairs
 
   def self.integer_ids(ids)
     Array(ids).filter_map { |id| Integer(id, exception: false) }.uniq
@@ -345,6 +380,12 @@ class VacancySubmission < ApplicationRecord
       next unless definition
 
       value = values[pair['definition_value_id']]
+      text_message = definition.text_error(pair['text_value'])
+      if text_message
+        add_unit_error(unit_index, "housing_attribute_texts[#{definition.id}]", text_message, text_message)
+        next
+      end
+
       message = housing_attribute_error(definition, value, pair, held.include?(pair_key(pair)), applicable_ids)
       add_unit_error(unit_index, 'housing_attribute_definition_ids', message, message) if message
     end

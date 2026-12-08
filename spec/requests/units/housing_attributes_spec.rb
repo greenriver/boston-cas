@@ -196,13 +196,13 @@ RSpec.describe 'Units::HousingAttributes', type: :request do
       let(:page) { Nokogiri::HTML(response.body) }
       let(:values_name) { 'housing_attribute[definition_value_ids][]' }
 
-      it 'marks each attribute option with whether it has values and starts with Values hidden' do
+      it 'marks each attribute option with its value type and starts with Values hidden' do
         laundry
         utilities
         get new_unit_housing_attribute_path(unit)
 
-        expect(page.at_css("select.select2 option[value='#{laundry.id}']")['data-has-values']).to eq('false')
-        expect(page.at_css("select.select2 option[value='#{utilities.id}']")['data-has-values']).to eq('true')
+        expect(page.at_css("select.select2 option[value='#{laundry.id}']")['data-value-type']).to eq('none')
+        expect(page.at_css("select.select2 option[value='#{utilities.id}']")['data-value-type']).to eq('list')
         expect(page.at_css('.jValuesWrapper')['class']).to include('d-none')
         expect(page.at_css("select[name='#{values_name}']")['disabled']).not_to be_nil
       end
@@ -251,6 +251,63 @@ RSpec.describe 'Units::HousingAttributes', type: :request do
         [plain, valued].each do |row|
           expect(page.at_css("a[href='#{unit_housing_attribute_path(unit, row)}'][data-method='delete']")).not_to be_nil
         end
+      end
+    end
+
+    describe 'free text' do
+      let(:page) { Nokogiri::HTML(response.body) }
+      let(:rent) { create(:housing_attribute_definition, :free_text, name: 'Rent', group: amenities) }
+
+      it 'marks the free-text option and renders a hidden, capped text box with the hint' do
+        rent
+        get new_unit_housing_attribute_path(unit)
+
+        expect(page.at_css("select.select2 option[value='#{rent.id}']")['data-value-type']).to eq('text')
+        input = page.at_css("input[name='housing_attribute[text_value]']")
+        expect([input['maxlength'], input['disabled']]).to eq(['255', 'disabled'])
+        expect(input.ancestors('.jTextWrapper').first['class']).to include('d-none')
+        expect(page.text).to include('Do not enter client information.')
+      end
+
+      it 'adds the attribute with its text, and refuses blank text' do
+        post unit_housing_attributes_path(unit), params: { housing_attribute: { definition_id: rent.id, text_value: '   ' } }
+        expect(unit.housing_attributes.reload).to be_empty
+        expect(response.body).to include('Rent needs text')
+
+        post unit_housing_attributes_path(unit), params: { housing_attribute: { definition_id: rent.id, text_value: ' $1,200 ' } }
+        expect(unit.housing_attributes.reload.pluck(:definition_id, :text_value)).to eq([[rent.id, '$1,200']])
+      end
+
+      it 'edits the text in place from a prefilled modal' do
+        row = create(:housing_attribute, housingable: unit, definition: rent, text_value: '$1,200')
+        get edit_unit_housing_attribute_path(unit, row)
+        expect(page.at_css("input[name='housing_attribute[text_value]']")['value']).to eq('$1,200')
+
+        patch unit_housing_attribute_path(unit, row), params: { housing_attribute: { text_value: '$1,300' } }
+        expect(unit.housing_attributes.reload.pluck(:id, :text_value)).to eq([[row.id, '$1,300']])
+      end
+
+      it 'lists the text with an Edit button on the unit page and escapes markup' do
+        row = create(:housing_attribute, housingable: unit, definition: rent, text_value: '<b>$1,200</b>')
+        create(:housing_attribute, housingable: unit, definition: laundry)
+        get edit_unit_path(unit)
+
+        item = page.css('li').find { _1.text.include?('Rent:') }
+        expect(item.at_css('span').text).to eq('Rent: <b>$1,200</b>')
+        expect(item.at_css('b')).to be_nil
+        expect(item.at_css("a[href='#{edit_unit_housing_attribute_path(unit, row)}']")).not_to be_nil
+        laundry_item = page.css('li').find { _1.text.include?('Laundry') }
+        expect(laundry_item.css('a').map { _1.text.strip }).to eq(['Remove'])
+      end
+
+      it 'renders the unit page when a row points at a deleted definition' do
+        create(:housing_attribute, housingable: unit, definition: rent, text_value: '$1,200')
+        rent.update_column(:deleted_at, Time.current)
+
+        get edit_unit_path(unit)
+
+        expect(response).to have_http_status(:ok)
+        expect(page.css('li').map(&:text).grep(/Rent/)).to be_empty
       end
     end
 

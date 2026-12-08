@@ -254,6 +254,7 @@ class VacancySubmissionsController < ApplicationController
         :date_ready, :age_limit, :bedrooms, :notes,
         housing_attribute_definition_ids: [],
         housing_attribute_value_ids: [],
+        housing_attribute_texts: {},
         accessibility: [],
         media_links: [:url, :label],
         requirements_attributes: [:id, :rule_id, :positive, :variable, :_destroy]
@@ -285,13 +286,14 @@ class VacancySubmissionsController < ApplicationController
   def posted_housing_attributes(unit_hash)
     definition_ids = unit_hash.delete('housing_attribute_definition_ids')
     value_ids = unit_hash.delete('housing_attribute_value_ids')
+    texts = unit_hash.delete('housing_attribute_texts')
     forwarded = unit_hash['housing_attributes']
-    if forwarded.present? && definition_ids.nil? && value_ids.nil?
+    if forwarded.present? && definition_ids.nil? && value_ids.nil? && texts.nil?
       pairs = (forwarded.is_a?(Hash) ? forwarded.values : Array(forwarded)).select { |pair| pair.respond_to?(:key?) }
       return VacancySubmission.existing_housing_attribute_pairs(pairs)
     end
 
-    VacancySubmission.normalize_housing_attributes(definition_ids: definition_ids, value_ids: value_ids)
+    VacancySubmission.normalize_housing_attributes(definition_ids: definition_ids, value_ids: value_ids, texts: texts || {})
   end
 
   # requirements_attributes comes from the form submit; requirements (as a

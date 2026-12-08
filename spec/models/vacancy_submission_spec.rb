@@ -366,7 +366,13 @@ RSpec.describe VacancySubmission, type: :model do
       let(:utilities) { create(:housing_attribute_definition, :with_values, name: 'Utilities') }
       let(:submission) { create(:vacancy_submission, the_program: program, the_sub_program: sub_program) }
 
+      let(:rent) { create(:housing_attribute_definition, :free_text, name: 'Rent') }
+
       before { create(:housing_attribute_applicability, definition: voucher_only, field: 'program_type', value: 'Tenant-Based') }
+
+      def text_error_for(definition, message)
+        { unit_index: 0, field: "housing_attribute_texts[#{definition.id}]", field_message: message, full_message: "Unit 1 #{message}" }
+      end
 
       def set_pairs(record, pairs, sub_program_id: record.sub_program_id)
         record.draft_data = record.draft_data.merge(
@@ -416,10 +422,40 @@ RSpec.describe VacancySubmission, type: :model do
         expect(unit_errors(submission)).to contain_exactly(error_for('Utilities needs a value'))
       end
 
+      it 'rejects a free-text attribute with no text' do
+        set_pairs(submission, [{ 'definition_id' => rent.id, 'definition_value_id' => nil }])
+        expect(submission).not_to be_valid
+        expect(unit_errors(submission)).to contain_exactly(text_error_for(rent, 'Rent needs text'))
+      end
+
+      it 'rejects text over 255 characters and accepts exactly 255' do
+        set_pairs(submission, [{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => 'a' * 256 }])
+        expect(submission).not_to be_valid
+        expect(unit_errors(submission)).to contain_exactly(text_error_for(rent, 'Rent text is too long (maximum is 255 characters)'))
+
+        set_pairs(submission, [{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => 'a' * 255 }])
+        expect(submission).to be_valid
+      end
+
+      it 'rejects text on a value-less attribute' do
+        set_pairs(submission, [{ 'definition_id' => laundry.id, 'definition_value_id' => nil, 'text_value' => 'x' }])
+        expect(submission).not_to be_valid
+        expect(unit_errors(submission)).to contain_exactly(text_error_for(laundry, 'Laundry does not take text'))
+      end
+
       context 'when the draft already holds the attribute' do
         before do
           set_pairs(submission, [{ 'definition_id' => laundry.id }, { 'definition_id' => utilities.id, 'definition_value_id' => utilities.definition_values.first.id }])
           submission.save!
+        end
+
+        it 'accepts changed text on a held free-text attribute after it is retired' do
+          set_pairs(submission, [{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1,200' }])
+          submission.save!
+          rent.update!(active: false)
+
+          set_pairs(submission, [{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1,300' }])
+          expect(submission).to be_valid
         end
 
         it 'accepts it after the definition is retired' do
@@ -462,6 +498,52 @@ RSpec.describe VacancySubmission, type: :model do
           expect(unit_errors(submission)).to contain_exactly(error_for('value does not belong to Laundry'))
         end
       end
+    end
+  end
+
+  describe '.normalize_housing_attributes with text' do
+    let(:rent) { create(:housing_attribute_definition, :free_text, name: 'Rent') }
+
+    it 'builds a stripped text pair and drops blank text' do
+      blank = create(:housing_attribute_definition, :free_text, name: 'Deposit')
+      pairs = described_class.normalize_housing_attributes(definition_ids: [], value_ids: [], texts: { rent.id.to_s => " $1,200 \n", blank.id.to_s => '   ' })
+
+      expect(pairs).to eq([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1,200' }])
+    end
+
+    it 'keeps forwarded text and only the first text pair per attribute' do
+      pairs = described_class.existing_housing_attribute_pairs(
+        [
+          { 'definition_id' => rent.id.to_s, 'definition_value_id' => '', 'text_value' => '$1,200' },
+          { 'definition_id' => rent.id.to_s, 'definition_value_id' => '', 'text_value' => '$9' },
+        ],
+      )
+
+      expect(pairs).to eq([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1,200' }])
+    end
+
+    it 'drops a bare pair for an attribute that also has a text pair' do
+      pairs = described_class.existing_housing_attribute_pairs(
+        [
+          { 'definition_id' => rent.id.to_s, 'definition_value_id' => '' },
+          { 'definition_id' => rent.id.to_s, 'definition_value_id' => '', 'text_value' => '$1,200' },
+        ],
+      )
+
+      expect(pairs).to eq([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1,200' }])
+    end
+
+    it 'drops non-string text and non-integer keys' do
+      deposit = create(:housing_attribute_definition, :free_text, name: 'Deposit')
+      pairs = described_class.normalize_housing_attributes(definition_ids: [], value_ids: [], texts: { rent.id.to_s => ['x'], deposit.id.to_s => { 'a' => 'b' }, 'abc' => 'y' })
+
+      expect(pairs).to eq([])
+    end
+
+    it 'drops a forwarded pair whose text is a hash' do
+      pairs = described_class.existing_housing_attribute_pairs([{ 'definition_id' => rent.id.to_s, 'definition_value_id' => '', 'text_value' => { 'a' => 'b' } }])
+
+      expect(pairs).to eq([])
     end
   end
 
@@ -1224,6 +1306,16 @@ RSpec.describe VacancySubmission, type: :model do
               { **unit_details, 'building_id' => building.id, 'unit_number' => '1A', 'housing_attributes' => pairs },
             ]
             physical_submission.save!
+          end
+
+          let(:rent) { create(:housing_attribute_definition, :free_text, name: 'Rent') }
+
+          it 'attaches free text to the created unit' do
+            draft_unit_with([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1,200' }])
+
+            physical_submission.approve!(user: user)
+
+            expect(Unit.last.housing_attributes.pluck(:definition_id, :definition_value_id, :text_value)).to eq([[rent.id, nil, '$1,200']])
           end
 
           it 'attaches every held pair, including a retired one, to the created unit' do

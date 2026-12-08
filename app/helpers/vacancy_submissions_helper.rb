@@ -57,7 +57,7 @@ module VacancySubmissionsHelper
     end
   end
 
-  # [definition, value or nil] for each stored pair, using current bank names. Pairs whose
+  # [definition, value or nil, text or nil] for each stored pair, using current bank names. Pairs whose
   # definition or value no longer exists are skipped.
   def vacancy_housing_attribute_pairs(unit)
     pairs = Array(unit['housing_attributes'])
@@ -68,7 +68,7 @@ module VacancySubmissionsHelper
       value = values[pair['definition_value_id']]
       next if definition.nil? || (pair['definition_value_id'].present? && value.nil?)
 
-      [definition, value]
+      [definition, value, pair['text_value']]
     end
   end
 end

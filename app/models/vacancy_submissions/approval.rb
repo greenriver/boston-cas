@@ -134,8 +134,11 @@ module VacancySubmissions
         value_ids &= live_value_ids if definition.list?
         next if definition.list? && value_ids.empty?
 
+        text_value = definition_pairs.first['text_value']
+        next if definition.free_text? && text_value.blank?
+
         HousingAttributes::Apply.new(
-          housingable: unit, definition: definition, value_ids: value_ids, enforce_active: false,
+          housingable: unit, definition: definition, value_ids: value_ids, text_value: text_value, enforce_active: false,
         ).call!
       end
     end

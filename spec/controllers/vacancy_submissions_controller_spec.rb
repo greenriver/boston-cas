@@ -167,6 +167,22 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         )
       end
 
+      it 'stores posted text as a text pair and leaves blank text out' do
+        rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+        deposit = create(:housing_attribute_definition, :free_text, name: 'Deposit')
+        stored = post_unit(housing_attribute_texts: { rent.id.to_s => '$1,200', deposit.id.to_s => '' })
+
+        expect(stored['housing_attributes']).to eq([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1,200' }])
+      end
+
+      it 'ignores a hash posted as text' do
+        rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+        stored = post_unit(housing_attribute_texts: { rent.id.to_s => { 'a' => 'b' } })
+
+        expect(response).not_to be_server_error
+        expect(stored['housing_attributes']).to eq([])
+      end
+
       it 'stores no pairs when none are posted' do
         expect(post_unit({})['housing_attributes']).to eq([])
       end
@@ -368,6 +384,18 @@ RSpec.describe VacancySubmissionsController, type: :controller do
 
         select = page.at_css("select[multiple][name='vacancy_submission[units][0][housing_attribute_value_ids][]']")
         expect(select.css('option').map(&:text)).to eq(['One', 'Two'])
+      end
+
+      it 'renders a capped text box per free-text attribute, filled from forwarded text' do
+        rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+        get :sub_program_section, params: {
+          section: 'vacancy', sub_program_id: sub_program.id,
+          units: { '0' => { **unit_details, housing_attributes: { '0' => { definition_id: rent.id, text_value: '$1,200' } } } }
+        }
+
+        input = page.at_css("input[name='vacancy_submission[units][0][housing_attribute_texts][#{rent.id}]']")
+        expect([input['value'], input['maxlength']]).to eq(['$1,200', '255'])
+        expect(response.body).to include('Leave blank if it does not apply. Do not enter client information.')
       end
 
       it 'keeps a held restricted attribute checked and labeled not applicable' do
@@ -621,6 +649,22 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         page = Nokogiri::HTML(response.body)
         expect(page.css('h4').map(&:text)).to include('Amenities', 'Shared Spaces')
         expect(page.css('li').map { |li| li.text.strip }).to include('Laundry Room', 'Utilities: One, Two')
+      end
+    end
+
+    context 'when a unit has free-text housing attributes' do
+      render_views
+
+      it 'shows free text on the review page as literal text' do
+        rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+        pairs = [{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '<b>$1,200</b>' }]
+        submission.update_column(:draft_data, submission.draft_data.merge('units' => [submission.units.first.merge('housing_attributes' => pairs)]))
+
+        get :show, params: { id: submission.id }
+
+        item = Nokogiri::HTML(response.body).css('li').find { |li| li.text.include?('Rent:') }
+        expect(item.text.strip).to eq('Rent: <b>$1,200</b>')
+        expect(item.at_css('b')).to be_nil
       end
     end
 
