@@ -300,6 +300,18 @@ RSpec.describe HousingAttributeDefinitions::Merge do
       expect(sizes.reload).not_to be_deleted
     end
 
+    it 're-points a soft-deleted row to the target value without counting it as moved' do
+      live = create(:housing_attribute, housingable: unit, definition: sizes, definition_value: small)
+      removed = create(:housing_attribute, housingable: create(:unit, building: building), definition: sizes, definition_value: small)
+      removed.destroy
+
+      result = described_class.values(source: small, target: medium)
+
+      expect(result).to eq(rows_moved: 1, rows_deduplicated: 0, drafts_updated: 0, values_dropped: 0)
+      expect(live.reload.definition_value_id).to eq(medium.id)
+      expect(HousingAttribute.with_deleted.find(removed.id).definition_value_id).to eq(medium.id)
+    end
+
     it 'refuses values from different definitions' do
       stray = definition_with_values('Other', 'Stray').definition_values.first
 
