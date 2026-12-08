@@ -39,6 +39,39 @@ RSpec.describe 'Units::HousingAttributes', type: :request do
 
       expect(response).to redirect_to(root_path)
     end
+
+    it 'redirects the new modal to root' do
+      get new_unit_housing_attribute_path(unit)
+
+      expect(response).to redirect_to(root_path)
+    end
+
+    it 'redirects update to root and leaves the row unchanged' do
+      row = create(:housing_attribute, housingable: unit, definition: utilities, definition_value: one)
+
+      patch unit_housing_attribute_path(unit, row), params: { housing_attribute: { definition_value_ids: [two.id] } }
+
+      expect(response).to redirect_to(root_path)
+      expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('One')
+    end
+
+    it 'redirects destroy to root and keeps every row' do
+      row = create(:housing_attribute, housingable: unit, definition: utilities, definition_value: one)
+      create(:housing_attribute, housingable: unit, definition: utilities, definition_value: two)
+
+      expect do
+        delete unit_housing_attribute_path(unit, row)
+      end.not_to change(HousingAttribute, :count)
+
+      expect(response).to redirect_to(root_path)
+    end
+
+    it 'redirects the values endpoint to root without rendering options' do
+      post values_unit_housing_attributes_path(unit), params: { definition_id: utilities.id }
+
+      expect(response).to redirect_to(root_path)
+      expect(response.body).not_to include("value=\"#{one.id}\"")
+    end
   end
 
   describe 'with can_edit_units' do

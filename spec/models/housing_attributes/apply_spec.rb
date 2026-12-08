@@ -100,6 +100,17 @@ RSpec.describe HousingAttributes::Apply do
       expect(unit.housing_attributes.reload.where(definition: laundry).count).to eq(1)
     end
 
+    it 'does not touch rows another unit holds for the same definition' do
+      other_unit = create(:unit, building: building, name: 'Other unit')
+      create(:housing_attribute, housingable: unit, definition: utilities, definition_value: one)
+      create(:housing_attribute, housingable: other_unit, definition: utilities, definition_value: one)
+
+      expect(apply(utilities, [two.id]).call).to be(true)
+
+      expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('Two')
+      expect(other_unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('One')
+    end
+
     it 'does not touch rows of other definitions' do
       create(:housing_attribute, housingable: unit, definition: laundry)
 
@@ -130,6 +141,17 @@ RSpec.describe HousingAttributes::Apply do
 
       expect(unit.housing_attributes.reload.map(&:display_name)).to contain_exactly('Laundry')
       expect(HousingAttribute.only_deleted.where(definition: utilities).count).to eq(2)
+    end
+
+    it 'leaves rows another unit holds for the same definition' do
+      other_unit = create(:unit, building: building, name: 'Other unit')
+      create(:housing_attribute, housingable: unit, definition: utilities, definition_value: one)
+      create(:housing_attribute, housingable: other_unit, definition: utilities, definition_value: one)
+
+      described_class.remove(housingable: unit, definition: utilities)
+
+      expect(unit.housing_attributes.reload).to be_empty
+      expect(other_unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('One')
     end
   end
 end

@@ -131,12 +131,26 @@ RSpec.describe UnitForBuildingController, type: :controller do
         expect(created_unit.housing_attributes.map { |a| [a.display_name, a.display_value] }).to contain_exactly(['Furniture', 'One'], ['Dishwasher', nil])
       end
 
-      it 'raises and creates no unit attributes when a building attribute cannot be copied' do
-        unit = create(:unit, building: building, name: 'Unit X')
-        building.housing_attributes.where(definition: valued).update_all(definition_value_id: nil)
+      it 'still copies an attribute whose definition and value are retired' do
+        valued.definition_values.find_by!(value: 'One').update!(active: false)
+        valued.update!(active: false)
 
-        expect { unit.apply_default_housing_attributes }.to raise_error(HousingAttributes::Apply::Invalid, /Furniture/)
-        expect(unit.housing_attributes.reload).to be_empty
+        post :create, params: valid_params
+
+        created_unit = Unit.last
+        expect(created_unit.housing_attributes.map { |a| [a.display_name, a.display_value] }).to contain_exactly(['Furniture', 'One'], ['Dishwasher', nil])
+      end
+
+      it 'creates no unit and no attributes when a building attribute cannot be copied' do
+        other_value = create(:housing_attribute_definition, :with_values, name: 'Parking').definition_values.first
+        building.housing_attributes.find_by!(definition: valued).update_column(:definition_value_id, other_value.id)
+
+        expect do
+          post :create, params: valid_params
+        end.not_to change(Unit, :count)
+
+        expect(HousingAttribute.with_deleted.where(housingable_type: 'Unit')).to be_empty
+        expect(flash[:error]).to match(/Furniture/)
       end
     end
 
@@ -162,7 +176,7 @@ RSpec.describe UnitForBuildingController, type: :controller do
       it 'sets error flash message' do
         post :create, params: invalid_params
 
-        expect(flash[:error]).to eq('Unable to add unit')
+        expect(flash[:error]).to eq("Name can't be blank")
       end
     end
   end
