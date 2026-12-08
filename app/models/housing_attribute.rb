@@ -12,11 +12,27 @@ class HousingAttribute < ApplicationRecord
 
   belongs_to :housingable, polymorphic: true
 
+  belongs_to :definition, class_name: 'HousingAttributeDefinition', optional: true
+  belongs_to :definition_value, class_name: 'HousingAttributeDefinitionValue', optional: true
+
   scope :with_value, -> { where(include_value: true) }
   scope :without_value, -> { where(include_value: false) }
+  scope :with_bank, -> { includes(:definition, :definition_value) }
 
-  validates_presence_of :name
-  validates :value, presence: true, if: :include_value?
+  # Rows predating the bank have no definition and are still validated by their
+  # free-text name and value until they are backfilled.
+  validates :definition, presence: true, on: :create, unless: -> { name.present? }
+  validates_presence_of :name, unless: :definition
+  validates :value, presence: true, if: -> { definition.nil? && include_value? }
+  validate :definition_value_matches_definition
+
+  def display_name
+    definition&.name || name
+  end
+
+  def display_value
+    definition_value&.value || (definition ? nil : value)
+  end
 
   def self.existing_attributes
     with_value.pluck(:name).uniq.sort
@@ -73,5 +89,21 @@ class HousingAttribute < ApplicationRecord
     return [] if for_attribute.blank?
 
     self.class.with_value.where(name: for_attribute).pluck(:value).uniq.sort
+  end
+
+  private
+
+  def definition_value_matches_definition
+    return unless definition
+
+    if definition.has_values?
+      if definition_value.nil?
+        errors.add(:definition_value, :blank)
+      elsif definition_value.definition_id != definition_id
+        errors.add(:definition_value, "does not belong to #{definition.name}")
+      end
+    elsif definition_value.present?
+      errors.add(:definition_value, :present)
+    end
   end
 end

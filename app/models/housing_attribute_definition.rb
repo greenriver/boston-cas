@@ -13,11 +13,14 @@ class HousingAttributeDefinition < ApplicationRecord
   has_many :definition_values, class_name: 'HousingAttributeDefinitionValue', foreign_key: :definition_id, inverse_of: :definition, dependent: :destroy
   has_many :applicabilities, class_name: 'HousingAttributeApplicability', foreign_key: :definition_id, inverse_of: :definition, dependent: :destroy
 
+  has_many :housing_attributes, foreign_key: :definition_id, inverse_of: :definition, dependent: :restrict_with_error
+
   accepts_nested_attributes_for :definition_values
 
   validates :name, presence: true
   validates :name, uniqueness: { case_sensitive: false }
   validates :group_name, presence: true
+  validate :values_locked_while_in_use, on: :update
 
   scope :active, -> { where(active: true) }
   scope :ordered, -> { order(:sort_order, Arel.sql('lower(housing_attribute_definitions.name)')) }
@@ -40,6 +43,12 @@ class HousingAttributeDefinition < ApplicationRecord
   end
 
   def in_use?
-    false
+    housing_attributes.exists?
+  end
+
+  private
+
+  def values_locked_while_in_use
+    errors.add(:has_values, 'cannot change while the attribute is in use') if has_values_changed? && in_use?
   end
 end

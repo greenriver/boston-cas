@@ -1505,7 +1505,9 @@ CREATE TABLE public.housing_attributes (
     deleted_at timestamp without time zone,
     created_at timestamp without time zone NOT NULL,
     updated_at timestamp without time zone NOT NULL,
-    include_value boolean DEFAULT true NOT NULL
+    include_value boolean DEFAULT true NOT NULL,
+    definition_id bigint,
+    definition_value_id bigint
 );
 
 
@@ -6642,6 +6644,27 @@ CREATE UNIQUE INDEX index_housing_attribute_definitions_on_lower_name ON public.
 
 
 --
+-- Name: index_housing_attributes_on_bank_identity; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_housing_attributes_on_bank_identity ON public.housing_attributes USING btree (housingable_type, housingable_id, definition_id, COALESCE(definition_value_id, (0)::bigint)) WHERE (deleted_at IS NULL);
+
+
+--
+-- Name: index_housing_attributes_on_definition_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_housing_attributes_on_definition_id ON public.housing_attributes USING btree (definition_id);
+
+
+--
+-- Name: index_housing_attributes_on_definition_value_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_housing_attributes_on_definition_value_id ON public.housing_attributes USING btree (definition_value_id);
+
+
+--
 -- Name: index_housing_attributes_on_housingable_type_and_housingable_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7502,11 +7525,27 @@ ALTER TABLE ONLY public.active_storage_attachments
 
 
 --
+-- Name: housing_attributes fk_rails_cb80e825f9; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housing_attributes
+    ADD CONSTRAINT fk_rails_cb80e825f9 FOREIGN KEY (definition_id) REFERENCES public.housing_attribute_definitions(id);
+
+
+--
 -- Name: housing_attribute_applicabilities fk_rails_cccc7b8fff; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.housing_attribute_applicabilities
     ADD CONSTRAINT fk_rails_cccc7b8fff FOREIGN KEY (definition_id) REFERENCES public.housing_attribute_definitions(id);
+
+
+--
+-- Name: housing_attributes fk_rails_e03df5b146; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housing_attributes
+    ADD CONSTRAINT fk_rails_e03df5b146 FOREIGN KEY (definition_value_id) REFERENCES public.housing_attribute_definition_values(id);
 
 
 --
@@ -7652,6 +7691,7 @@ ALTER TABLE ONLY public.vouchers
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261207000002'),
 ('20261207000001'),
 ('20260730161749'),
 ('20260730092443'),
