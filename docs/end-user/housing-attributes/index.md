@@ -47,3 +47,18 @@ Attributes and values are never deleted from this page. Clear **Active** to stop
 ## Merging Duplicates
 
 If the same thing was entered more than once (for example, "Dishwasher" and "Dish washer"), merge the duplicate into the one you want to keep. Buildings and units using the duplicate are moved to the one you keep.
+
+1. Open the duplicate and click **Merge into…**.
+2. Choose the attribute to keep and click **Continue**.
+3. Review the summary and click **Merge**.
+
+Things to know:
+
+- You can only merge into an attribute that is active.
+- Draft vacancy submissions that use the duplicate are updated too.
+- If a building or unit already has the one you keep, the duplicate is removed from it.
+- Merging an attribute without values into one with values asks which value the moved buildings and units should get.
+- Merging an attribute with values into one without values removes the values. The page shows how many rows will lose their value.
+- When both have values, values with the same text (ignoring capitalization) are matched up, and any the kept attribute lacks are added to it.
+- To merge two values of one attribute, use **Merge one value into another** on the same page.
+- The duplicate is retired and cannot be restored from this page. Merging cannot be undone.

@@ -1,0 +1,59 @@
+- title = "Merge #{@definition.name}"
+- content_for :title, title
+= content_for :crumbs do
+  = link_to edit_admin_housing_attribute_definition_path(@definition) do
+    &laquo; Edit #{@definition.name}
+
+%h1= content_for :title
+
+.col-8
+  - if @merge_error
+    .alert.alert-danger= @merge_error
+
+  - if @target
+    %p
+      Merge
+      %strong= @definition.name
+      into
+      %strong= @target.name
+      and retire
+      = succeed '.' do
+        %strong= @definition.name
+      Buildings and units that have it will have
+      = @target.name
+      instead. Draft vacancy submissions are updated too. This cannot be undone.
+    - if @values_dropped
+      .alert.alert-warning
+        = @values_dropped == 1 ? '1 row will lose its value' : "#{@values_dropped} rows will lose their value"
+        because #{@target.name} has no values. Rows on a building or unit that already has #{@target.name} are removed.
+    = form_with url: merge_admin_housing_attribute_definition_path(@definition), method: :post, local: true do
+      = hidden_field_tag :target_id, @target.id
+      - if @needs_target_value
+        .form-group
+          = label_tag :target_value_id, "Value to give rows moved to #{@target.name}"
+          = select_tag :target_value_id, options_for_select(@target.definition_values.active.ordered.map { |value| [value.value, value.id] }, params[:target_value_id]), include_blank: true, class: 'form-control'
+      .form_actions.text-right
+        = link_to 'Cancel', merge_form_admin_housing_attribute_definition_path(@definition), class: 'btn btn-secondary'
+        = submit_tag 'Merge', class: 'btn btn-danger'
+  - else
+    %h2.h5 Merge this attribute into another
+    %p.text-muted Choose the attribute to keep.
+    = form_with url: merge_form_admin_housing_attribute_definition_path(@definition), method: :get, local: true do
+      .form-group
+        = label_tag :target_id, 'Keep'
+        = select_tag :target_id, options_for_select(@target_options.map { |definition| [definition.name, definition.id] }), class: 'form-control'
+      .form_actions.text-right
+        = submit_tag 'Continue', class: 'btn btn-primary', name: nil
+
+    - if @definition.has_values?
+      %h2.h5.mt-4 Merge one value into another
+      - values = @definition.definition_values.ordered
+      = form_with url: merge_admin_housing_attribute_definition_path(@definition), method: :post, local: true do
+        .form-group
+          = label_tag :source_value_id, 'Merge'
+          = select_tag :source_value_id, options_for_select(values.map { |value| [value.value, value.id] }), class: 'form-control'
+        .form-group
+          = label_tag :target_value_id, 'Into'
+          = select_tag :target_value_id, options_for_select(values.active.map { |value| [value.value, value.id] }), class: 'form-control'
+        .form_actions.text-right
+          = submit_tag 'Merge values', class: 'btn btn-danger'

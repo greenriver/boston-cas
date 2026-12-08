@@ -222,7 +222,12 @@ Rails.application.routes.draw do
       resources :match_decision_steps, only: [:edit, :update]
     end
     resources :match_decision_reasons, except: [:show, :destroy]
-    resources :housing_attribute_definitions, except: [:show, :destroy]
+    resources :housing_attribute_definitions, except: [:show, :destroy] do
+      member do
+        get :merge_form
+        post :merge
+      end
+    end
     resources :sessions, only: [:index, :destroy]
   end
 
