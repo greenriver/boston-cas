@@ -9,11 +9,11 @@
 module Admin
   class HousingAttributeDefinitionsController < ApplicationController
     before_action :require_can_manage_config!
-    before_action :load_definition, only: [:edit, :update]
+    before_action :load_definition, only: [:edit, :update, :usage]
 
     def index
       @grouped_definitions = HousingAttributeDefinition.grouped(HousingAttributeDefinition.all)
-      @usage_counts = HousingAttribute.group(:definition_id).count
+      @usage_counts = HousingAttributeDefinitions::Usage.counts
     end
 
     def new
@@ -38,6 +38,18 @@ module Admin
       else
         render :edit
       end
+    end
+
+    def usage
+      @usage = HousingAttributeDefinitions::Usage.new(@definition)
+      @entries = @usage.entries(page: page_param, per: 50)
+      submission_ids = @entries.select { _1.type == 'VacancySubmission' }.map { _1.record.id }
+      @visible_submission_ids = VacancySubmission.visible_by(current_user).where(id: submission_ids).pluck(:id).to_set
+    end
+
+    private def page_param
+      page = params[:page].to_s.to_i
+      page.between?(1, 100_000) ? page : 1
     end
 
     private def load_definition

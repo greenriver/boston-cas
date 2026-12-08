@@ -31,7 +31,7 @@
                   %td= link_to definition.name, edit_admin_housing_attribute_definition_path(definition)
                   %td= definition.has_values? ? 'Yes' : 'No'
                   %td= checkmark definition.active
-                  %td= @usage_counts.fetch(definition.id, 0)
+                  %td= link_to @usage_counts.fetch(definition.id, 0), usage_admin_housing_attribute_definition_path(definition)
                   %td
                     = link_to edit_admin_housing_attribute_definition_path(definition), class: ['btn', 'btn-sm', 'btn-secondary'] do
                       %span.icon-pencil

@@ -18,7 +18,7 @@ Each row shows:
 
 - **Values** — whether the attribute has a list of values to pick from (for example, "Bedrooms: One, Two") or is simply present or absent (for example, "Dishwasher").
 - **Active** — a checkmark means users can currently apply it.
-- **Usage** — how many times buildings and units use the attribute. A value-list attribute counts once per value. Draft vacancy submissions are not counted.
+- **Usage** — the number of buildings, units and vacancy submissions using the attribute; click it to see them. Records you cannot open are listed without a link.
 
 ## Groups
 

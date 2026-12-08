@@ -56,6 +56,12 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
       expect(definition.applicabilities).to be_empty
       expect(response).to redirect_to(root_path)
     end
+
+    it 'redirects to root from usage without listing records' do
+      create(:housing_attribute, housingable: create(:unit, name: 'Secret Unit', building: create(:building)), definition: definition)
+      get usage_admin_housing_attribute_definition_path(definition)
+      expect(response).to redirect_to(root_path)
+    end
   end
 
   context 'with can_manage_config' do
@@ -68,19 +74,27 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
       it 'lists definitions under their group headings in order, with usage counts' do
         funding = create(:housing_attribute_definition, name: 'Voucher Source', group_name: 'Funding', sort_order: 1)
         amenity = create(:housing_attribute_definition, name: 'Dishwasher', group_name: 'Amenities', sort_order: 2)
-        create(:housing_attribute_definition, name: 'Unused Thing', group_name: 'Amenities', sort_order: 3)
+        unused = create(:housing_attribute_definition, name: 'Unused Thing', group_name: 'Amenities', sort_order: 3)
         building = create(:building)
         create(:housing_attribute, housingable: building, definition: amenity)
         create(:housing_attribute, housingable: create(:unit, building: building), definition: amenity)
         create(:housing_attribute, housingable: building, definition: funding)
+        valued = create(:housing_attribute_definition, :with_values, name: 'Utilities', group_name: 'Amenities', sort_order: 4)
+        shared_unit = create(:unit, building: building)
+        valued.definition_values.each { |value| create(:housing_attribute, housingable: shared_unit, definition: valued, definition_value: value) }
 
         get admin_housing_attribute_definitions_path
 
         body = response.body
         expect(body.index('Funding')).to be < body.index('Amenities')
         expect(body.index('Voucher Source')).to be < body.index('Dishwasher')
-        expect(body).to match(/Dishwasher.*?<td[^>]*>\s*2\s*<\/td>/m)
-        expect(body).to match(/Unused Thing.*?<td[^>]*>\s*0\s*<\/td>/m)
+        usage_text = lambda do |definition|
+          Nokogiri::HTML(body).css('tbody tr').find { |row| row.at_css("a[href='#{edit_admin_housing_attribute_definition_path(definition)}']") }.
+            at_css("a[href='#{usage_admin_housing_attribute_definition_path(definition)}']").text
+        end
+        expect(usage_text.call(amenity)).to eq('2')
+        expect(usage_text.call(unused)).to eq('0')
+        expect(usage_text.call(valued)).to eq('1')
       end
 
       it 'escapes HTML in definition and group names' do
@@ -246,6 +260,144 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         expect(response).to render_template(:edit)
         expect(response.body).to include('cannot change while the attribute is in use')
       end
+    end
+  end
+  describe 'GET usage' do
+    let(:definition) { create(:housing_attribute_definition, :with_values, name: 'Utilities') }
+    let(:one) { definition.definition_values.find_by!(value: 'One') }
+    let(:building) { create(:building, name: 'Maple Court') }
+    let(:unit) { create(:unit, name: 'A1', building: building) }
+    let(:user) { create(:user) }
+    def page
+      Nokogiri::HTML(response.body)
+    end
+
+    def sign_in_with(**permissions)
+      user.roles << create(:role, name: 'usage', can_manage_config: true, **permissions)
+      sign_in user
+    end
+
+    def holding_draft(owner)
+      create(:vacancy_submission, user: owner).tap do |vs|
+        units = [{ 'housing_attributes' => [{ 'definition_id' => definition.id, 'definition_value_id' => one.id }] }]
+        vs.update_column(:draft_data, vs.draft_data.merge('units' => units))
+      end
+    end
+
+    def cells(css)
+      page.css("table.jUsage #{css}").map { _1.text.strip }
+    end
+
+    before do
+      create(:housing_attribute, housingable: unit, definition: definition, definition_value: one)
+      create(:housing_attribute, housingable: building, definition: definition, definition_value: one)
+    end
+
+    it 'links units and buildings when the user may view them, and shows the building column and held value' do
+      sign_in_with(can_view_units: true, can_view_buildings: true)
+      get usage_admin_housing_attribute_definition_path(definition)
+
+      expect(page.at_css("td.jName a[href='#{edit_unit_path(unit)}']").text).to eq('A1')
+      expect(page.at_css("td.jName a[href='#{building_path(building)}']").text).to eq('Maple Court')
+      expect(page.at_css("td.jBuilding a[href='#{building_path(building)}']").text).to eq('Maple Court')
+      expect(cells('td.jValues')).to eq(['One', 'One'])
+    end
+
+    it 'lists units and buildings by name without links when the user may not view them' do
+      sign_in_with
+      get usage_admin_housing_attribute_definition_path(definition)
+
+      expect(cells('td.jName')).to eq(['Maple Court', 'A1'])
+      expect(cells('td.jBuilding')).to eq(['—', 'Maple Court'])
+      expect(page.css('table.jUsage td a')).to be_empty
+    end
+
+    it 'links a visible submission and lists one outside visible_by without a link' do
+      sign_in_with(can_add_vacancies: true)
+      own = holding_draft(user)
+      other = holding_draft(create(:user))
+      expect(VacancySubmission.visible_by(user)).to contain_exactly(own)
+
+      get usage_admin_housing_attribute_definition_path(definition)
+
+      expect(page.at_css("td.jName a[href='#{vacancy_submission_path(own)}']").text).to eq("Vacancy submission ##{own.id}")
+      expect(cells('td.jName')).to include("Vacancy submission ##{other.id}")
+      expect(page.at_css("a[href='#{vacancy_submission_path(other)}']")).to be_nil
+    end
+
+    it 'links an agency colleague submission for a user who can review vacancies' do
+      agency = create(:agency)
+      user.update!(agency: agency)
+      colleague = create(:user, agency: agency)
+      sign_in_with(can_review_vacancies: true)
+      colleague_draft = holding_draft(colleague)
+      outsider_draft = holding_draft(create(:user))
+      expect(VacancySubmission.visible_by(user)).to contain_exactly(colleague_draft)
+
+      get usage_admin_housing_attribute_definition_path(definition)
+
+      expect(page.at_css("td.jName a[href='#{vacancy_submission_path(colleague_draft)}']").text).to eq("Vacancy submission ##{colleague_draft.id}")
+      expect(page.at_css("a[href='#{vacancy_submission_path(outsider_draft)}']")).to be_nil
+    end
+
+    it 'does not link a visible submission without a vacancy permission' do
+      sign_in_with(can_view_programs: true)
+      own = holding_draft(user)
+      get usage_admin_housing_attribute_definition_path(definition)
+
+      expect(cells('td.jName')).to include("Vacancy submission ##{own.id}")
+      expect(page.at_css("a[href='#{vacancy_submission_path(own)}']")).to be_nil
+    end
+
+    it 'pages the list 50 at a time, ordered by type then name' do
+      sign_in_with
+      create_list(:unit, 49, building: building).each_with_index do |extra, index|
+        extra.update!(name: format('B%02d', index + 1))
+        create(:housing_attribute, housingable: extra, definition: definition, definition_value: one)
+      end
+
+      get usage_admin_housing_attribute_definition_path(definition)
+      expect(cells('td.jName').size).to eq(50)
+      expect(cells('td.jName').first).to eq('Maple Court')
+
+      get usage_admin_housing_attribute_definition_path(definition, page: 2)
+      expect(cells('td.jName')).to eq(['B49'])
+    end
+
+    it 'escapes HTML in unit, building and value names' do
+      sign_in_with
+      unit.update!(name: '<b>x</b>')
+      building.update!(name: '<b>x</b>')
+      one.update!(value: '<b>x</b>')
+
+      get usage_admin_housing_attribute_definition_path(definition)
+
+      expect(cells('td.jName')).to eq(['<b>x</b>', '<b>x</b>'])
+      expect(cells('td.jValues')).to eq(['<b>x</b>', '<b>x</b>'])
+      expect(page.css('table.jUsage b')).to be_empty
+    end
+
+    it 'treats a malformed or huge page param as a normal page' do
+      sign_in_with
+
+      get usage_admin_housing_attribute_definition_path(definition), params: { page: [2] }
+      expect(response).to have_http_status(:ok)
+      expect(cells('td.jName')).to eq(['Maple Court', 'A1'])
+
+      get usage_admin_housing_attribute_definition_path(definition), params: { page: '9' * 25 }
+      expect(response).to have_http_status(:ok)
+      expect(cells('td.jName')).to eq(['Maple Court', 'A1'])
+    end
+
+    it 'lists a unit whose building is gone with a dash in the Building column' do
+      sign_in_with(can_view_units: true, can_view_buildings: true)
+      Building.where(id: building.id).delete_all
+
+      get usage_admin_housing_attribute_definition_path(definition)
+
+      expect(cells('td.jName')).to eq(['A1'])
+      expect(cells('td.jBuilding')).to eq(['—'])
+      expect(page.css('td.jBuilding a')).to be_empty
     end
   end
 end
