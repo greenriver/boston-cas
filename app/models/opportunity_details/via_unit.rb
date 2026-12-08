@@ -15,7 +15,7 @@ module OpportunityDetails
     end
 
     def unit_attributes
-      unit.housing_attributes
+      unit.housing_attributes.with_bank
     end
 
     def building_name

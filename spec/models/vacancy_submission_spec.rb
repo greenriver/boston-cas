@@ -1212,85 +1212,56 @@ RSpec.describe VacancySubmission, type: :model do
           end
         end
 
-        context 'shared spaces, amenities, attributes, and media links' do
-          it 'creates a HousingAttribute with include_value: false for each shared space' do
+        context 'housing attributes and media links' do
+          let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
+          let(:sauna) { create(:housing_attribute_definition, name: 'Sauna') }
+          let(:utilities) { create(:housing_attribute_definition, :with_values, name: 'Utilities') }
+          let(:heat) { create(:housing_attribute_definition_value, definition: utilities, value: 'Heat') }
+          let(:electric) { create(:housing_attribute_definition_value, definition: utilities, value: 'Electric') }
+
+          def draft_unit_with(pairs)
             physical_submission.units = [
-              {
-                **unit_details,
-                'building_id' => building.id,
-                'unit_number' => '1A',
-                'shared_spaces' => ['Laundry room', 'Common kitchen'],
-              },
+              { **unit_details, 'building_id' => building.id, 'unit_number' => '1A', 'housing_attributes' => pairs },
             ]
             physical_submission.save!
-
-            physical_submission.approve!(user: user)
-            unit = Unit.last
-            attributes = unit.housing_attributes.without_value
-            expect(attributes.pluck(:name)).to contain_exactly('Laundry room', 'Common kitchen')
-            expect(attributes.pluck(:include_value)).to all(eq(false))
           end
 
-          it 'creates a HousingAttribute with include_value: false for each amenity' do
-            physical_submission.units = [
-              {
-                **unit_details,
-                'building_id' => building.id,
-                'unit_number' => '1A',
-                'amenities' => ['Dishwasher', 'Air conditioning'],
-              },
-            ]
-            physical_submission.save!
+          it 'attaches every held pair, including a retired one, to the created unit' do
+            draft_unit_with(
+              [
+                { 'definition_id' => laundry.id, 'definition_value_id' => nil },
+                { 'definition_id' => utilities.id, 'definition_value_id' => heat.id },
+                { 'definition_id' => utilities.id, 'definition_value_id' => electric.id },
+                { 'definition_id' => sauna.id, 'definition_value_id' => nil },
+              ],
+            )
+            sauna.update!(active: false)
 
             physical_submission.approve!(user: user)
+
             unit = Unit.last
-            attributes = unit.housing_attributes.without_value
-            expect(attributes.pluck(:name)).to contain_exactly('Dishwasher', 'Air conditioning')
-            expect(attributes.pluck(:include_value)).to all(eq(false))
+            expect(unit.housing_attributes.with_bank.map { |r| [r.display_name, r.display_value] }).to contain_exactly(
+              ['Laundry', nil], ['Utilities', 'Heat'], ['Utilities', 'Electric'], ['Sauna', nil]
+            )
           end
 
-          it 'creates a HousingAttribute with include_value: true for each name/value attribute, skipping blank names' do
-            physical_submission.units = [
-              {
-                **unit_details,
-                'building_id' => building.id,
-                'unit_number' => '1A',
-                'attributes' => [
-                  { 'name' => 'Heat', 'value' => 'Gas' },
-                  { 'name' => '', 'value' => 'Should be skipped' },
-                ],
-              },
-            ]
-            physical_submission.save!
+          it 'creates no housing attributes when the draft holds none' do
+            draft_unit_with([])
 
             physical_submission.approve!(user: user)
-            unit = Unit.last
-            attributes = unit.housing_attributes.with_value
-            expect(attributes.count).to eq(1)
-            expect(attributes.first.name).to eq('Heat')
-            expect(attributes.first.value).to eq('Gas')
-            expect(attributes.first.include_value).to eq(true)
+
+            expect(Unit.last.housing_attributes).to be_empty
           end
 
-          it 'skips attributes with a blank value instead of raising' do
-            physical_submission.units = [
-              {
-                **unit_details,
-                'building_id' => building.id,
-                'unit_number' => '1A',
-                'attributes' => [
-                  { 'name' => 'Heat', 'value' => 'Gas' },
-                  { 'name' => 'Should be skipped', 'value' => '' },
-                ],
-              },
-            ]
-            physical_submission.save!
+          it 'rolls back approval and names the attribute when it cannot be attached' do
+            draft_unit_with([{ 'definition_id' => laundry.id, 'definition_value_id' => nil }])
+            # Draft validation rejects every unattachable pair, so force the attach step to fail.
+            allow_any_instance_of(HousingAttributes::Apply).to receive(:call).and_return(false)
 
-            expect { physical_submission.approve!(user: user) }.not_to raise_error
-            unit = Unit.last
-            attributes = unit.housing_attributes.with_value
-            expect(attributes.count).to eq(1)
-            expect(attributes.first.name).to eq('Heat')
+            expect { physical_submission.approve!(user: user) }.to raise_error(HousingAttributes::Apply::Invalid, /Laundry/)
+            expect(physical_submission.reload.status).to eq('awaiting_approval')
+            expect(Unit.count).to eq(0)
+            expect(Voucher.count).to eq(0)
           end
 
           it 'creates a HousingMediaLink for each media link, skipping blank urls, defaulting blank labels to Photo' do

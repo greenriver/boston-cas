@@ -82,9 +82,7 @@ module VacancySubmissions
       attach_accessibility_requirements!(unit, unit_hash)
       attach_bedroom_requirement!(unit, unit_hash)
       attach_age_limit_requirement!(unit, unit_hash)
-      attach_value_less_housing_attributes!(unit, unit_hash['shared_spaces'])
-      attach_value_less_housing_attributes!(unit, unit_hash['amenities'])
-      attach_attributes!(unit, unit_hash)
+      attach_housing_attributes!(unit, unit_hash)
       attach_media_links!(unit, unit_hash)
       unit
     end
@@ -122,17 +120,17 @@ module VacancySubmissions
       Requirement.create!(requirer: unit, rule: find_rule!(rule_class), positive: true)
     end
 
-    def attach_value_less_housing_attributes!(unit, names)
-      Array(names).each do |name|
-        HousingAttribute.create!(housingable: unit, name: name, include_value: false)
-      end
-    end
-
-    def attach_attributes!(unit, unit_hash)
-      Array(unit_hash['attributes']).each do |attribute|
-        next if attribute['name'].blank? || attribute['value'].blank?
-
-        HousingAttribute.create!(housingable: unit, name: attribute['name'], value: attribute['value'], include_value: true)
+    # Retired definitions and values the draft already holds are attached too.
+    def attach_housing_attributes!(unit, unit_hash)
+      pairs = Array(unit_hash['housing_attributes'])
+      definitions = HousingAttributeDefinition.with_deleted.where(id: pairs.map { |p| p['definition_id'] }).index_by(&:id)
+      pairs.group_by { |p| p['definition_id'] }.each do |definition_id, definition_pairs|
+        HousingAttributes::Apply.new(
+          housingable: unit,
+          definition: definitions.fetch(definition_id.to_i),
+          value_ids: definition_pairs.pluck('definition_value_id'),
+          enforce_active: false,
+        ).call!
       end
     end
 
