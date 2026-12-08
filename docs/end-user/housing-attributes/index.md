@@ -7,7 +7,6 @@
 3. [Values](#values)
 4. [Where an Attribute Applies](#where-an-attribute-applies)
 5. [Retiring an Attribute or Value](#retiring-an-attribute-or-value)
-6. [Merging Duplicates](#merging-duplicates)
 
 ---
 
@@ -40,16 +39,3 @@ By default an attribute is offered everywhere. To limit it, choose one or more *
 ## Retiring an Attribute or Value
 
 Clear **Active** to stop offering one. Buildings and units that already have it keep it.
-
-## Merging Duplicates
-
-If the same thing was entered more than once (for example, "Dishwasher" and "Dish washer"), merge the duplicate into the one you want to keep. Buildings and units using the duplicate are moved to the one you keep. Open the duplicate and click **Merge into…**.
-
-Things to know:
-
-- You can only merge into an attribute that is active.
-- If a building or unit already has the one you keep, the duplicate is removed from it.
-- Merging an attribute with values into one without values removes the values.
-- When both have values, values with the same text (ignoring capitalization) are matched up, and any the kept attribute lacks are added to it.
-- To merge two values of one attribute, use **Merge one value into another** on the same page.
-- The duplicate is removed from the list. Merging cannot be undone.
