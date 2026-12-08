@@ -65,7 +65,7 @@ module Admin
 
     private def merge_definitions
       target = HousingAttributeDefinition.find(params[:target_id])
-      target_value = target.definition_values.active.find(params[:target_value_id]) if params[:target_value_id].present?
+      target_value = HousingAttributeDefinitionValue.find_by(id: params[:target_value_id]) if params[:target_value_id].present?
       if HousingAttributeDefinitions::Merge.needs_target_value?(source: @definition, target: target) && target_value.nil?
         @merge_error = 'Choose a value to give the moved rows.'
         load_merge_form

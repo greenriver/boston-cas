@@ -212,6 +212,22 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         expect(one.reload).to have_attributes(value: 'Uno', sort_order: 5, active: false)
       end
 
+      it 're-renders edit and changes nothing when an applicability value is invalid' do
+        create(:housing_attribute_applicability, definition: definition, field: 'program_type', value: 'Project-Based')
+        unknown_route_id = (MatchRoutes::Base.maximum(:id) || 0) + 1000
+
+        patch admin_housing_attribute_definition_path(definition), params: {
+          housing_attribute_definition: {
+            name: 'Parking 2', applicabilities: { match_route_id: [unknown_route_id.to_s], program_type: ['Tenant-Based'] }
+          },
+        }
+
+        expect(response).to render_template(:edit)
+        expect(response.body).to include('is not a valid value for this field')
+        expect(definition.reload.name).to eq('Parking')
+        expect(applicability_pairs(definition)).to contain_exactly(['program_type', 'Project-Based'])
+      end
+
       it 'refuses to change has_values while in use' do
         create(:housing_attribute, housingable: create(:building), definition: definition)
 
@@ -317,6 +333,20 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         expect(response).to redirect_to(admin_housing_attribute_definitions_path)
         expect(row.reload.definition_value_id).to eq(two.id)
         expect(HousingAttributeDefinitionValue.find_by(id: one.id)).to be_nil
+      end
+
+      it 're-renders the merge form when the target value belongs to another definition' do
+        valued = create(:housing_attribute_definition, :with_values, name: 'Sized')
+        stray = create(:housing_attribute_definition, :with_values, name: 'Stray').definition_values.first
+        row = create(:housing_attribute, housingable: create(:building), definition: source)
+
+        post merge_admin_housing_attribute_definition_path(source), params: { target_id: valued.id, target_value_id: stray.id }
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response).to render_template(:merge_form)
+        expect(response.body).to include('The chosen value does not belong to Sized.')
+        expect(row.reload.definition_id).to eq(source.id)
+        expect(HousingAttributeDefinition.find_by(id: source.id)).to be_present
       end
 
       it 'refuses a value merge across definitions' do

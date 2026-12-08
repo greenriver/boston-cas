@@ -15,12 +15,13 @@ class HousingAttributeDefinition < ApplicationRecord
 
   has_many :housing_attributes, foreign_key: :definition_id, inverse_of: :definition, dependent: :restrict_with_error
 
-  accepts_nested_attributes_for :definition_values
+  accepts_nested_attributes_for :definition_values, reject_if: ->(attrs) { attrs['id'].blank? && attrs['value'].blank? }
 
   validates :name, presence: true
   validates :name, uniqueness: { case_sensitive: false }
   validates :group_name, presence: true
   validate :values_locked_while_in_use, on: :update
+  validate :values_only_when_has_values
 
   scope :active, -> { where(active: true) }
   scope :ordered, -> { order(:sort_order, Arel.sql('lower(housing_attribute_definitions.name)')) }
@@ -74,6 +75,12 @@ class HousingAttributeDefinition < ApplicationRecord
         WHERE (pair ->> 'definition_id')::bigint = ?
       )
     SQL
+  end
+
+  def values_only_when_has_values
+    return if has_values?
+
+    errors.add(:has_values, 'must be on for an attribute with values') if definition_values.any? { |value| !value.marked_for_destruction? }
   end
 
   def values_locked_while_in_use

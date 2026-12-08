@@ -117,6 +117,73 @@ RSpec.describe HousingAttributeDefinitions::Merge do
       expect(draft_pairs(other)).to eq([[{ 'definition_id' => untouched.id, 'definition_value_id' => nil }]])
     end
 
+    it 'rewrites draft pairs that carry a value, mapping each to the target value' do
+      old = definition_with_values('Old Beds', 'one', 'Three')
+      current = definition_with_values('Beds', 'One', 'Two')
+      submission = create(:vacancy_submission)
+      submission.draft_data['units'][0]['housing_attributes'] = old.definition_values.map { |value| { 'definition_id' => old.id, 'definition_value_id' => value.id } }
+      submission.save!
+
+      described_class.definitions(source: old, target: current)
+
+      expect(draft_pairs(submission)).to eq(
+        [[
+          { 'definition_id' => current.id, 'definition_value_id' => current.definition_values.find_by!(value: 'One').id },
+          { 'definition_id' => current.id, 'definition_value_id' => current.definition_values.find_by!(value: 'Three').id },
+        ]],
+      )
+    end
+
+    it 'rewrites a draft even when the target does not apply to its sub-program' do
+      submission = create(:vacancy_submission)
+      submission.draft_data['units'][0]['housing_attributes'] = [{ 'definition_id' => washer.id, 'definition_value_id' => nil }]
+      submission.save!
+      create(:housing_attribute_applicability, definition: laundry, field: 'program_type', value: 'Tenant-Based')
+
+      result = described_class.definitions(source: washer, target: laundry)
+
+      expect(result[:drafts_updated]).to eq(1)
+      expect(draft_pairs(submission)).to eq([[{ 'definition_id' => laundry.id, 'definition_value_id' => nil }]])
+      expect(HousingAttributeDefinition.find_by(id: washer.id)).to be_nil
+    end
+
+    it 'moves rows with a blank value on a valued source and records a version for each' do
+      source = definition_with_values('Old Sized', 'Small')
+      target = definition_with_values('Sized', 'Small')
+      live = create(:housing_attribute, housingable: unit, definition: source, definition_value: source.definition_values.first)
+      removed = create(:housing_attribute, housingable: create(:unit, building: building), definition: source, definition_value: source.definition_values.first)
+      [live, removed].each { |row| row.update_column(:definition_value_id, nil) }
+      removed.destroy
+
+      PaperTrail.enabled = true
+      PaperTrail.request(enabled: true) { described_class.definitions(source: source, target: target) }
+
+      [live, removed].each do |row|
+        expect(HousingAttribute.with_deleted.find(row.id)).to have_attributes(definition_id: target.id, definition_value_id: nil)
+        expect(PaperTrail::Version.where(item_type: 'HousingAttribute', item_id: row.id, event: 'update').count).to eq(1)
+      end
+    ensure
+      PaperTrail.enabled = false
+    end
+
+    it 'does not bring back a value that was merged away before the definition merge' do
+      source = definition_with_values('Old Sized', 'Small', 'Sm')
+      target = definition_with_values('Sized', 'Small')
+      sm_value = source.definition_values.find_by!(value: 'Sm')
+      small_value = source.definition_values.find_by!(value: 'Small')
+      merged_row = create(:housing_attribute, housingable: unit, definition: source, definition_value: sm_value)
+      small_row = create(:housing_attribute, housingable: create(:unit, building: building), definition: source, definition_value: small_value)
+      described_class.values(source: sm_value, target: small_value)
+
+      described_class.definitions(source: source, target: target)
+
+      target_small = target.definition_values.find_by!(value: 'Small')
+      expect(HousingAttributeDefinitionValue.with_deleted.where(definition_id: target.id, value: 'Sm')).to be_empty
+      expect(target.definition_values.pluck(:value)).to eq(['Small'])
+      expect(small_row.reload.definition_value_id).to eq(target_small.id)
+      expect(merged_row.reload.definition_value_id).to eq(target_small.id)
+    end
+
     it 'records a version with the merging user on each moved row and rewritten draft' do
       row = create(:housing_attribute, housingable: unit, definition: washer)
       submission = create(:vacancy_submission)
@@ -124,7 +191,7 @@ RSpec.describe HousingAttributeDefinitions::Merge do
       submission.save!
 
       PaperTrail.enabled = true
-      PaperTrail.request(whodunnit: '4242') do
+      PaperTrail.request(enabled: true, whodunnit: '4242') do
         described_class.definitions(source: washer, target: laundry)
       end
 
@@ -175,10 +242,10 @@ RSpec.describe HousingAttributeDefinitions::Merge do
     it 'leaves everything unchanged when a row fails mid-merge' do
       moved = create(:housing_attribute, housingable: unit, definition: washer)
       create(:housing_attribute, housingable: create(:unit, building: building), definition: washer)
-      allow_any_instance_of(HousingAttribute).to receive(:update!).and_wrap_original do |original, *args|
+      allow_any_instance_of(HousingAttribute).to receive(:save!).and_wrap_original do |original, *args, **kwargs|
         raise ActiveRecord::RecordInvalid if original.receiver.id != moved.id
 
-        original.call(*args)
+        original.call(*args, **kwargs)
       end
 
       expect { described_class.definitions(source: washer, target: laundry) }.to raise_error(ActiveRecord::RecordInvalid)

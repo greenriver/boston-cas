@@ -87,9 +87,9 @@ module HousingAttributeDefinitions
       raise Error.new('The housing attribute cannot be merged into itself.') if source.id == target.id
       raise Error.new('The housing attribute to merge no longer exists.') if source.deleted?
       raise Error.new('Cannot merge into a deleted or inactive housing attribute.') if target.deleted? || !target.active?
-      return if target_value.nil? || (target_value.definition_id == target.id && !target_value.deleted?)
-
-      raise Error.new("The chosen value does not belong to #{target.name}.")
+      return if target_value.nil?
+      raise Error.new("The chosen value does not belong to #{target.name}.") if target_value.definition_id != target.id || target_value.deleted?
+      raise Error.new('Cannot give moved rows an inactive value.') unless target_value.active?
     end
 
     def validate_values!(source, target)
@@ -106,7 +106,7 @@ module HousingAttributeDefinitions
       return Hash.new(nil) unless target.has_values?
 
       existing = target.definition_values.index_by { |value| value.value.downcase }
-      HousingAttributeDefinitionValue.with_deleted.where(definition_id: source.id).order(:sort_order, :id).each_with_object({}) do |value, map|
+      source.definition_values.order(:sort_order, :id).each_with_object({}) do |value, map|
         match = existing[value.value.downcase] || target.definition_values.create!(value: value.value, sort_order: value.sort_order, active: value.active)
         existing[match.value.downcase] = match
         map[value.id] = match.id
@@ -126,7 +126,9 @@ module HousingAttributeDefinitions
         end
 
         counts[:valued_moved] += 1 if row.definition_value_id
-        row.update!(definition_id: definition.id, definition_value_id: new_value_id)
+        # Imported rows can hold a blank value that fails validation; the move does not change that.
+        row.assign_attributes(definition_id: definition.id, definition_value_id: new_value_id)
+        row.save!(validate: false)
         counts[:rows_moved] += 1
       end
       counts
@@ -153,7 +155,9 @@ module HousingAttributeDefinitions
         end
         next unless changed
 
-        submission.update!(draft_data: submission.draft_data.merge('units' => units))
+        # The rewrite must not fail on rules the draft already broke, such as a target restricted to other sub-programs.
+        submission.draft_data = submission.draft_data.merge('units' => units)
+        submission.save!(validate: false)
         updated += 1
       end
       updated

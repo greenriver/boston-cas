@@ -79,6 +79,27 @@ RSpec.describe HousingAttributeDefinition, type: :model do
       expect(dup.errors[:name]).to include('has already been taken')
     end
 
+    it 'ignores a blank new value row but keeps a filled one' do
+      definition = described_class.create!(
+        name: 'Sized', group_name: 'Unit', has_values: true,
+        definition_values_attributes: { '0' => { value: '', sort_order: 0 }, '1' => { value: 'Small', sort_order: 1 } }
+      )
+
+      expect(definition.definition_values.pluck(:value)).to eq(['Small'])
+    end
+
+    it 'rejects values on an attribute without values' do
+      definition = build(:housing_attribute_definition, has_values: false)
+      definition.definition_values.build(value: 'Stray')
+
+      expect(definition).not_to be_valid
+      expect(definition.errors[:has_values]).to include('must be on for an attribute with values')
+    end
+
+    it 'accepts a value-less attribute with no values' do
+      expect(build(:housing_attribute_definition, has_values: false)).to be_valid
+    end
+
     it 'rejects an unknown applicability field' do
       rule = build(:housing_attribute_applicability, field: 'funding_source_id', value: '1')
       expect(rule).not_to be_valid
