@@ -16,7 +16,7 @@
     .table-responsive
       .c-card.c-card--flush.mb-4
         .c-card__content.p-0
-          %table.table.table-striped.mb-0.jUsage{ style: 'table-layout: fixed' }
+          %table.table.table-striped.mb-0.jUsage{ style: 'table-layout: fixed; min-width: 640px' }
             %colgroup
               %col{ style: 'width: 15%' }
               %col{ style: 'width: 40%' }
@@ -36,11 +36,11 @@
                   - when 'Building'
                     %td.jType Building
                     %td.jName.text-break= link_to_if can_view_buildings?, record.name, building_path(record)
-                    %td.jBuilding —
+                    %td.jBuilding.text-break —
                   - when 'Unit'
                     %td.jType Unit
                     %td.jName.text-break= link_to_if can_view_units?, record.name, edit_unit_path(record)
-                    %td.jBuilding
+                    %td.jBuilding.text-break
                       - if record.building
                         = link_to_if can_view_buildings?, record.building.name, building_path(record.building)
                       - else
@@ -48,6 +48,6 @@
                   - else
                     %td.jType Vacancy submission
                     %td.jName.text-break= link_to_if (can_add_vacancies? || can_review_vacancies?) && @visible_submission_ids.include?(record.id), "Vacancy submission ##{record.id}", vacancy_submission_path(record)
-                    %td.jBuilding —
-                  %td.jValues= entry.values.empty? ? '—' : entry.values.map { |value| value.active? ? value.value : "#{value.value} (retired)" }.join(', ')
+                    %td.jBuilding.text-break —
+                  %td.jValues.text-break= entry.values.empty? ? '—' : entry.values.map { |value| value.active? ? value.value : "#{value.value} (retired)" }.join(', ')
     = paginate @entries
