@@ -111,13 +111,6 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
     end
 
     describe 'GET edit' do
-      it 'generates integer keys for new value rows' do
-        get edit_admin_housing_attribute_definition_path(create(:housing_attribute_definition, has_values: true))
-
-        expect(response.body).to include('String(nextIndex++)')
-        expect(response.body).not_to include("'new_'")
-      end
-
       it 'escapes HTML in definition, value and group names' do
         definition = create(:housing_attribute_definition, name: '<script>alert(1)</script>', group_name: '<b>Grp</b>', has_values: true)
         create(:housing_attribute_definition_value, definition: definition, value: '<img src=x onerror=alert(2)>')

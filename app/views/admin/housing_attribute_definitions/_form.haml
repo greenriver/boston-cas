@@ -49,6 +49,7 @@
     var button = document.getElementById('add-housing-attribute-value')
     var template = document.getElementById('housing-attribute-value-template')
     var container = document.getElementById('housing-attribute-values')
+    // Keys must stay all-digit: strong params drops non-numeric keys in definition_values_attributes.
     var nextIndex = Date.now()
     button.addEventListener('click', function () {
       var html = template.innerHTML.replace(/NEW_INDEX/g, String(nextIndex++))
