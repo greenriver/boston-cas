@@ -900,6 +900,19 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         expect(submission.reload.status).to eq('awaiting_approval')
       end
 
+      it 'names the attribute and escapes the message when a housing attribute is invalid' do
+        allow(VacancySubmission).to receive(:visible_by).and_return(instance_double(ActiveRecord::Relation, find: submission))
+        allow(submission).to receive(:approve!).and_raise(HousingAttributes::Apply::Invalid.new('Furniture <b>x</b> is retired'))
+
+        post :approve, params: { id: submission.id }
+
+        expect(response).to redirect_to(vacancy_submission_path(submission))
+        expect(flash[:alert]).to include('Furniture')
+        expect(flash[:alert]).to include('&lt;b&gt;')
+        expect(flash[:alert]).not_to include('unexpected error')
+        expect(submission.reload.status).to eq('awaiting_approval')
+      end
+
       it 'rescues an unexpected error and surfaces a generic alert instead of raising' do
         # The real approval path converts its domain failures into RecordInvalid, so
         # an arbitrary non-domain error (e.g. an infrastructure fault) can only be

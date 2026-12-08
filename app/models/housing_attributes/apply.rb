@@ -30,10 +30,13 @@ module HousingAttributes
       validate
       return false if errors.any?
 
-      HousingAttribute.transaction { sync }
+      sync_once_retrying_duplicates
       true
-    rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique => e
+    rescue ActiveRecord::RecordInvalid => e
       @errors = [e.message]
+      false
+    rescue ActiveRecord::RecordNotUnique
+      @errors = ["#{definition.name} could not be saved, please try again"]
       false
     end
 
@@ -44,6 +47,14 @@ module HousingAttributes
     private
 
     attr_reader :housingable, :definition, :value_ids
+
+    # A concurrent add of the same row rolls this transaction back; the retry sees
+    # the committed row and only adds what is still missing.
+    def sync_once_retrying_duplicates
+      HousingAttribute.transaction { sync }
+    rescue ActiveRecord::RecordNotUnique
+      HousingAttribute.transaction { sync }
+    end
 
     def held
       housingable.housing_attributes.where(definition_id: definition.id)

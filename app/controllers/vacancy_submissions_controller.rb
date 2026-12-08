@@ -160,6 +160,8 @@ class VacancySubmissionsController < ApplicationController
     redirect_to vacancy_submission_path(@submission), notice: 'Submission approved.'
   rescue ActiveRecord::RecordInvalid => e
     redirect_to vacancy_submission_path(@submission), alert: "Could not approve: #{ERB::Util.html_escape(e.message)}"
+  rescue HousingAttributes::Apply::Invalid => e
+    redirect_to vacancy_submission_path(@submission), alert: "Could not approve: #{ERB::Util.html_escape(e.message)}"
   rescue StandardError => e
     Rails.logger.error("VacancySubmission ##{@submission.id} approval failed: #{e.class}: #{e.message}")
     redirect_to vacancy_submission_path(@submission),

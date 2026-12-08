@@ -22,6 +22,32 @@ RSpec.describe HousingAttributes::Apply do
   end
 
   describe '#call' do
+    it 'treats a concurrent duplicate add as success without exposing database text' do
+      calls = 0
+      allow_any_instance_of(HousingAttribute).to receive(:save!).and_wrap_original do |original, *args, **opts|
+        calls += 1
+        raise ActiveRecord::RecordNotUnique, 'PG::UniqueViolation: duplicate key value violates unique index idx_housing_attributes' if calls == 1
+
+        original.call(*args, **opts)
+      end
+
+      service = apply(utilities, [one.id])
+
+      expect(service.call).to be(true)
+      expect(service.errors).to be_empty
+      expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('One')
+    end
+
+    it 'reports a generic error, not database text, when duplicates keep failing' do
+      allow_any_instance_of(HousingAttribute).to receive(:save!).and_raise(ActiveRecord::RecordNotUnique, 'PG::UniqueViolation: idx_housing_attributes')
+
+      service = apply(utilities, [one.id])
+
+      expect(service.call).to be(false)
+      expect(service.errors.join).not_to match(/PG::|idx_|unique/i)
+      expect(service.errors.join).to include('Utilities')
+    end
+
     it 'adds new values and removes unselected ones for a valued definition' do
       create(:housing_attribute, housingable: unit, definition: utilities, definition_value: one)
 
