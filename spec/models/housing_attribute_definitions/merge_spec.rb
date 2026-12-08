@@ -42,13 +42,17 @@ RSpec.describe HousingAttributeDefinitions::Merge do
       expect(HousingAttributeDefinition.with_deleted.find(washer.id)).to be_deleted
     end
 
-    it 'moves soft-deleted rows so history stays attached to the target' do
-      removed = create(:housing_attribute, housingable: unit, definition: washer)
+    it 'moves soft-deleted rows so history stays attached to the target, without counting them' do
+      other_unit = create(:unit, building: building)
+      live = create(:housing_attribute, housingable: unit, definition: washer)
+      removed = create(:housing_attribute, housingable: other_unit, definition: washer)
       removed.destroy
 
-      described_class.definitions(source: washer, target: laundry)
+      result = described_class.definitions(source: washer, target: laundry)
 
+      expect(result).to eq(rows_moved: 1, rows_deduplicated: 0, drafts_updated: 0, values_dropped: 0)
       expect(HousingAttribute.with_deleted.find(removed.id).definition_id).to eq(laundry.id)
+      expect(live.reload.definition_id).to eq(laundry.id)
     end
 
     it 'assigns the chosen value when merging a value-less source into a valued target' do
@@ -108,7 +112,7 @@ RSpec.describe HousingAttributeDefinitions::Merge do
 
       result = described_class.definitions(source: sized, target: plain)
 
-      expect(result).to include(rows_moved: 2, values_dropped: 1)
+      expect(result).to include(rows_moved: 1, values_dropped: 1)
       expect(HousingAttribute.with_deleted.find(gone.id)).to have_attributes(definition_id: plain.id, definition_value_id: nil)
       expect(live.reload.definition_id).to eq(plain.id)
     end
@@ -334,7 +338,7 @@ RSpec.describe HousingAttributeDefinitions::Merge do
       gone.destroy
 
       expect(described_class.values_dropped_count(source: sized, target: plain)).to eq(1)
-      expect(live).to be_persisted
+      expect(live.reload).to have_attributes(definition_id: sized.id, definition_value_id: sized.definition_values.first.id)
     end
   end
 end

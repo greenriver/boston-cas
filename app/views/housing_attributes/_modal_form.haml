@@ -17,7 +17,7 @@
     = f.input :definition_id, label: 'Attribute', collection: groups, as: :grouped_select, group_method: :last, group_label_method: :first, label_method: :name, value_method: :id, selected: definition&.id, include_blank: 'Please choose', input_html: { class: 'jDefinition' }
   - else
     = f.input :definition_id, label: 'Attribute', collection: [definition], label_method: :name, value_method: :id, selected: definition.id, include_blank: false, disabled: true
-  = f.input :definition_value_ids, label: 'Values', collection: values_options.map { |v| [v.active? ? v.value : "#{v.value} (retired)", v.id] }, as: :select, selected: value_ids, input_html: { multiple: true, class: 'jValues', data: { 'collection-path' => "#{definition_path}?definition_id=#{definition&.id}" } }, hint: 'Leave empty for attributes without values'
+  = f.input :definition_value_ids, label: 'Values', collection: values_options.map { |v| [v.active? ? v.value : "#{v.value} (retired)", v.id] }, as: :select, required: false, selected: value_ids, input_html: { multiple: true, class: 'jValues', data: { 'collection-path' => "#{definition_path}?definition_id=#{definition&.id}" } }, hint: 'Leave empty for attributes without values'
   = f.button :submit, 'Save'
 
 - if adding

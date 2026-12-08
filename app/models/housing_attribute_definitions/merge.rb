@@ -115,7 +115,8 @@ module HousingAttributeDefinitions
     end
 
     # Re-points rows one at a time so paper_trail records each change. A live
-    # row that the target already holds is removed instead of moved.
+    # row that the target already holds is removed instead of moved. Counts
+    # cover live rows only; soft-deleted rows are re-pointed but not counted.
     def move_rows(scope, held:, definition:, value_map:)
       counts = { rows_moved: 0, rows_deduplicated: 0, valued_moved: 0 }
       scope.order(:id).each do |row|
@@ -127,10 +128,10 @@ module HousingAttributeDefinitions
         end
 
         counts[:valued_moved] += 1 if row.definition_value_id && row.deleted_at.nil?
+        counts[:rows_moved] += 1 if row.deleted_at.nil?
         # Skips validation so a move cannot fail on a row that was already invalid before the merge.
         row.assign_attributes(definition_id: definition.id, definition_value_id: new_value_id)
         row.save!(validate: false)
-        counts[:rows_moved] += 1
       end
       counts
     end

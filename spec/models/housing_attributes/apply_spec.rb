@@ -24,15 +24,15 @@ RSpec.describe HousingAttributes::Apply do
   describe '#call' do
     context 'when the first insert hits a real duplicate' do
       let(:service) { apply(utilities, [two.id], enforce_active: false) }
-      let(:calls) { [] }
+      let(:held_value_ids_calls) { [] }
 
       before do
         create(:housing_attribute, housingable: unit, definition: utilities, definition_value: one)
         create(:housing_attribute, housingable: unit, definition: utilities, definition_value: two)
         # The first sync sees no held values, so create! of Two violates the real unique index.
         allow(service).to receive(:held_value_ids).and_wrap_original do |original|
-          calls << :held_value_ids
-          calls.size == 1 ? [] : original.call
+          held_value_ids_calls << :held_value_ids
+          held_value_ids_calls.size == 1 ? [] : original.call
         end
       end
 
@@ -42,7 +42,7 @@ RSpec.describe HousingAttributes::Apply do
         expect(service.errors).to be_empty
         expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('Two')
         expect(HousingAttribute.only_deleted.where(definition_value: one).count).to eq(1)
-        expect(calls.size).to eq(2)
+        expect(held_value_ids_calls.size).to eq(2)
       end
 
       it 'recovers from a real duplicate add when called inside an open transaction' do
@@ -52,6 +52,7 @@ RSpec.describe HousingAttributes::Apply do
         expect(result).to be(true)
         expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('Two')
         expect(HousingAttribute.where(definition: utilities).count).to eq(1)
+        expect(HousingAttribute.only_deleted.where(definition_value: one).count).to eq(1)
       end
     end
 
