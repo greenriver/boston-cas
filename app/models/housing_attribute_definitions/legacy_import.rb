@@ -18,6 +18,7 @@ module HousingAttributeDefinitions
     AMENITIES_GROUP = 'Amenities'
     ATTRIBUTES_GROUP = 'Attributes'
     BLANK_NAME = 'Unnamed attribute'
+    UNSPECIFIED_VALUE = 'Unspecified'
     LEGACY_UNIT_KEYS = ['shared_spaces', 'amenities', 'attributes'].freeze
 
     Row = Struct.new(:id, :housingable_type, :housingable_id, :name, :value, :valued, :live, keyword_init: true)
@@ -91,13 +92,19 @@ module HousingAttributeDefinitions
     end
 
     def value_for_row(definition, row, group_rows)
-      return unless definition.has_values? && row.value
+      return unless definition.has_values?
+      return unspecified_value(definition) if row.value.nil?
 
       value_key = row.value.downcase
       @values[[definition.id, value_key]] ||= begin
         same_value_rows = group_rows.select { |r| r.value&.downcase == value_key }
         find_or_create_value(definition, spelling(same_value_rows, &:value), same_value_rows.any?(&:live))
       end
+    end
+
+    # Valued rows with no legacy value land on an active "Unspecified" value.
+    def unspecified_value(definition)
+      @values[[definition.id, UNSPECIFIED_VALUE.downcase]] ||= find_or_create_value(definition, UNSPECIFIED_VALUE, true)
     end
 
     # The spelling used on the most rows, with ties going to the lowest id.
@@ -107,8 +114,12 @@ module HousingAttributeDefinitions
 
     def find_or_create_definition(key:, name:, has_values:, group_name:, active:)
       @definitions[[key, has_values]] ||=
-        HousingAttributeDefinition.find_by(has_values: has_values, name: name) ||
+        existing_definition(name, has_values) ||
         create_definition(name: name, has_values: has_values, group_name: group_name, active: active)
+    end
+
+    def existing_definition(name, has_values)
+      HousingAttributeDefinition.find_by(['lower(name) = ? AND has_values = ?', name.downcase, has_values])
     end
 
     def create_definition(**attributes)
@@ -155,8 +166,13 @@ module HousingAttributeDefinitions
 
     def ensure_shared_spaces
       SHARED_SPACE_NAMES.each do |name|
-        definition = HousingAttributeDefinition.find_by(has_values: false, name: name) ||
-                     create_definition(name: name, has_values: false, group_name: SHARED_SPACES_GROUP)
+        definition = @definitions[[name.downcase, false]] || existing_definition(name, false)
+        if definition.nil? && HousingAttributeDefinition.exists?(['lower(name) = ?', name.downcase])
+          @result[:collisions] << name
+          next
+        end
+
+        definition ||= create_definition(name: name, has_values: false, group_name: SHARED_SPACES_GROUP)
         definition.update!(group_name: SHARED_SPACES_GROUP) unless definition.group_name == SHARED_SPACES_GROUP
         @definitions[[name.downcase, false]] ||= definition
       end
@@ -211,7 +227,7 @@ module HousingAttributeDefinitions
 
       key = name.downcase
       @definitions[[key, valued]] ||
-        HousingAttributeDefinition.find_by(has_values: valued, name: name) ||
+        existing_definition(name, valued) ||
         find_or_create_definition(
           key: key,
           name: free_name_for(name, valued),

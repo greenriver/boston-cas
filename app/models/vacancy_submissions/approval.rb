@@ -121,15 +121,21 @@ module VacancySubmissions
     end
 
     # Retired definitions and values the draft already holds are attached too.
+    # Soft-deleted definitions and values are dropped, matching draft validation.
     def attach_housing_attributes!(unit, unit_hash)
       pairs = Array(unit_hash['housing_attributes'])
-      definitions = HousingAttributeDefinition.with_deleted.where(id: pairs.map { |p| p['definition_id'] }).index_by(&:id)
-      pairs.group_by { |p| p['definition_id'] }.each do |definition_id, definition_pairs|
+      definitions = HousingAttributeDefinition.where(id: pairs.map { |p| p['definition_id'] }).index_by(&:id)
+      live_value_ids = HousingAttributeDefinitionValue.where(id: pairs.pluck('definition_value_id').compact).pluck(:id)
+      pairs.group_by { |p| p['definition_id'].to_i }.each do |definition_id, definition_pairs|
+        definition = definitions[definition_id]
+        next if definition.nil?
+
+        value_ids = definition_pairs.pluck('definition_value_id').compact_blank.map(&:to_i)
+        value_ids &= live_value_ids if definition.has_values?
+        next if definition.has_values? && value_ids.empty?
+
         HousingAttributes::Apply.new(
-          housingable: unit,
-          definition: definitions.fetch(definition_id.to_i),
-          value_ids: definition_pairs.pluck('definition_value_id'),
-          enforce_active: false,
+          housingable: unit, definition: definition, value_ids: value_ids, enforce_active: false,
         ).call!
       end
     end

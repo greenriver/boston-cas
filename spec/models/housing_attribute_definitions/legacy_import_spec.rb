@@ -74,6 +74,57 @@ RSpec.describe HousingAttributeDefinitions::LegacyImport do
     expect(HousingAttributeDefinition.where(group_name: 'Shared Spaces').pluck(:name)).to contain_exactly('Kitchen', 'Living Room', 'Bathroom')
   end
 
+  it 'moves a differently-cased legacy value-less shared space into Shared Spaces without a second definition' do
+    row = legacy(housingable: unit, name: 'kitchen', include_value: false)
+
+    described_class.new.call
+
+    kitchens = HousingAttributeDefinition.where('lower(name) = ?', 'kitchen')
+    expect(kitchens.count).to eq(1)
+    expect([kitchens.first.group_name, row.reload.definition_id]).to eq(['Shared Spaces', kitchens.first.id])
+  end
+
+  it 'leaves a valued Kitchen outside Shared Spaces and reports the collision' do
+    row = legacy(housingable: unit, name: 'Kitchen', value: 'Galley', include_value: true)
+
+    result = described_class.new.call
+
+    kitchen = HousingAttributeDefinition.find_by!(name: 'Kitchen')
+    expect([kitchen.has_values, kitchen.group_name]).to eq([true, 'Attributes'])
+    expect(row.reload.definition_value.value).to eq('Galley')
+    expect(HousingAttributeDefinition.where('lower(name) = ?', 'kitchen').count).to eq(1)
+    expect(result[:collisions]).to include('Kitchen')
+  end
+
+  it 'imports a group mixing a live and a soft-deleted row as active' do
+    legacy(housingable: unit, name: 'Elevator', include_value: false)
+    gone = legacy(housingable: building, name: 'Elevator', include_value: false)
+    gone.destroy
+
+    described_class.new.call
+
+    expect(HousingAttributeDefinition.find_by!(name: 'Elevator').active).to be(true)
+  end
+
+  it 'puts valued rows with a blank or nil value on an active Unspecified value' do
+    blank = legacy(housingable: unit, name: 'Utilities', value: '', include_value: true)
+    missing = legacy(housingable: building, name: 'Utilities', value: nil, include_value: true)
+    gone = legacy(housingable: create(:unit, building: building), name: 'Utilities', value: nil, include_value: true)
+    gone.destroy
+
+    described_class.new.call
+
+    definition = HousingAttributeDefinition.find_by!(name: 'Utilities')
+    unspecified = definition.definition_values.where(value: 'Unspecified')
+    expect(unspecified.count).to eq(1)
+    expect(unspecified.first.active).to be(true)
+    expect([blank, missing, gone].map { |r| HousingAttribute.with_deleted.find(r.id).definition_value_id }).to all(eq(unspecified.first.id))
+    expect(
+      HousingAttribute.with_deleted.joins(:definition).
+        where(definition_value_id: nil, housing_attribute_definitions: { has_values: true }),
+    ).to be_empty
+  end
+
   it 'rewrites draft units into definition ids and removes the legacy keys' do
     submission = create(:vacancy_submission)
     legacy_unit = {

@@ -1245,6 +1245,28 @@ RSpec.describe VacancySubmission, type: :model do
             )
           end
 
+          it 'skips a pair whose definition or value was soft-deleted after submission and attaches the rest' do
+            draft_unit_with(
+              [
+                { 'definition_id' => laundry.id, 'definition_value_id' => nil },
+                { 'definition_id' => sauna.id, 'definition_value_id' => nil },
+                { 'definition_id' => utilities.id, 'definition_value_id' => heat.id },
+                { 'definition_id' => utilities.id, 'definition_value_id' => electric.id },
+              ],
+            )
+            sauna.destroy
+            electric.destroy
+
+            # Draft validation rejects deleted records, both in approve! and in Approval's final save.
+            # Skip it so the attach step sees records deleted after validation ran.
+            allow(physical_submission).to receive(:save!).and_return(true)
+            VacancySubmissions::Approval.new(physical_submission, user: user).call!
+
+            expect(Unit.last.housing_attributes.with_bank.map { |r| [r.display_name, r.display_value] }).to contain_exactly(
+              ['Laundry', nil], ['Utilities', 'Heat']
+            )
+          end
+
           it 'creates no housing attributes when the draft holds none' do
             draft_unit_with([])
 
