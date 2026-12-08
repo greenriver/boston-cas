@@ -75,6 +75,8 @@ RSpec.describe HousingAttributeDefinitions::Usage do
                ])
 
     expect(described_class.counts).to eq(definition.id => 3, other.id => 1)
+    expect(described_class.new(definition).entries.total_count).to eq(3)
+    expect(described_class.new(other).entries.total_count).to eq(1)
   end
 
   it 'orders one list by type then name and pages it' do

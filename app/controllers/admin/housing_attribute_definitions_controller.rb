@@ -41,8 +41,7 @@ module Admin
     end
 
     def usage
-      @usage = HousingAttributeDefinitions::Usage.new(@definition)
-      @entries = @usage.entries(page: page_param, per: 50)
+      @entries = HousingAttributeDefinitions::Usage.new(@definition).entries(page: page_param, per: 50)
       submission_ids = @entries.select { _1.type == 'VacancySubmission' }.map { _1.record.id }
       @visible_submission_ids = VacancySubmission.visible_by(current_user).where(id: submission_ids).pluck(:id).to_set
     end
