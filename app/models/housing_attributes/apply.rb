@@ -1,0 +1,93 @@
+###
+# Copyright Green River Data Group, Inc.
+#
+# License detail: https://github.com/greenriver/boston-cas/blob/stable/LICENSE.md
+###
+
+# frozen_string_literal: true
+
+module HousingAttributes
+  # Syncs the housing attribute rows a unit or building holds for one bank definition.
+  class Apply
+    class Invalid < StandardError; end
+
+    attr_reader :errors
+
+    def self.remove(housingable:, definition:)
+      housingable.housing_attributes.where(definition_id: definition.id).destroy_all
+    end
+
+    def initialize(housingable:, definition:, value_ids: [], enforce_active: true)
+      @housingable = housingable
+      @definition = definition
+      @value_ids = Array(value_ids).compact_blank.map(&:to_i).uniq
+      @enforce_active = enforce_active
+      @errors = []
+    end
+
+    def call
+      @errors = []
+      validate
+      return false if errors.any?
+
+      HousingAttribute.transaction { sync }
+      true
+    rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique => e
+      @errors = [e.message]
+      false
+    end
+
+    def call!
+      call || raise(Invalid.new("#{definition.name}: #{errors.to_sentence}"))
+    end
+
+    private
+
+    attr_reader :housingable, :definition, :value_ids
+
+    def held
+      housingable.housing_attributes.where(definition_id: definition.id)
+    end
+
+    def held_value_ids
+      held.pluck(:definition_value_id)
+    end
+
+    def validate
+      @errors << "#{definition.name} is retired" if @enforce_active && !definition.active? && !held.exists?
+      definition.has_values? ? validate_values : validate_valueless
+    end
+
+    def validate_valueless
+      @errors << "#{definition.name} does not take values" if value_ids.any?
+    end
+
+    def validate_values
+      return @errors << 'Choose at least one value' if value_ids.empty?
+
+      values = definition.definition_values.where(id: value_ids).to_a
+      return @errors << "Value does not belong to #{definition.name}" if values.size != value_ids.size
+      return unless @enforce_active
+
+      already_held = held_value_ids
+      values.each do |value|
+        @errors << "#{value.value} is retired" if !value.active? && already_held.exclude?(value.id)
+      end
+    end
+
+    def sync
+      return sync_valueless unless definition.has_values?
+
+      held.where.not(definition_value_id: value_ids).destroy_all
+      (value_ids - held_value_ids).each do |id|
+        housingable.housing_attributes.create!(definition: definition, definition_value_id: id)
+      end
+    end
+
+    def sync_valueless
+      return if held.exists?
+
+      housingable.housing_attributes.create!(definition: definition, include_value: false)
+    end
+  end
+end

@@ -1,0 +1,135 @@
+###
+# Copyright Green River Data Group, Inc.
+#
+# License detail: https://github.com/greenriver/boston-cas/blob/stable/LICENSE.md
+###
+
+# frozen_string_literal: true
+
+require 'rails_helper'
+
+RSpec.describe HousingAttributes::Apply do
+  let(:building) { create(:building) }
+  let(:unit) { create(:unit, building: building) }
+  let(:utilities) { create(:housing_attribute_definition, :with_values, name: 'Utilities') }
+  let(:parking) { create(:housing_attribute_definition, :with_values, name: 'Parking') }
+  let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
+  let(:one) { utilities.definition_values.find_by!(value: 'One') }
+  let(:two) { utilities.definition_values.find_by!(value: 'Two') }
+
+  def apply(definition, value_ids = [], **options)
+    described_class.new(housingable: unit, definition: definition, value_ids: value_ids, **options)
+  end
+
+  describe '#call' do
+    it 'adds new values and removes unselected ones for a valued definition' do
+      create(:housing_attribute, housingable: unit, definition: utilities, definition_value: one)
+
+      service = apply(utilities, [two.id])
+
+      expect(service.call).to be(true)
+      expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('Two')
+    end
+
+    it 'ignores blank ids posted by a multi-select' do
+      expect(apply(utilities, ['', one.id.to_s]).call).to be(true)
+      expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('One')
+    end
+
+    it 'keeps a held inactive value and rejects a newly added inactive value' do
+      create(:housing_attribute, housingable: unit, definition: utilities, definition_value: one)
+      one.update!(active: false)
+      two.update!(active: false)
+
+      service = apply(utilities, [one.id, two.id])
+
+      expect(service.call).to be(false)
+      expect(service.errors).to eq(['Two is retired'])
+      expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('One')
+    end
+
+    it 'accepts a newly added inactive value when enforce_active is false' do
+      two.update!(active: false)
+
+      expect(apply(utilities, [two.id], enforce_active: false).call).to be(true)
+      expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('Two')
+    end
+
+    it 'rejects a newly added inactive definition but keeps a held one' do
+      laundry.update!(active: false)
+      service = apply(laundry)
+      expect(service.call).to be(false)
+      expect(service.errors).to eq(['Laundry is retired'])
+
+      create(:housing_attribute, housingable: unit, definition: laundry)
+      expect(apply(laundry).call).to be(true)
+      expect(unit.housing_attributes.reload.count).to eq(1)
+    end
+
+    it 'rejects a value id from another definition' do
+      other_value = parking.definition_values.first
+
+      service = apply(utilities, [other_value.id])
+
+      expect(service.call).to be(false)
+      expect(service.errors).to eq(['Value does not belong to Utilities'])
+      expect(unit.housing_attributes.reload).to be_empty
+    end
+
+    it 'rejects an empty value list for a valued definition and leaves held rows alone' do
+      create(:housing_attribute, housingable: unit, definition: utilities, definition_value: one)
+
+      service = apply(utilities, [])
+
+      expect(service.call).to be(false)
+      expect(service.errors).to eq(['Choose at least one value'])
+      expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('One')
+    end
+
+    it 'rejects values for a value-less definition' do
+      service = apply(laundry, [one.id])
+
+      expect(service.call).to be(false)
+      expect(service.errors).to eq(['Laundry does not take values'])
+      expect(unit.housing_attributes.reload).to be_empty
+    end
+
+    it 'creates a single row for a value-less definition and is idempotent' do
+      2.times { expect(apply(laundry).call).to be(true) }
+
+      expect(unit.housing_attributes.reload.where(definition: laundry).count).to eq(1)
+    end
+
+    it 'does not touch rows of other definitions' do
+      create(:housing_attribute, housingable: unit, definition: laundry)
+
+      apply(utilities, [one.id]).call
+
+      expect(unit.housing_attributes.reload.map(&:display_name)).to contain_exactly('Laundry', 'Utilities')
+    end
+  end
+
+  describe '#call!' do
+    it 'raises an error naming the attribute and creates nothing when invalid' do
+      expect { apply(utilities, []).call! }.to raise_error(HousingAttributes::Apply::Invalid, 'Utilities: Choose at least one value')
+      expect(unit.housing_attributes.reload).to be_empty
+    end
+
+    it 'returns true when valid' do
+      expect(apply(utilities, [one.id]).call!).to be(true)
+    end
+  end
+
+  describe '.remove' do
+    it 'soft-deletes every row for the definition and leaves others' do
+      create(:housing_attribute, housingable: unit, definition: utilities, definition_value: one)
+      create(:housing_attribute, housingable: unit, definition: utilities, definition_value: two)
+      create(:housing_attribute, housingable: unit, definition: laundry)
+
+      described_class.remove(housingable: unit, definition: utilities)
+
+      expect(unit.housing_attributes.reload.map(&:display_name)).to contain_exactly('Laundry')
+      expect(HousingAttribute.only_deleted.where(definition: utilities).count).to eq(2)
+    end
+  end
+end

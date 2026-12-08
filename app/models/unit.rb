@@ -58,11 +58,15 @@ class Unit < ApplicationRecord
   end
 
   def apply_default_housing_attributes
-    building.housing_attributes&.each do |a|
-      housing_attributes.create(
-        name: a.name,
-        value: a.value,
-      )
+    transaction do
+      building.housing_attributes.with_bank.group_by(&:definition).each do |definition, rows|
+        HousingAttributes::Apply.new(
+          housingable: self,
+          definition: definition,
+          value_ids: rows.map(&:definition_value_id).compact,
+          enforce_active: false,
+        ).call!
+      end
     end
   end
 

@@ -1,0 +1,33 @@
+-# Shared body of the add/edit attribute modal.
+-#   Arguments: definition (nil when adding), value_ids, errors, url, method, adding
+
+:ruby
+  definition_path = polymorphic_path([:values, @housingable, :housing_attributes])
+  values_options = definition&.has_values? ? definition.definition_values.ordered.select { |v| v.active? || value_ids.include?(v.id) } : []
+
+= simple_form_for :housing_attribute, url: url, method: method, html: form_html_options do |f|
+  - if errors.present?
+    .alert.alert-danger
+      - errors.each do |error|
+        %div= error
+  - if adding
+    - definitions = HousingAttributeDefinition.active.ordered.to_a
+    - definitions |= [definition] if definition
+    - groups = HousingAttributeDefinition.grouped(HousingAttributeDefinition.where(id: definitions.map(&:id)))
+    = f.input :definition_id, label: 'Attribute', collection: groups, as: :grouped_select, group_method: :last, group_label_method: :first, label_method: :name, value_method: :id, selected: definition&.id, include_blank: 'Please choose', input_html: { class: 'jDefinition' }
+  - else
+    = f.input :definition_id, label: 'Attribute', collection: [definition], label_method: :name, value_method: :id, selected: definition.id, include_blank: false, disabled: true
+  = f.input :definition_value_ids, label: 'Values', collection: values_options.map { |v| [v.active? ? v.value : "#{v.value} (retired)", v.id] }, as: :select, selected: value_ids, input_html: { multiple: true, class: 'jValues', data: { 'collection-path' => "#{definition_path}?definition_id=#{definition&.id}" } }, hint: 'Leave empty for attributes without values'
+  = f.button :submit, 'Save'
+
+- if adding
+  = content_for :page_js do
+    :javascript
+      $(document).ready(function() {
+        $('.jDefinition').on('change', function() {
+          var input = $('.jValues');
+          var path = input.data('collection-path').split('?')[0];
+          input.data('collection-path', path + '?definition_id=' + encodeURIComponent($(this).val()));
+          App.remoteSelectLoad.init();
+        });
+      });

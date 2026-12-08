@@ -116,16 +116,27 @@ RSpec.describe UnitForBuildingController, type: :controller do
 
     context 'when the building has default housing attributes' do
       let(:building) { create(:building, elevator_accessible_default: false) }
+      let(:valued) { create(:housing_attribute_definition, :with_values, name: 'Furniture') }
+      let(:flag) { create(:housing_attribute_definition, name: 'Dishwasher') }
 
       before do
-        create(:housing_attribute, :with_value, housingable: building)
+        create(:housing_attribute, housingable: building, definition: valued, definition_value: valued.definition_values.find_by!(value: 'One'))
+        create(:housing_attribute, housingable: building, definition: flag)
       end
 
-      it 'copies the building default housing attributes onto the new unit' do
+      it 'copies valued and value-less building attributes to a new unit' do
         post :create, params: valid_params
 
         created_unit = Unit.last
-        expect(created_unit.housing_attributes.pluck(:name, :value)).to include(['Furniture', 'Furnished'])
+        expect(created_unit.housing_attributes.map { |a| [a.display_name, a.display_value] }).to contain_exactly(['Furniture', 'One'], ['Dishwasher', nil])
+      end
+
+      it 'raises and creates no unit attributes when a building attribute cannot be copied' do
+        unit = create(:unit, building: building, name: 'Unit X')
+        building.housing_attributes.where(definition: valued).update_all(definition_value_id: nil)
+
+        expect { unit.apply_default_housing_attributes }.to raise_error(HousingAttributes::Apply::Invalid, /Furniture/)
+        expect(unit.housing_attributes.reload).to be_empty
       end
     end
 

@@ -19,11 +19,7 @@ class HousingAttribute < ApplicationRecord
   scope :without_value, -> { where(include_value: false) }
   scope :with_bank, -> { includes(:definition, :definition_value) }
 
-  # Rows predating the bank have no definition and are still validated by their
-  # free-text name and value until they are backfilled.
-  validates :definition, presence: true, on: :create, unless: -> { name.present? }
-  validates_presence_of :name, unless: :definition
-  validates :value, presence: true, if: -> { definition.nil? && include_value? }
+  validates :definition, presence: true, on: :create
   validate :definition_value_matches_definition
 
   def display_name
@@ -82,13 +78,6 @@ class HousingAttribute < ApplicationRecord
     transaction do
       where(name: name, value: old_value).with_value.find_each { |ha| ha.update!(value: new_value) }
     end
-  end
-
-  def existing_values(for_attribute: nil)
-    for_attribute ||= name
-    return [] if for_attribute.blank?
-
-    self.class.with_value.where(name: for_attribute).pluck(:value).uniq.sort
   end
 
   private

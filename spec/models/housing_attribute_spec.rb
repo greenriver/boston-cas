@@ -89,25 +89,6 @@ RSpec.describe HousingAttribute, type: :model do
     end
   end
 
-  describe 'validations' do
-    context 'when include_value is true' do
-      subject { build(:housing_attribute, :with_value, housingable: building, value: nil) }
-
-      it 'requires a value' do
-        expect(subject).not_to be_valid
-        expect(subject.errors[:value]).to be_present
-      end
-    end
-
-    context 'when include_value is false' do
-      subject { build(:housing_attribute, :without_value, housingable: building, value: nil) }
-
-      it 'does not require a value' do
-        expect(subject).to be_valid
-      end
-    end
-  end
-
   describe '.existing_amenities' do
     before do
       create(:housing_attribute, :without_value, housingable: building, name: 'Dishwasher')

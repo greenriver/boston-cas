@@ -1,0 +1,43 @@
+-# Partial: presents housing attributes grouped by their bank group
+-#   Arguments (one of):
+-#     housing_object: a building or unit
+-#     pairs: Array of [definition, definition_value or nil]
+-#     mode: 'edit' or 'read' (default). Edit applies to housing_object only.
+-#     heading / subheading: optional
+
+:ruby
+  mode ||= 'read'
+  heading ||= nil
+  subheading ||= nil
+  pairs ||= nil
+  edit = mode == 'edit' && housing_object.present?
+  rows = pairs || housing_object.housing_attributes.with_bank.map { |a| [a.definition, a.definition_value] }
+  by_definition = rows.group_by(&:first).transform_values { |r| r.map(&:last).compact }
+  groups = HousingAttributeDefinition.grouped(HousingAttributeDefinition.where(id: by_definition.keys.map(&:id)))
+  edit_rows = edit ? housing_object.housing_attributes.index_by(&:definition_id) : {}
+
+.c-card.c-card--flush.mb-4
+  - if heading.present?
+    %h3= heading
+  - if subheading.present?
+    %p.ml-2= subheading
+  .c-card__content.p-0.pb-4
+    - groups.each do |group_name, definitions|
+      %h4.ml-2.mt-4= group_name
+      %ul.list-unstyled.ml-2
+        - definitions.each do |definition|
+          - values = by_definition.fetch(definition, []).sort_by { |v| [v.sort_order, v.value.downcase] }
+          %li.mb-2
+            %span= values.any? ? "#{definition.name}: #{values.map(&:value).join(', ')}" : definition.name
+            - if edit && (row = edit_rows[definition.id])
+              = link_to edit_polymorphic_path([housing_object, row]), class: 'btn btn-secondary btn-sm ml-2', data: { loads_in_pjax_modal: true } do
+                %i.icon-pencil
+                Edit
+              = link_to polymorphic_path([housing_object, row]), method: :delete, data: { confirm: "Would you really like to remove the '#{definition.name}' attribute from the #{housing_object.name} #{housing_object.class.model_name.human}?" }, class: 'btn btn-sm btn-danger ml-1' do
+                %i.icon-cross
+                Remove
+    - if edit
+      .text-right
+        = link_to new_polymorphic_path([housing_object, HousingAttribute]), class: 'btn btn-secondary mr-4 mt-4', data: { loads_in_pjax_modal: true } do
+          %i.icon-plus
+          Add Attribute
