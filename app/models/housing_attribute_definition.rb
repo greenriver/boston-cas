@@ -46,6 +46,23 @@ class HousingAttributeDefinition < ApplicationRecord
     housing_attributes.exists?
   end
 
+  # Replaces the restriction values for each field present in the hash. Fields
+  # not in the hash are left alone, fields outside FIELDS are ignored, and
+  # blank values are dropped. Removed rows are destroyed through callbacks so
+  # paper_trail records them.
+  def sync_applicabilities!(selections)
+    transaction do
+      HousingAttributeApplicability::FIELDS.each do |field|
+        next unless selections.key?(field)
+
+        wanted = Array(selections[field]).map(&:to_s).compact_blank.uniq
+        existing = applicabilities.where(field: field).to_a
+        existing.reject { |row| wanted.include?(row.value) }.each(&:destroy!)
+        (wanted - existing.map(&:value)).each { |value| applicabilities.create!(field: field, value: value) }
+      end
+    end
+  end
+
   private
 
   def values_locked_while_in_use

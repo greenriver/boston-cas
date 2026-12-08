@@ -362,7 +362,7 @@ class Menu::Menu
     menu.add_child(
       Menu::Item.new(
         user: user,
-        path: admin_housing_attribute_names_path,
+        path: admin_housing_attribute_definitions_path,
         title: Translation.translate('Housing Attributes'),
         visible: ->(_user) { h.can_manage_config? },
       ),

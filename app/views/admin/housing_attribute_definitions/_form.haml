@@ -1,0 +1,57 @@
+- url = @definition.persisted? ? admin_housing_attribute_definition_path(@definition) : admin_housing_attribute_definitions_path
+- applicable = @definition.applicabilities.group_by(&:field).transform_values { |rows| rows.map(&:value) }
+- route_options = MatchRoutes::Base.order(:weight).map { |route| [route.title, route.id.to_s] }
+- type_options = SubProgram.types.map { |type| [type[:label], type[:value]] }
+- existing_groups = HousingAttributeDefinition.distinct.order(:group_name).pluck(:group_name)
+.col-8
+  = simple_form_for @definition, as: :housing_attribute_definition, url: url do |f|
+    = f.error_notification
+    = f.error :base
+    .form-inputs
+      = f.input :name
+      = f.input :group_name, input_html: { list: 'housing-attribute-groups' }, hint: 'Pick an existing group or type a new one.'
+      %datalist#housing-attribute-groups
+        - existing_groups.each do |group_name|
+          %option{ value: group_name }
+      = f.input :sort_order, hint: 'Lower numbers appear first.'
+      = f.input :has_values, label: 'Has values', hint: 'Check if users pick one of a list of values. This cannot be changed once the attribute is in use.'
+      = f.input :active
+
+      %h2.h5.mt-4 Applies to
+      %p.text-muted Leave a field empty to apply everywhere.
+      .form-group
+        %label.control-label{ for: 'applicabilities_match_route_id' } Match routes
+        = hidden_field_tag 'housing_attribute_definition[applicabilities][match_route_id][]', '', id: nil
+        = select_tag 'housing_attribute_definition[applicabilities][match_route_id][]', options_for_select(route_options, applicable['match_route_id']), multiple: true, id: 'applicabilities_match_route_id', class: 'select2 form-control'
+      .form-group
+        %label.control-label{ for: 'applicabilities_program_type' } Program types
+        = hidden_field_tag 'housing_attribute_definition[applicabilities][program_type][]', '', id: nil
+        = select_tag 'housing_attribute_definition[applicabilities][program_type][]', options_for_select(type_options, applicable['program_type']), multiple: true, id: 'applicabilities_program_type', class: 'select2 form-control'
+
+      %h2.h5.mt-4 Values
+      %p.text-muted Values are never deleted. Deactivate a value to stop offering it.
+      #housing-attribute-values
+        = f.simple_fields_for :definition_values, @definition.definition_values.sort_by { |value| [value.sort_order.to_i, value.value.to_s.downcase] } do |vf|
+          = render 'value_fields', f: vf
+      %template#housing-attribute-value-template
+        = f.simple_fields_for :definition_values, HousingAttributeDefinitionValue.new(sort_order: 0, active: true), child_index: 'NEW_INDEX' do |vf|
+          = render 'value_fields', f: vf
+      %button.btn.btn-sm.btn-secondary#add-housing-attribute-value{ type: 'button' }
+        %span.icon-plus
+        Add value
+
+    .form_actions.text-right
+      = link_to 'Cancel', admin_housing_attribute_definitions_path, class: 'btn btn-secondary'
+      = f.button :submit, class: 'btn btn-primary', value: (@definition.persisted? ? 'Save' : 'Create Housing Attribute')
+
+:javascript
+  (function () {
+    var button = document.getElementById('add-housing-attribute-value')
+    var template = document.getElementById('housing-attribute-value-template')
+    var container = document.getElementById('housing-attribute-values')
+    var counter = 0
+    button.addEventListener('click', function () {
+      var html = template.innerHTML.replace(/NEW_INDEX/g, 'new_' + Date.now() + '_' + (counter++))
+      container.insertAdjacentHTML('beforeend', html)
+    })
+  })()

@@ -222,7 +222,7 @@ Rails.application.routes.draw do
       resources :match_decision_steps, only: [:edit, :update]
     end
     resources :match_decision_reasons, except: [:show, :destroy]
-    resources :housing_attribute_names, only: [:index, :edit, :update]
+    resources :housing_attribute_definitions, except: [:show, :destroy]
     resources :sessions, only: [:index, :destroy]
   end
 
