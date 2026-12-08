@@ -15,9 +15,15 @@
   - @grouped_definitions.each do |group_name, definitions|
     %h2.h4= group_name
     .table-responsive
-      .c-card.c.card__flush.mb-4
+      .c-card.c-card--flush.mb-4
         .c-card__content.p-0
-          %table.table.table-striped.mb-0
+          %table.table.table-striped.mb-0{ style: 'table-layout: fixed' }
+            %colgroup
+              %col{ style: 'width: 50%' }
+              %col{ style: 'width: 12.5%' }
+              %col{ style: 'width: 12.5%' }
+              %col{ style: 'width: 12.5%' }
+              %col{ style: 'width: 12.5%' }
             %thead
               %tr
                 %th Name
@@ -28,7 +34,7 @@
             %tbody
               - definitions.each do |definition|
                 %tr
-                  %td= link_to definition.name, edit_admin_housing_attribute_definition_path(definition)
+                  %td.text-break= link_to definition.name, edit_admin_housing_attribute_definition_path(definition)
                   %td= definition.has_values? ? 'Yes' : 'No'
                   %td= checkmark definition.active
                   %td= link_to @usage_counts.fetch(definition.id, 0), usage_admin_housing_attribute_definition_path(definition)
