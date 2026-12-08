@@ -69,6 +69,15 @@ RSpec.describe HousingAttributeDefinition, type: :model do
       draft_with([{ 'name' => 'Voucher 1' }, { 'housing_attributes' => [{ 'definition_id' => definition.id, 'definition_value_id' => nil }] }])
       expect(definition).to be_in_use
     end
+
+    it 'stays true after the unit holding the attribute is soft-deleted' do
+      unit = create(:unit, building: create(:building))
+      create(:housing_attribute, housingable: unit, definition: definition)
+
+      unit.destroy
+
+      expect(definition).to be_in_use
+    end
   end
 
   describe 'validations' do
