@@ -26,7 +26,7 @@ RSpec.describe HousingAttributes::Apply do
       calls = 0
       allow_any_instance_of(HousingAttribute).to receive(:save!).and_wrap_original do |original, *args, **opts|
         calls += 1
-        raise ActiveRecord::RecordNotUnique, 'PG::UniqueViolation: duplicate key value violates unique index idx_housing_attributes' if calls == 1
+        raise ActiveRecord::RecordNotUnique.new('PG::UniqueViolation: duplicate key value violates unique index idx_housing_attributes') if calls == 1
 
         original.call(*args, **opts)
       end
