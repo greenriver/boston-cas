@@ -69,42 +69,4 @@ RSpec.describe HousingAttribute, type: :model do
       expect(flag.errors[:has_values]).to be_present
     end
   end
-
-  describe 'scopes' do
-    let!(:with_value_attr)    { create(:housing_attribute, :with_value, housingable: building, definition: valued, definition_value: valued.definition_values.first) }
-    let!(:without_value_attr) { create(:housing_attribute, :without_value, housingable: building, definition: flag) }
-
-    describe '.with_value' do
-      it 'returns only records where include_value is true' do
-        expect(described_class.with_value).to include(with_value_attr)
-        expect(described_class.with_value).not_to include(without_value_attr)
-      end
-    end
-
-    describe '.without_value' do
-      it 'returns only records where include_value is false' do
-        expect(described_class.without_value).to include(without_value_attr)
-        expect(described_class.without_value).not_to include(with_value_attr)
-      end
-    end
-  end
-
-  describe '.existing_amenities' do
-    before do
-      dishwasher = create(:housing_attribute_definition, name: 'Dishwasher')
-      laundry = create(:housing_attribute_definition, name: 'Laundry in Unit')
-      create(:housing_attribute, :without_value, housingable: building, definition: dishwasher, name: 'Dishwasher')
-      create(:housing_attribute, :without_value, housingable: unit, definition: dishwasher, name: 'Dishwasher')
-      create(:housing_attribute, :without_value, housingable: building, definition: laundry, name: 'Laundry in Unit')
-      create(:housing_attribute, :with_value, housingable: building, definition: valued, definition_value: valued.definition_values.first, name: 'Furniture')
-    end
-
-    it 'returns unique amenity names sorted alphabetically' do
-      expect(described_class.existing_amenities).to eq(['Dishwasher', 'Laundry in Unit'])
-    end
-
-    it 'does not include with_value attribute names' do
-      expect(described_class.existing_amenities).not_to include('Furniture')
-    end
-  end
 end

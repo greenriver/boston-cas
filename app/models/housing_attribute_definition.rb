@@ -43,7 +43,7 @@ class HousingAttributeDefinition < ApplicationRecord
   end
 
   def in_use?
-    housing_attributes.exists?
+    housing_attributes.exists? || in_vacancy_drafts?
   end
 
   # Replaces the restriction values for each field present in the hash. Fields
@@ -64,6 +64,17 @@ class HousingAttributeDefinition < ApplicationRecord
   end
 
   private
+
+  def in_vacancy_drafts?
+    VacancySubmission.where(<<~SQL.squish, id).exists?
+      EXISTS (
+        SELECT 1
+        FROM jsonb_array_elements(CASE WHEN jsonb_typeof(draft_data -> 'units') = 'array' THEN draft_data -> 'units' ELSE '[]'::jsonb END) AS unit,
+             jsonb_array_elements(CASE WHEN jsonb_typeof(unit -> 'housing_attributes') = 'array' THEN unit -> 'housing_attributes' ELSE '[]'::jsonb END) AS pair
+        WHERE (pair ->> 'definition_id')::bigint = ?
+      )
+    SQL
+  end
 
   def values_locked_while_in_use
     errors.add(:has_values, 'cannot change while the attribute is in use') if has_values_changed? && in_use?

@@ -53,6 +53,24 @@ RSpec.describe HousingAttributeDefinition, type: :model do
     end
   end
 
+  describe '#in_use?' do
+    let(:definition) { create(:housing_attribute_definition) }
+
+    def draft_with(units)
+      create(:vacancy_submission).tap { |vs| vs.update_column(:draft_data, vs.draft_data.merge('units' => units)) }
+    end
+
+    it 'is false with no housing attribute rows and no drafts' do
+      draft_with([{ 'housing_attributes' => [{ 'definition_id' => definition.id + 1 }] }, { 'name' => 'Voucher 1' }])
+      expect(definition).not_to be_in_use
+    end
+
+    it 'is true when a vacancy draft unit holds the definition' do
+      draft_with([{ 'name' => 'Voucher 1' }, { 'housing_attributes' => [{ 'definition_id' => definition.id, 'definition_value_id' => nil }] }])
+      expect(definition).to be_in_use
+    end
+  end
+
   describe 'validations' do
     it 'rejects a case-insensitive duplicate name' do
       create(:housing_attribute_definition, name: 'Laundry')

@@ -359,6 +359,110 @@ RSpec.describe VacancySubmission, type: :model do
         unit_index: 0, field: 'name', field_message: 'Enter a name', full_message: 'Voucher 1 needs a name',
       )
     end
+
+    describe 'unit housing attributes' do
+      let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
+      let(:voucher_only) { create(:housing_attribute_definition, name: 'Voucher Only') }
+      let(:utilities) { create(:housing_attribute_definition, :with_values, name: 'Utilities') }
+      let(:submission) { create(:vacancy_submission, the_program: program, the_sub_program: sub_program) }
+
+      before { create(:housing_attribute_applicability, definition: voucher_only, field: 'program_type', value: 'Tenant-Based') }
+
+      def set_pairs(record, pairs, sub_program_id: record.sub_program_id)
+        record.draft_data = record.draft_data.merge(
+          'sub_program_id' => sub_program_id,
+          'units' => [record.units.first.merge('uid' => 'u1', 'housing_attributes' => pairs)],
+        )
+      end
+
+      def error_for(message)
+        { unit_index: 0, field: 'housing_attribute_definition_ids', field_message: message, full_message: "Unit 1 #{message}" }
+      end
+
+      it 'rejects a newly added attribute that does not apply to the sub-program' do
+        set_pairs(submission, [{ 'definition_id' => voucher_only.id }])
+        expect(submission).not_to be_valid
+        expect(unit_errors(submission)).to contain_exactly(error_for('Voucher Only does not apply to this sub-program'))
+      end
+
+      it 'accepts an applicable attribute' do
+        set_pairs(submission, [{ 'definition_id' => laundry.id }])
+        expect(submission).to be_valid
+      end
+
+      it 'rejects a newly added retired attribute' do
+        laundry.update!(active: false)
+        set_pairs(submission, [{ 'definition_id' => laundry.id }])
+        expect(submission).not_to be_valid
+        expect(unit_errors(submission)).to contain_exactly(error_for('Laundry is retired'))
+      end
+
+      it 'rejects a newly added retired value' do
+        utilities.definition_values.first.update!(active: false)
+        set_pairs(submission, [{ 'definition_id' => utilities.id, 'definition_value_id' => utilities.definition_values.first.id }])
+        expect(submission).not_to be_valid
+        expect(unit_errors(submission)).to contain_exactly(error_for('Utilities: One is retired'))
+      end
+
+      it 'rejects a value that belongs to another definition' do
+        set_pairs(submission, [{ 'definition_id' => laundry.id, 'definition_value_id' => utilities.definition_values.first.id }])
+        expect(submission).not_to be_valid
+        expect(unit_errors(submission)).to contain_exactly(error_for('value does not belong to Laundry'))
+      end
+
+      it 'rejects a definition with values and no value' do
+        set_pairs(submission, [{ 'definition_id' => utilities.id }])
+        expect(submission).not_to be_valid
+        expect(unit_errors(submission)).to contain_exactly(error_for('Utilities needs a value'))
+      end
+
+      context 'when the draft already holds the attribute' do
+        before do
+          set_pairs(submission, [{ 'definition_id' => laundry.id }, { 'definition_id' => utilities.id, 'definition_value_id' => utilities.definition_values.first.id }])
+          submission.save!
+        end
+
+        it 'accepts it after the definition is retired' do
+          laundry.update!(active: false)
+          set_pairs(submission, submission.units.first['housing_attributes'])
+          expect(submission).to be_valid
+        end
+
+        it 'accepts it after an admin restricts it' do
+          create(:housing_attribute_applicability, definition: laundry, field: 'program_type', value: 'Tenant-Based')
+          set_pairs(submission, submission.units.first['housing_attributes'])
+          expect(submission).to be_valid
+        end
+
+        it 'rejects a held restricted attribute after the sub-program changes' do
+          create(:housing_attribute_applicability, definition: laundry, field: 'program_type', value: 'Tenant-Based')
+          other = create(:sub_program, program: program, program_type: 'Project-Based', building: building)
+          set_pairs(submission, [{ 'definition_id' => laundry.id }], sub_program_id: other.id)
+          expect(submission).not_to be_valid
+          expect(unit_errors(submission)).to contain_exactly(error_for('Laundry does not apply to this sub-program'))
+        end
+
+        it 'does not treat the attribute as held on a different unit uid' do
+          laundry.update!(active: false)
+          submission.draft_data = submission.draft_data.merge('units' => [submission.units.first.merge('uid' => 'other')])
+          expect(submission).not_to be_valid
+          expect(unit_errors(submission)).to contain_exactly(error_for('Laundry is retired'))
+        end
+
+        it 'does not treat a different value of a held definition as held' do
+          utilities.definition_values.second.update!(active: false)
+          set_pairs(submission, [{ 'definition_id' => utilities.id, 'definition_value_id' => utilities.definition_values.second.id }])
+          expect(submission).not_to be_valid
+          expect(unit_errors(submission)).to contain_exactly(error_for('Utilities: Two is retired'))
+        end
+
+        it 'still rejects a value that does not belong to a held definition' do
+          set_pairs(submission, [{ 'definition_id' => laundry.id, 'definition_value_id' => utilities.definition_values.first.id }])
+          expect(submission).not_to be_valid
+          expect(unit_errors(submission)).to contain_exactly(error_for('value does not belong to Laundry'))
+        end
+      end
+    end
   end
 
   describe '.derive_is_voucher' do
@@ -374,6 +478,82 @@ RSpec.describe VacancySubmission, type: :model do
   describe '.derive_route' do
     it 'returns a non-blank string for any program with a match_route' do
       expect(described_class.derive_route(sub_program)).to be_present
+    end
+  end
+
+  describe '.applicability_context' do
+    it 'uses the route of the sub-program program and its type' do
+      expect(described_class.applicability_context(sub_program)).to eq(
+        'match_route_id' => program.match_route_id.to_s, 'program_type' => 'Project-Based',
+      )
+    end
+
+    it 'is all nil without a sub-program' do
+      expect(described_class.applicability_context(nil)).to eq('match_route_id' => nil, 'program_type' => nil)
+    end
+  end
+
+  describe '.normalize_housing_attributes' do
+    let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
+    let(:utilities) { create(:housing_attribute_definition, :with_values, name: 'Utilities') }
+    let(:parking) { create(:housing_attribute_definition, :with_values, name: 'Parking') }
+
+    it 'builds pairs, resolving each value id to its own definition' do
+      one, two = utilities.definition_values.order(:sort_order)
+      pairs = described_class.normalize_housing_attributes(
+        definition_ids: [laundry.id.to_s, ''],
+        value_ids: [one.id.to_s, two.id.to_s, parking.definition_values.first.id.to_s],
+      )
+      expect(pairs).to contain_exactly(
+        { 'definition_id' => laundry.id, 'definition_value_id' => nil },
+        { 'definition_id' => utilities.id, 'definition_value_id' => one.id },
+        { 'definition_id' => utilities.id, 'definition_value_id' => two.id },
+        { 'definition_id' => parking.id, 'definition_value_id' => parking.definition_values.first.id },
+      )
+    end
+
+    it 'removes duplicate pairs' do
+      pairs = described_class.normalize_housing_attributes(definition_ids: [laundry.id, laundry.id], value_ids: [])
+      expect(pairs).to eq([{ 'definition_id' => laundry.id, 'definition_value_id' => nil }])
+    end
+
+    it 'drops ids that no longer exist, including those of deleted records' do
+      gone = create(:housing_attribute_definition, :with_values, name: 'Gone')
+      gone_value_id = gone.definition_values.first.id
+      deleted_value = utilities.definition_values.second
+      deleted_value.destroy!
+      gone.destroy!
+      pairs = described_class.normalize_housing_attributes(
+        definition_ids: [gone.id, laundry.id, 0],
+        value_ids: [gone_value_id, deleted_value.id, utilities.definition_values.first.id],
+      )
+      expect(pairs).to contain_exactly(
+        { 'definition_id' => laundry.id, 'definition_value_id' => nil },
+        { 'definition_id' => utilities.id, 'definition_value_id' => utilities.definition_values.first.id },
+      )
+    end
+  end
+
+  describe '#held_housing_pairs_by_uid' do
+    let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
+    let(:pair) { { 'definition_id' => laundry.id, 'definition_value_id' => nil } }
+    let(:submission) do
+      create(:vacancy_submission, the_program: program, the_sub_program: sub_program).tap do |vs|
+        vs.units = [vs.units.first.merge('uid' => 'u1', 'housing_attributes' => [pair]), vs.units.first.merge('housing_attributes' => [pair])]
+        vs.save!
+      end
+    end
+
+    it 'maps stored unit uids to their pairs, using position uids for legacy units' do
+      expect(submission.held_housing_pairs_by_uid(sub_program.id)).to eq('u1' => [pair], 'position-1' => [pair])
+    end
+
+    it 'is empty for a different sub-program' do
+      expect(submission.held_housing_pairs_by_uid(tenant_based_sub_program.id)).to eq({})
+    end
+
+    it 'is empty for a new submission' do
+      expect(described_class.new.held_housing_pairs_by_uid(sub_program.id)).to eq({})
     end
   end
 

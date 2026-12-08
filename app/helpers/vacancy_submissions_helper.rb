@@ -41,4 +41,27 @@ module VacancySubmissionsHelper
     end
     options_for_select(@_vacancy_building_options, selected_id&.to_i)
   end
+
+  # Definitions offered for one unit, grouped: the applicable active ones plus any the unit's
+  # draft already held. Memoized per id set so rows with no held pairs share one query.
+  def vacancy_unit_housing_definitions(applicable_definitions, held_pairs)
+    ids = (applicable_definitions.map(&:id) + held_pairs.map { |pair| pair['definition_id'] }).uniq.sort
+    @_vacancy_housing_definitions ||= {}
+    @_vacancy_housing_definitions[ids] ||= HousingAttributeDefinition.grouped(HousingAttributeDefinition.where(id: ids).includes(:definition_values))
+  end
+
+  # [definition, value or nil] for each stored pair, using current bank names. Pairs whose
+  # definition or value no longer exists are skipped.
+  def vacancy_housing_attribute_pairs(unit)
+    pairs = Array(unit['housing_attributes'])
+    definitions = HousingAttributeDefinition.where(id: pairs.map { |pair| pair['definition_id'] }).index_by(&:id)
+    values = HousingAttributeDefinitionValue.where(id: pairs.filter_map { |pair| pair['definition_value_id'] }).index_by(&:id)
+    pairs.filter_map do |pair|
+      definition = definitions[pair['definition_id']]
+      value = values[pair['definition_value_id']]
+      next if definition.nil? || (pair['definition_value_id'].present? && value.nil?)
+
+      [definition, value]
+    end
+  end
 end

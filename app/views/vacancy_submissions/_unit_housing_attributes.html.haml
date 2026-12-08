@@ -1,0 +1,30 @@
+- readonly = local_assigns.fetch(:readonly, false)
+- if readonly
+  - pairs = vacancy_housing_attribute_pairs(unit)
+  - if pairs.any?
+    = render 'housing_attributes/grouped', pairs: pairs
+- elsif definitions.any?
+  - applicable_ids = local_assigns.fetch(:applicable_ids, [])
+  - held_pairs = local_assigns.fetch(:held_pairs, [])
+  - held_definition_ids = held_pairs.map { |pair| pair['definition_id'] }
+  - held_value_ids = held_pairs.filter_map { |pair| pair['definition_value_id'] }
+  - selected_pairs = Array(unit['housing_attributes']).map { |pair| [pair['definition_id'], pair['definition_value_id']] }
+  - definitions.each do |group_name, group_definitions|
+    %fieldset.mb-4
+      %legend= group_name
+      .d-flex.flex-wrap.gap-3
+        - group_definitions.each do |definition|
+          - suffix = held_definition_ids.include?(definition.id) ? (definition.active? ? (applicable_ids.include?(definition.id) ? '' : ' (not applicable)') : ' (retired)') : ''
+          - field_id = "unit_#{index}_housing_attribute_#{definition.id}"
+          - if definition.has_values?
+            - selected_value_ids = selected_pairs.select { |definition_id, _| definition_id == definition.id }.map(&:last)
+            .w-100
+              %label.form-label{ for: field_id }= "#{definition.name}#{suffix}"
+              %select.form-select.select2{ id: field_id, multiple: true, name: "vacancy_submission[units][#{index}][housing_attribute_value_ids][]" }
+                - definition.definition_values.sort_by { |value| [value.sort_order, value.value.downcase] }.each do |value|
+                  - next unless value.active? || held_value_ids.include?(value.id)
+                  %option{ value: value.id, selected: selected_value_ids.include?(value.id) }= "#{value.value}#{' (retired)' unless value.active?}"
+          - else
+            .form-check
+              %input.form-check-input{ type: 'checkbox', name: "vacancy_submission[units][#{index}][housing_attribute_definition_ids][]", value: definition.id, id: field_id, checked: selected_pairs.include?([definition.id, nil]) }
+              %label.form-check-label{ for: field_id }= "#{definition.name}#{suffix}"

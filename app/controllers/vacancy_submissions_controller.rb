@@ -25,7 +25,9 @@ class VacancySubmissionsController < ApplicationController
       { partial: 'vacancy_submissions/vacancy',
         sub_program: sp,
         vacancy_submission: vs,
-        is_voucher: VacancySubmission.derive_is_voucher(sp) }
+        is_voucher: VacancySubmission.derive_is_voucher(sp),
+        applicability_context: VacancySubmission.applicability_context(sp),
+        held_pairs_by_uid: vs.held_housing_pairs_by_uid(sp.id) }
     },
   }.freeze
   before_action :authenticate_user!
@@ -250,10 +252,9 @@ class VacancySubmissionsController < ApplicationController
       units: [
         :uid, :name, :building_id, :unit_number,
         :date_ready, :age_limit, :bedrooms, :notes,
-        shared_spaces: [],
-        amenities: [],
+        housing_attribute_definition_ids: [],
+        housing_attribute_value_ids: [],
         accessibility: [],
-        attributes: [:name, :value],
         media_links: [:url, :label],
         requirements_attributes: [:id, :rule_id, :positive, :variable, :_destroy]
       ],
@@ -269,7 +270,7 @@ class VacancySubmissionsController < ApplicationController
     stored_requirements = stored_submission&.persisted? ? stored_submission.requirements_by_unit_uid : {}
     units_params.values.map do |unit|
       h = unit.respond_to?(:to_unsafe_h) ? unit.to_unsafe_h : unit.to_h
-      h['attributes'] = Array(h['attributes']&.values)
+      h['housing_attributes'] = posted_housing_attributes(h)
       h['media_links'] = Array(h['media_links']&.values).reject { |l| l['url'].blank? && l['label'].blank? }
       h['uid'] = h['uid'].presence || SecureRandom.uuid
       posted_requirements = posted_unit_requirements(h)
@@ -277,6 +278,20 @@ class VacancySubmissionsController < ApplicationController
       h['requirements'] = can_assign_requirements? ? posted_requirements : stored_requirements.delete(h['uid']) || []
       h
     end
+  end
+
+  # The form posts definition and value ids; units forwarded back after a failed save or on edit
+  # carry housing_attributes as a numeric-keyed hash of pairs. Both end up as cleaned pairs.
+  def posted_housing_attributes(unit_hash)
+    definition_ids = unit_hash.delete('housing_attribute_definition_ids')
+    value_ids = unit_hash.delete('housing_attribute_value_ids')
+    forwarded = unit_hash['housing_attributes']
+    if forwarded.present? && definition_ids.nil? && value_ids.nil?
+      pairs = (forwarded.is_a?(Hash) ? forwarded.values : Array(forwarded)).select { |pair| pair.respond_to?(:key?) }
+      return VacancySubmission.existing_housing_attribute_pairs(pairs)
+    end
+
+    VacancySubmission.normalize_housing_attributes(definition_ids: definition_ids, value_ids: value_ids)
   end
 
   # requirements_attributes comes from the form submit; requirements (as a

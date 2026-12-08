@@ -3,4 +3,4 @@
   = render 'vacancy_submissions/vacancy_vouchers', unit_list: unit_list
 - else
   - confidential = sub_program&.confidential? || sub_program&.program&.confidential?
-  = render 'vacancy_submissions/vacancy_units', unit_list: unit_list, default_building_id: sub_program&.building_id, confidential: confidential
+  = render 'vacancy_submissions/vacancy_units', unit_list: unit_list, default_building_id: sub_program&.building_id, confidential: confidential, applicability_context: applicability_context, held_pairs_by_uid: held_pairs_by_uid

@@ -68,11 +68,8 @@
       .c-card__content
         = render 'vacancy_submissions/voucher_row', unit: unit, index: i, number: i + 1, readonly: true
 - else
-  - attr_catalog = HousingAttribute.attribute_catalog
-  - attr_names = HousingAttribute.existing_attributes
-  - amenity_names = HousingAttribute.existing_amenities
   - units.each_with_index do |unit, i|
-    = render 'vacancy_submissions/unit_row', unit: unit, index: i, number: i + 1, readonly: true, amenity_names: amenity_names, attr_catalog: attr_catalog, attr_names: attr_names
+    = render 'vacancy_submissions/unit_row', unit: unit, index: i, number: i + 1, readonly: true
 
 - required_names = Array(@submission.required_document_names).select(&:present?)
 - if required_names.any?

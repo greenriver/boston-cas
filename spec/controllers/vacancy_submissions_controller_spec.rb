@@ -146,6 +146,61 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       post :create, params: { vacancy_submission: { program_id: program.id } }
     end
 
+    context 'with housing attributes' do
+      let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
+      let(:utilities) { create(:housing_attribute_definition, :with_values, name: 'Utilities') }
+
+      def post_unit(extra)
+        unit = valid_params[:vacancy_submission][:units]['0'].merge(extra)
+        post :create, params: { vacancy_submission: valid_params[:vacancy_submission].merge(units: { '0' => unit }) }
+        VacancySubmission.last.units.first
+      end
+
+      it 'stores posted definition and value ids as housing_attributes pairs' do
+        one, two = utilities.definition_values.order(:sort_order)
+        stored = post_unit(housing_attribute_definition_ids: [laundry.id.to_s], housing_attribute_value_ids: [one.id.to_s, two.id.to_s])
+
+        expect(stored['housing_attributes']).to contain_exactly(
+          { 'definition_id' => laundry.id, 'definition_value_id' => nil },
+          { 'definition_id' => utilities.id, 'definition_value_id' => one.id },
+          { 'definition_id' => utilities.id, 'definition_value_id' => two.id },
+        )
+      end
+
+      it 'stores no pairs when none are posted' do
+        expect(post_unit({})['housing_attributes']).to eq([])
+      end
+
+      it 'drops a pair whose definition no longer exists' do
+        gone = create(:housing_attribute_definition, name: 'Gone')
+        gone.destroy!
+        stored = post_unit(housing_attribute_definition_ids: [gone.id.to_s, laundry.id.to_s])
+
+        expect(stored['housing_attributes']).to eq([{ 'definition_id' => laundry.id, 'definition_value_id' => nil }])
+      end
+
+      it 'rejects a newly posted retired definition' do
+        laundry.update!(active: false)
+
+        unit = valid_params[:vacancy_submission][:units]['0'].merge(housing_attribute_definition_ids: [laundry.id.to_s])
+        params = { vacancy_submission: valid_params[:vacancy_submission].merge(units: { '0' => unit }) }
+
+        expect { post :create, params: params }.not_to change(VacancySubmission, :count)
+        expect(response).to have_http_status(:unprocessable_entity)
+      end
+
+      it 'ignores the legacy keys and a raw housing_attributes hash' do
+        stored = post_unit(
+          shared_spaces: ['Kitchen'], amenities: ['Dishwasher'], attributes: { '0' => { name: 'Heat', value: 'Gas' } },
+          legacy_housing_attributes: { '0' => { name: 'Heat' } },
+          housing_attributes: { '0' => { definition_id: laundry.id } }
+        )
+
+        expect(stored.keys).not_to include('shared_spaces', 'amenities', 'attributes', 'legacy_housing_attributes')
+        expect(stored['housing_attributes']).to eq([])
+      end
+    end
+
     context 'with a Tenant-Based sub-program (voucher)' do
       let(:voucher_sp) { create(:sub_program, program: program, program_type: 'Tenant-Based') }
 
@@ -275,6 +330,105 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect(response.body).to include('This program is confidential, do not enter a real address as the unit number')
     end
 
+    context 'housing attributes' do
+      let(:sub_program) { create(:sub_program, program: program, program_type: 'Project-Based', building: building) }
+      let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
+      let(:project_only) { create(:housing_attribute_definition, name: 'Project Only') }
+      let!(:utilities) { create(:housing_attribute_definition, :with_values, name: 'Utilities') }
+      let(:submission) { create(:vacancy_submission, :changes_requested, the_program: program, the_sub_program: sub_program) }
+      let(:page) { Nokogiri::HTML(response.body) }
+
+      def checkbox(definition)
+        page.at_css("input[type=checkbox][name='vacancy_submission[units][0][housing_attribute_definition_ids][]'][value='#{definition.id}']")
+      end
+
+      def stored_pairs(pairs)
+        submission.units = [submission.units.first.merge('uid' => 'u1', 'housing_attributes' => pairs)]
+        submission.save!
+      end
+
+      def get_stored_section(**extra)
+        get :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id, vacancy_submission_id: submission.id, **extra }
+      end
+
+      it 'offers an applicable attribute and omits a retired one and one restricted to another type' do
+        create(:housing_attribute_definition, :inactive, name: 'Retired Thing')
+        create(:housing_attribute_applicability, definition: project_only, field: 'program_type', value: 'Tenant-Based')
+        laundry
+        get :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+
+        expect(checkbox(laundry)).to be_present
+        expect(response.body).to include('Laundry')
+        expect(response.body).not_to include('Retired Thing')
+        expect(response.body).not_to include('Project Only')
+      end
+
+      it 'offers a definition with values as a multiple select of its values' do
+        get :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+
+        select = page.at_css("select[multiple][name='vacancy_submission[units][0][housing_attribute_value_ids][]']")
+        expect(select.css('option').map(&:text)).to eq(['One', 'Two'])
+      end
+
+      it 'keeps a held restricted attribute checked and labeled not applicable' do
+        stored_pairs([{ 'definition_id' => project_only.id }])
+        create(:housing_attribute_applicability, definition: project_only, field: 'program_type', value: 'Tenant-Based')
+        get_stored_section
+
+        expect(response.body).to include('Project Only (not applicable)')
+        expect(checkbox(project_only)['checked']).to be_present
+      end
+
+      it 'keeps a held retired attribute checked and labeled retired' do
+        stored_pairs([{ 'definition_id' => laundry.id }])
+        laundry.update!(active: false)
+        get_stored_section
+
+        expect(response.body).to include('Laundry (retired)')
+        expect(checkbox(laundry)['checked']).to be_present
+      end
+
+      it 'keeps a held retired value selected and labeled retired' do
+        value = utilities.definition_values.first
+        stored_pairs([{ 'definition_id' => utilities.id, 'definition_value_id' => value.id }])
+        value.update!(active: false)
+        get_stored_section
+
+        option = page.at_css("select[name='vacancy_submission[units][0][housing_attribute_value_ids][]'] option[value='#{value.id}']")
+        expect(option.text).to eq('One (retired)')
+        expect(option['selected']).to be_present
+      end
+
+      it 'checks a forwarded pair for an applicable definition' do
+        laundry
+        get :sub_program_section, params: {
+          section: 'vacancy', sub_program_id: sub_program.id,
+          units: { '0' => { **unit_details, housing_attributes: { '0' => { definition_id: laundry.id } } } }
+        }
+
+        expect(checkbox(laundry)['checked']).to be_present
+      end
+
+      it 'does not render a retired definition posted in forwarded units' do
+        laundry.update!(active: false)
+        get :sub_program_section, params: {
+          section: 'vacancy', sub_program_id: sub_program.id,
+          units: { '0' => { **unit_details, housing_attributes: { '0' => { definition_id: laundry.id } } } }
+        }
+
+        expect(response.body).not_to include('Laundry')
+      end
+
+      it 'does not treat stored attributes as held when the posted sub-program differs' do
+        stored_pairs([{ 'definition_id' => laundry.id }])
+        laundry.update!(active: false)
+        other = create(:sub_program, program: program, program_type: 'Project-Based', building: building)
+        get :sub_program_section, params: { section: 'vacancy', sub_program_id: other.id, vacancy_submission_id: submission.id }
+
+        expect(response.body).not_to include('Laundry')
+      end
+    end
+
     context 'for a submission whose unit has requirements' do
       let(:rule) { create(:bedroom_exact) }
       let(:submission) { create(:vacancy_submission, :changes_requested) }
@@ -377,6 +531,29 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         user.roles = [create(:role, name: 'reviewer_only', can_review_vacancies: true)]
         get :show, params: { id: active_submission.id }
         expect(response.body).not_to include(edit_unit_path(unit))
+      end
+    end
+
+    context 'when a unit has housing attributes' do
+      render_views
+
+      it 'lists them under their group from the current bank names' do
+        flag = create(:housing_attribute_definition, name: 'Laundry', group_name: 'Shared Spaces')
+        utilities = create(:housing_attribute_definition, :with_values, name: 'Utilities')
+        pairs = [
+          { 'definition_id' => flag.id, 'definition_value_id' => nil },
+          { 'definition_id' => utilities.id, 'definition_value_id' => utilities.definition_values.first.id },
+          { 'definition_id' => utilities.id, 'definition_value_id' => utilities.definition_values.second.id },
+          { 'definition_id' => 0, 'definition_value_id' => nil },
+        ]
+        flag.update!(name: 'Laundry Room')
+        submission.update_column(:draft_data, submission.draft_data.merge('units' => [submission.units.first.merge('housing_attributes' => pairs)]))
+
+        get :show, params: { id: submission.id }
+
+        page = Nokogiri::HTML(response.body)
+        expect(page.css('h4').map(&:text)).to include('Amenities', 'Shared Spaces')
+        expect(page.css('li').map { |li| li.text.strip }).to include('Laundry Room', 'Utilities: One, Two')
       end
     end
 
