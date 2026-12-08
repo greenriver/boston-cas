@@ -1,5 +1,5 @@
 %tr.history-row{data: event.history_row_metadata}
-  %td.history--date= event.timestamp.try(:strftime, '%m/%d/%Y')
+  = render 'matches/history_date_cell', event: event
   %td.history--event-name
     = event.name
     - if event.show_note?(current_contact)

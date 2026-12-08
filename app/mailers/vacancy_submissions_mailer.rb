@@ -27,7 +27,10 @@ class VacancySubmissionsMailer < DatabaseMailer
 
   def changes_requested(vacancy_submission, submitter)
     setup(vacancy_submission, submitter)
-    @body = changes_requested_body
+    @intro = changes_requested_intro
+    @note = latest_reviewer_note&.body.presence || '—'
+    @outro = view_submission_link
+    @body = [@intro, '', requested_changes_quote, '', @outro].join("\n")
     mail to: submitter.email, subject: Translation.translate('Changes requested on your vacancy submission')
   end
 
@@ -46,21 +49,33 @@ class VacancySubmissionsMailer < DatabaseMailer
       "- **#{Translation.translate('Program')}:** #{program_name}",
       "- **#{Translation.translate('Submitted by')}:** #{submitter_name}",
       '',
-      "[#{Translation.translate('View submission')}](#{@url})",
+      view_submission_link,
     ].join("\n")
   end
 
-  # Intentionally omits the reviewer's free-text note: it may contain
-  # human-entered PII, so we link back to the app rather than emailing it.
-  def changes_requested_body
+  def changes_requested_intro
     [
       Translation.translate('Changes have been requested on your vacancy submission before it can be approved.'),
       '',
       "- **#{Translation.translate('Program')}:** #{program_name}",
       "- **#{Translation.translate('Reviewer')}:** #{reviewer_name}",
       '',
-      "[#{Translation.translate('View submission')}](#{@url})",
+      "**#{Translation.translate('Requested changes')}:**",
     ].join("\n")
+  end
+
+  def view_submission_link
+    "[#{Translation.translate('View submission')}](#{@url})"
+  end
+
+  def requested_changes_quote
+    @note.lines(chomp: true).map { |line| "> #{line}".rstrip }.join("\n")
+  end
+
+  def latest_reviewer_note
+    return @latest_reviewer_note if defined?(@latest_reviewer_note)
+
+    @latest_reviewer_note = @submission.latest_reviewer_note
   end
 
   def program_name
@@ -72,7 +87,6 @@ class VacancySubmissionsMailer < DatabaseMailer
   end
 
   def reviewer_name
-    @submission.vacancy_submission_notes.
-      select { |n| n.note_type == 'reviewer_note' }.last&.user&.name.presence || 'the CAS Admin'
+    latest_reviewer_note&.user&.name.presence || 'the CAS Admin'
   end
 end

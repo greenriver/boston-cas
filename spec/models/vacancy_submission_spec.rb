@@ -474,6 +474,18 @@ RSpec.describe VacancySubmission, type: :model do
     end
   end
 
+  describe '#changes_requested_display' do
+    let(:submission) { create(:vacancy_submission, :changes_requested) }
+
+    it 'returns the reviewer note with the latest created_at, regardless of insert order' do
+      create(:vacancy_submission_note, :reviewer_note, vacancy_submission: submission, body: 'Newest request.', created_at: 1.minute.ago)
+      create(:vacancy_submission_note, :reviewer_note, vacancy_submission: submission, body: 'Older request.', created_at: 1.hour.ago)
+      create(:vacancy_submission_note, vacancy_submission: submission, body: 'Returned for changes.')
+
+      expect(submission.changes_requested_display).to eq('Newest request.')
+    end
+  end
+
   describe '.filtered' do
     let!(:awaiting) { create(:vacancy_submission, status: 'awaiting_approval') }
     let!(:changes) { create(:vacancy_submission, status: 'return_changes_requested') }

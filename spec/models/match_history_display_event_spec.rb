@@ -57,4 +57,59 @@ RSpec.describe MatchHistoryDisplayEvent, type: :model do
       expect(display_event.contact_names).to eq(['Alice', 'Bob'])
     end
   end
+
+  describe '#timestamp_tooltip' do
+    def event_at(time)
+      instance_double('MatchEvents::Base', timestamp: time)
+    end
+
+    it 'shows date, time, and zone for an ungrouped event' do
+      t = Time.zone.local(2026, 3, 4, 13, 5, 9)
+      display_event = described_class.new(event: event_at(t))
+
+      expect(display_event.timestamp_tooltip).to eq("03/04/2026 1:05:09 PM #{t.strftime('%Z')}")
+    end
+
+    it 'shows earliest and latest times for a group within one day' do
+      early = event_at(Time.zone.local(2026, 3, 4, 13, 5, 9))
+      late = event_at(Time.zone.local(2026, 3, 4, 13, 7, 30))
+      display_event = described_class.new(event: late, events: [late, early])
+
+      expect(display_event.timestamp_tooltip).to eq("03/04/2026 1:05:09 PM – 1:07:30 PM #{late.timestamp.strftime('%Z')}")
+    end
+
+    it 'shows the full date on both sides when a group spans days' do
+      early = event_at(Time.zone.local(2026, 3, 4, 23, 59, 50))
+      late = event_at(Time.zone.local(2026, 3, 5, 0, 0, 10))
+      display_event = described_class.new(event: early, events: [late, early])
+
+      expect(display_event.timestamp_tooltip).to eq(
+        "03/04/2026 11:59:50 PM #{early.timestamp.strftime('%Z')} – 03/05/2026 12:00:10 AM #{late.timestamp.strftime('%Z')}",
+      )
+    end
+
+    it 'shows a single time when grouped events share a timestamp' do
+      t = Time.zone.local(2026, 3, 4, 13, 5, 9)
+      one = event_at(t)
+      two = event_at(t)
+      display_event = described_class.new(event: one, events: [one, two])
+
+      expect(display_event.timestamp_tooltip).to eq("03/04/2026 1:05:09 PM #{t.strftime('%Z')}")
+    end
+
+    it 'shows a single time when grouped events fall in the same second with different microseconds' do
+      t = Time.zone.local(2026, 3, 4, 13, 5, 9)
+      one = event_at(t)
+      two = event_at(t + 0.25.seconds)
+      display_event = described_class.new(event: one, events: [one, two])
+
+      expect(display_event.timestamp_tooltip).to eq("03/04/2026 1:05:09 PM #{t.strftime('%Z')}")
+    end
+
+    it 'is nil when the event has no timestamp' do
+      display_event = described_class.new(event: event_at(nil))
+
+      expect(display_event.timestamp_tooltip).to be_nil
+    end
+  end
 end

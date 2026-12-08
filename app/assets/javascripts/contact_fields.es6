@@ -4,6 +4,19 @@
 // replacement, and overlapping saves each re-create the full contact list, duplicating rows.
 const contactFormSelector = '.jContactForm, .jDnDStaffContactForm'
 
+// Re-initializes select2 after a save response replaces the contact forms. In a modal the
+// dropdown must attach to .modal-content, matching AjaxModal: the form sits inside the
+// scrolling .modal-body, and select2 4.0 offsets a dropdown attached there by the body's
+// scrollTop.
+window.App = window.App || {}
+App.initContactSelect2 = function () {
+  $(contactFormSelector).find('select.select2').each(function () {
+    const $select = $(this)
+    const $modalContent = $select.closest('.modal-content')
+    $select.select2({ dropdownParent: $modalContent.length ? $modalContent : $select.closest('form') })
+  })
+}
+
 $(document).on('change', '.jContactField', function () {
   const $input = $(this)
   const val = $input.val()

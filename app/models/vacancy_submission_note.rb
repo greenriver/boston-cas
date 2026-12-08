@@ -22,6 +22,9 @@ class VacancySubmissionNote < ApplicationRecord
   validates :note_type, inclusion: { in: NOTE_TYPES }
   validates :body, presence: true
 
+  scope :reviewer_notes, -> { where(note_type: 'reviewer_note') }
+  scope :chronological, -> { order(:created_at, :id) }
+
   def action_label
     return 'Return / Changes Requested' if note_type == 'reviewer_note'
 
