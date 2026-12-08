@@ -80,5 +80,17 @@ RSpec.describe 'Buildings::HousingAttributes', type: :request do
       expect(response).to have_http_status(:not_found)
       expect(row.reload.definition_value).to eq(one)
     end
+
+    it 'offers Edit only for attributes with values on the building edit page' do
+      valued_definition = create(:housing_attribute_definition, :with_values, name: 'Utilities')
+      plain = create(:housing_attribute, housingable: building, definition: laundry)
+      valued = create(:housing_attribute, housingable: building, definition: valued_definition, definition_value: valued_definition.definition_values.first)
+      get edit_building_path(building)
+
+      page = Nokogiri::HTML(response.body)
+      expect(page.at_css("a[href='#{edit_building_housing_attribute_path(building, valued)}']")).not_to be_nil
+      expect(page.at_css("a[href='#{edit_building_housing_attribute_path(building, plain)}']")).to be_nil
+      expect(page.at_css("a[href='#{building_housing_attribute_path(building, plain)}'][data-method='delete']")).not_to be_nil
+    end
   end
 end

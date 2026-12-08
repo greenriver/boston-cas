@@ -189,5 +189,85 @@ RSpec.describe 'Units::HousingAttributes', type: :request do
       expect(response.body).to match(/Laundry(?!:)/)
       expect(response.body).not_to include('Laundry:')
     end
+
+    describe 'modal inputs' do
+      let(:page) { Nokogiri::HTML(response.body) }
+      let(:values_name) { 'housing_attribute[definition_value_ids][]' }
+
+      it 'marks each attribute option with whether it has values and starts with Values hidden' do
+        laundry
+        utilities
+        get new_unit_housing_attribute_path(unit)
+
+        expect(page.at_css("select.select2 option[value='#{laundry.id}']")['data-has-values']).to eq('false')
+        expect(page.at_css("select.select2 option[value='#{utilities.id}']")['data-has-values']).to eq('true')
+        expect(page.at_css('.jValuesWrapper')['class']).to include('d-none')
+        expect(page.at_css("select[name='#{values_name}']")['disabled']).not_to be_nil
+      end
+
+      it 'leaves out attributes with Has values on and no active value from the Attribute select' do
+        laundry
+        utilities
+        empty = create(:housing_attribute_definition, name: 'No Choices', has_values: true)
+        only_retired = create(:housing_attribute_definition, name: 'Retired Only', has_values: true)
+        create(:housing_attribute_definition_value, definition: only_retired, value: 'Old', active: false)
+        get new_unit_housing_attribute_path(unit)
+
+        ids = page.css('select.select2 option').map { _1['value'] }
+        expect(ids).to include(laundry.id.to_s, utilities.id.to_s)
+        expect(ids).not_to include(empty.id.to_s, only_retired.id.to_s)
+      end
+
+      it 'leaves out the Values field when editing a value-less attribute' do
+        row = create(:housing_attribute, housingable: unit, definition: laundry)
+        get edit_unit_housing_attribute_path(unit, row)
+
+        expect(page.at_css("select[name='#{values_name}']")).to be_nil
+        expect(page.css('label').map { _1.text.strip }).not_to include('Values')
+      end
+
+      it 'shows Values as a select2 multi-select when editing an attribute with values' do
+        row = create(:housing_attribute, housingable: unit, definition: utilities, definition_value: one)
+        get edit_unit_housing_attribute_path(unit, row)
+
+        select = page.at_css("select.select2[multiple][name='#{values_name}']")
+        expect(select.css('option[selected]').map(&:text)).to eq(['One'])
+        expect(select['disabled']).to be_nil
+      end
+    end
+
+    describe 'edit buttons on the unit page' do
+      let(:page) { Nokogiri::HTML(response.body) }
+
+      it 'offers Edit only for attributes with values, and Remove for both' do
+        plain = create(:housing_attribute, housingable: unit, definition: laundry)
+        valued = create(:housing_attribute, housingable: unit, definition: utilities, definition_value: one)
+        get edit_unit_path(unit)
+
+        expect(page.at_css("a[href='#{edit_unit_housing_attribute_path(unit, valued)}']")).not_to be_nil
+        expect(page.at_css("a[href='#{edit_unit_housing_attribute_path(unit, plain)}']")).to be_nil
+        [plain, valued].each do |row|
+          expect(page.at_css("a[href='#{unit_housing_attribute_path(unit, row)}'][data-method='delete']")).not_to be_nil
+        end
+      end
+    end
+
+    describe 'updating without a housing_attribute key' do
+      it 'leaves a value-less row in place and redirects to the unit page' do
+        row = create(:housing_attribute, housingable: unit, definition: laundry)
+
+        expect { patch unit_housing_attribute_path(unit, row) }.not_to(change { unit.housing_attributes.pluck(:id, :definition_id) })
+        expect(response).to redirect_to(edit_unit_path(unit))
+      end
+
+      it 'shows the validation error instead of a 400 and keeps the held value for a row with values' do
+        create(:housing_attribute, housingable: unit, definition: utilities, definition_value: one)
+        row = unit.housing_attributes.find_by!(definition: utilities)
+        patch unit_housing_attribute_path(unit, row)
+
+        expect(response.body).to include('Choose at least one value')
+        expect(unit.housing_attributes.where(definition: utilities).pluck(:definition_value_id)).to eq([one.id])
+      end
+    end
   end
 end

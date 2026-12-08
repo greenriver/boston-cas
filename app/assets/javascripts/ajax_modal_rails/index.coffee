@@ -59,7 +59,8 @@ class window.AjaxModal
       event.preventDefault()
       @open()
       contentReady = [false]
-      modalShown = [false]
+      # A form submitted inside an open modal never gets another shown.bs.modal.
+      modalShown = [@modal.hasClass('show')]
       content = @content
       @modal.one 'shown.bs.modal', =>
         modalShown[0] = true

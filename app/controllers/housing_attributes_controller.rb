@@ -49,12 +49,12 @@ class HousingAttributesController < ApplicationController
   end
 
   def values
-    @definition = HousingAttributeDefinition.find_by(id: params[:definition_id])
+    @definition = HousingAttributeDefinition.includes(:definition_values).find_by(id: params[:definition_id])
     @options = []
     @selected_ids = []
     if @definition&.has_values?
       @selected_ids = @housingable.housing_attributes.where(definition_id: @definition.id).pluck(:definition_value_id)
-      @options = @definition.definition_values.ordered.select { |v| v.active? || @selected_ids.include?(v.id) }
+      @options = @definition.offerable_values(@selected_ids)
     end
     render layout: false
   end
@@ -84,7 +84,7 @@ class HousingAttributesController < ApplicationController
   end
 
   def attribute_params
-    params.require(:housing_attribute).permit(:definition_id, definition_value_ids: [])
+    params.fetch(:housing_attribute, {}).permit(:definition_id, definition_value_ids: [])
   end
 
   def submitted_value_ids

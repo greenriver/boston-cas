@@ -167,7 +167,7 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
 
       it 'renders Has values and Active as fancy checkboxes' do
         get new_admin_housing_attribute_definition_path
-        %w[has_values active].each do |field|
+        ['has_values', 'active'].each do |field|
           expect(page.at_css(".c-checkbox input[type=checkbox][name='housing_attribute_definition[#{field}]']")).not_to be_nil
         end
       end

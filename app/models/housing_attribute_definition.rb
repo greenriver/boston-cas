@@ -46,7 +46,7 @@ class HousingAttributeDefinition < ApplicationRecord
 
   # Callers should includes(:definition_values) first.
   def offerable_values(held_ids = [])
-    definition_values.select { |value| value.active? || held_ids.include?(value.id) }
+    definition_values.select { |value| value.active? || held_ids.include?(value.id) }.sort_by { |value| [value.sort_order.to_i, value.value.to_s.downcase] }
   end
 
   def in_use?
