@@ -41,16 +41,19 @@ module CasSeeds
       'Health and Safety',
     ].freeze
 
-    # Assignments are seeded only when none exist, soft-deleted included: after
-    # that, admins own each route's reasons. Steps are still ensured on every run
-    # so new routes get their step rows.
+    # Assignments are seeded only when none exist, soft-deleted included, so CSV
+    # edits never reach an existing database: there, admins assign a route's
+    # reasons in the UI. Steps are ensured on every run. The transaction keeps a
+    # failed first run from leaving a partial set that blocks every later run.
     def run!
       MatchRoutes::Base.ensure_all
       ensure_all_match_decision_steps_exist!
       return if MatchDecisionReasonAssignment.with_deleted.exists?
 
-      seed_from_csv!
-      seed_approve_match_housing_subsidy_admin_reasons!
+      MatchDecisionReasonAssignment.transaction do
+        seed_from_csv!
+        seed_approve_match_housing_subsidy_admin_reasons!
+      end
     end
 
     # route/step topology (which steps exist per route) stays permanent Ruby (MatchRoutes::*#match_steps),

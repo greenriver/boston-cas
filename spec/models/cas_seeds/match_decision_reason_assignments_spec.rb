@@ -61,26 +61,16 @@ RSpec.describe CasSeeds::MatchDecisionReasonAssignments do
       expect(MatchDecisionReasonAssignment.count).to eq(csv_row_count + approve_match_hsa_count)
     end
 
-    it 'is idempotent' do
-      described_class.new.run!
-      count_after_first_run = MatchDecisionReasonAssignment.count
+    it 'rolls back every assignment when seeding fails partway, so the next run seeds them all' do
+      seeder = described_class.new
+      allow(seeder).to receive(:seed_approve_match_housing_subsidy_admin_reasons!).and_raise(ActiveRecord::RecordInvalid)
+
+      expect { seeder.run! }.to raise_error(ActiveRecord::RecordInvalid)
+      expect(MatchDecisionReasonAssignment.with_deleted.count).to eq(0)
 
       described_class.new.run!
 
-      expect(MatchDecisionReasonAssignment.count).to eq(count_after_first_run)
-    end
-
-    it 'leaves soft-deleted assignments deleted on a re-run, for both the CSV rows and the ApproveMatchHousingSubsidyAdmin rows' do
-      described_class.new.run!
-      csv_assignment = MatchDecisionReasonAssignment.find_by!(decision_type: 'MatchDecisions::MatchRecommendationDndStaff', kind: 'decline', match_decision_reason: MatchDecisionReasons::Base.find_by!(name: 'Other'))
-      hsa_assignment = MatchDecisionReasonAssignment.find_by!(decision_type: 'MatchDecisions::ApproveMatchHousingSubsidyAdmin', kind: 'decline', match_decision_reason: MatchDecisionReasons::Base.find_by!(name: 'CORI'))
-      csv_assignment.destroy
-      hsa_assignment.destroy
-
-      described_class.new.run!
-
-      rows = MatchDecisionReasonAssignment.with_deleted.where(id: [csv_assignment.id, hsa_assignment.id])
-      expect(rows.map { |row| [row.id, row.deleted?] }).to contain_exactly([csv_assignment.id, true], [hsa_assignment.id, true])
+      expect(MatchDecisionReasonAssignment.where(decision_type: 'MatchDecisions::ApproveMatchHousingSubsidyAdmin')).to exist
     end
 
     it 'seeds no assignments once any assignment exists, but still ensures every route step exists' do

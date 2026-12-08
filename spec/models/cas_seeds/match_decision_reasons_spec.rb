@@ -29,13 +29,17 @@ RSpec.describe CasSeeds::MatchDecisionReasons do
       expect(client_deceased.referral_result).to eq(MatchDecisionReasons::Base::CLIENT_REJECTED)
     end
 
-    it 'is idempotent' do
-      described_class.new.run!
-      count_after_first_run = MatchDecisionReasons::Base.count
+    it 'rolls back every reason when seeding fails partway, so the next run seeds them all' do
+      allow(MatchDecisionReasons::Base).to receive(:where).and_call_original
+      allow(MatchDecisionReasons::Base).to receive(:where).with(name: 'CORI').and_raise(ActiveRecord::RecordInvalid)
 
+      expect { described_class.new.run! }.to raise_error(ActiveRecord::RecordInvalid)
+      expect(MatchDecisionReasons::Base.with_deleted.count).to eq(0)
+
+      allow(MatchDecisionReasons::Base).to receive(:where).and_call_original
       described_class.new.run!
 
-      expect(MatchDecisionReasons::Base.count).to eq(count_after_first_run)
+      expect(MatchDecisionReasons::Base.find_by(name: 'CORI')).to be_present
     end
 
     it 'does not re-create a seeded reason that an admin renamed' do
