@@ -363,6 +363,7 @@ class Menu::Menu
       Menu::Item.new(
         user: user,
         path: admin_housing_attribute_definitions_path,
+        alternate_paths: [admin_housing_attribute_groups_path],
         title: Translation.translate('Housing Attributes'),
         visible: ->(_user) { h.can_manage_config? },
       ),

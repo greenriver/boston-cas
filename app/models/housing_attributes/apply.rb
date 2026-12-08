@@ -17,10 +17,11 @@ module HousingAttributes
       housingable.housing_attributes.where(definition_id: definition.id).destroy_all
     end
 
-    def initialize(housingable:, definition:, value_ids: [], enforce_active: true)
+    def initialize(housingable:, definition:, value_ids: [], text_value: nil, enforce_active: true)
       @housingable = housingable
       @definition = definition
       @value_ids = Array(value_ids).compact_blank.map(&:to_i).uniq
+      @text_value = text_value.to_s.strip
       @enforce_active = enforce_active
       @errors = []
     end
@@ -46,7 +47,7 @@ module HousingAttributes
 
     private
 
-    attr_reader :housingable, :definition, :value_ids
+    attr_reader :housingable, :definition, :value_ids, :text_value
 
     # A concurrent add of the same row rolls this transaction back; the retry sees
     # the committed row and only adds what is still missing. requires_new makes each
@@ -67,6 +68,8 @@ module HousingAttributes
 
     def validate
       @errors << "#{definition.name} is retired" if @enforce_active && !definition.active? && !held.exists?
+      text_error = definition.text_error(text_value)
+      @errors << text_error if text_error
       definition.list? ? validate_values : validate_valueless
     end
 
@@ -88,12 +91,20 @@ module HousingAttributes
     end
 
     def sync
+      return sync_text if definition.free_text?
       return sync_valueless unless definition.list?
 
       held.where.not(definition_value_id: value_ids).destroy_all
       (value_ids - held_value_ids).each do |id|
         housingable.housing_attributes.create!(definition: definition, definition_value_id: id)
       end
+    end
+
+    def sync_text
+      row = held.first
+      return housingable.housing_attributes.create!(definition: definition, text_value: text_value) unless row
+
+      row.update!(text_value: text_value) if row.text_value != text_value
     end
 
     def sync_valueless

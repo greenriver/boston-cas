@@ -64,6 +64,7 @@ class Unit < ApplicationRecord
           housingable: self,
           definition: definition,
           value_ids: rows.map(&:definition_value_id).compact,
+          text_value: rows.first.text_value,
           enforce_active: false,
         ).call!
       end

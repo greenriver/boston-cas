@@ -5,6 +5,8 @@
   .o-page__title
     %h1= content_for :title
     .o-page__action.o-page__action--stacked
+      = link_to admin_housing_attribute_groups_path, class: 'btn btn-secondary pull-right margin-bottom-02 ml-2' do
+        Manage groups
       = link_to new_admin_housing_attribute_definition_path, class: 'btn btn-primary pull-right margin-bottom-02' do
         %span.icon-plus
         Add a Housing Attribute

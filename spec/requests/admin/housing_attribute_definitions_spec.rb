@@ -17,6 +17,10 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
   let(:amenities) { create(:housing_attribute_group, name: 'Amenities', sort_order: 20) }
   let(:funding_group) { create(:housing_attribute_group, name: 'Funding', sort_order: 10) }
 
+  def response_page
+    Nokogiri::HTML(response.body)
+  end
+
   def applicability_pairs(definition)
     definition.applicabilities.reload.map { |row| [row.field, row.value] }
   end
@@ -61,6 +65,12 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
       expect(response).to redirect_to(root_path)
     end
 
+    it 'redirects to root from destroy and keeps the definition' do
+      delete admin_housing_attribute_definition_path(definition)
+      expect(response).to redirect_to(root_path)
+      expect(HousingAttributeDefinition.find_by(id: definition.id)).to eq(definition)
+    end
+
     it 'redirects to root from usage without listing records' do
       create(:housing_attribute, housingable: create(:unit, name: 'Secret Unit', building: create(:building)), definition: definition)
       get usage_admin_housing_attribute_definition_path(definition)
@@ -72,6 +82,74 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
     before do
       admin.roles << admin_role
       sign_in admin
+    end
+
+    it 'links to the Groups page from the index and the form' do
+      get admin_housing_attribute_definitions_path
+      expect(response_page.at_css("a[href='#{admin_housing_attribute_groups_path}']").text.strip).to eq('Manage groups')
+
+      get new_admin_housing_attribute_definition_path
+      expect(response_page.at_css("a[href='#{admin_housing_attribute_groups_path}']")).not_to be_nil
+    end
+
+    it 'renders the values section hidden for a new attribute, and only for list types on edit' do
+      get new_admin_housing_attribute_definition_path
+      expect(response_page.at_css('#housing-attribute-values-section')['class']).to include('d-none')
+
+      none = create(:housing_attribute_definition, name: 'Plain', group: unit_group)
+      get edit_admin_housing_attribute_definition_path(none)
+      expect(response_page.at_css('#housing-attribute-values-section')).to be_nil
+
+      listed = create(:housing_attribute_definition, :with_values, name: 'Listed', group: unit_group)
+      get edit_admin_housing_attribute_definition_path(listed)
+      expect(response_page.at_css('#housing-attribute-values-section')).not_to be_nil
+      expect(response_page.text).to include('Deactivate a value to stop offering it.')
+    end
+
+    describe 'DELETE destroy' do
+      let!(:definition) { create(:housing_attribute_definition, name: 'Rent', group: unit_group) }
+      let(:in_use_message) { 'This attribute is still held by a building, unit (including deleted units) or vacancy submission, so it cannot be deleted.' }
+
+      it 'deletes an unused attribute, after which its name can be reused' do
+        delete admin_housing_attribute_definition_path(definition)
+
+        expect(response).to redirect_to(admin_housing_attribute_definitions_path)
+        expect(flash[:notice]).to eq('Housing attribute deleted.')
+        expect(HousingAttributeDefinition.find_by(id: definition.id)).to be_nil
+
+        post admin_housing_attribute_definitions_path, params: { housing_attribute_definition: { name: 'rent', group_id: unit_group.id, value_type: 'text' } }
+        expect(HousingAttributeDefinition.find_by!(name: 'rent').value_type).to eq('text')
+      end
+
+      it 'refuses an attribute in use and says why' do
+        create(:housing_attribute, housingable: create(:unit, building: create(:building)), definition: definition)
+        delete admin_housing_attribute_definition_path(definition)
+
+        expect(response).to redirect_to(edit_admin_housing_attribute_definition_path(definition))
+        expect(flash[:alert]).to eq(in_use_message)
+        expect(HousingAttributeDefinition.find_by(id: definition.id)).to eq(definition)
+      end
+
+      it 'refuses an attribute held only by a deleted unit' do
+        unit = create(:unit, building: create(:building))
+        create(:housing_attribute, housingable: unit, definition: definition)
+        unit.destroy
+        delete admin_housing_attribute_definition_path(definition)
+
+        expect(flash[:alert]).to eq(in_use_message)
+        expect(HousingAttributeDefinition.find_by(id: definition.id)).to eq(definition)
+      end
+
+      it 'offers Delete on the edit page only while unused, and explains why otherwise' do
+        delete_form = "form[action='#{admin_housing_attribute_definition_path(definition)}'] input[name='_method'][value='delete']"
+        get edit_admin_housing_attribute_definition_path(definition)
+        expect(response_page.at_css(delete_form)).not_to be_nil
+
+        create(:housing_attribute, housingable: create(:unit, building: create(:building)), definition: definition)
+        get edit_admin_housing_attribute_definition_path(definition)
+        expect(response_page.at_css(delete_form)).to be_nil
+        expect(response_page.text).to include(in_use_message)
+      end
     end
 
     describe 'GET index' do

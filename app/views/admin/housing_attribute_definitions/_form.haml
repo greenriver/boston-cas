@@ -8,7 +8,7 @@
     = f.error :base
     .form-inputs
       = f.input :name
-      = f.association :group, as: :select2, collection: HousingAttributeGroup.ordered, label_method: :name, include_blank: 'Please choose'
+      = f.association :group, as: :select2, collection: HousingAttributeGroup.ordered, label_method: :name, include_blank: 'Please choose', hint: link_to('Manage groups', admin_housing_attribute_groups_path)
       = f.input :sort_order, hint: 'Lower numbers appear first.'
       - if @definition.new_record?
         = f.input :value_type, label: 'Type', as: :select2, collection: HousingAttributeDefinition::VALUE_TYPES.invert, include_blank: false, hint: 'Cannot be changed after the attribute is created.'
@@ -38,21 +38,23 @@
         :javascript
           new App.Form.Select2Input('applicabilities_program_type')
 
-      %h2.h5.mt-4 Values
-      %p.text-muted Values are never deleted. Deactivate a value to stop offering it.
-      .row.g-2.small.text-muted.fw-bold
-        .col-7 Value
-        .col-3 Sort order
-        .col-2 Active
-      #housing-attribute-values
-        = f.simple_fields_for :definition_values, @definition.definition_values.sort_by { |value| [value.sort_order.to_i, value.value.to_s.downcase] } do |vf|
-          = render 'value_fields', f: vf
-      %template#housing-attribute-value-template
-        = f.simple_fields_for :definition_values, HousingAttributeDefinitionValue.new(sort_order: 0, active: true), child_index: 'NEW_INDEX' do |vf|
-          = render 'value_fields', f: vf
-      %button.btn.btn-sm.btn-secondary#add-housing-attribute-value{ type: 'button' }
-        %span.icon-plus
-        Add value
+      - if @definition.new_record? || @definition.list?
+        #housing-attribute-values-section{ class: ('d-none' if @definition.new_record? && !@definition.list?) }
+          %h2.h5.mt-4 Values
+          %p.text-muted Deactivate a value to stop offering it.
+          .row.g-2.small.text-muted.fw-bold
+            .col-7 Value
+            .col-3 Sort order
+            .col-2 Active
+          #housing-attribute-values
+            = f.simple_fields_for :definition_values, @definition.definition_values.sort_by { |value| [value.sort_order.to_i, value.value.to_s.downcase] } do |vf|
+              = render 'value_fields', f: vf
+          %template#housing-attribute-value-template
+            = f.simple_fields_for :definition_values, HousingAttributeDefinitionValue.new(sort_order: 0, active: true), child_index: 'NEW_INDEX' do |vf|
+              = render 'value_fields', f: vf
+          %button.btn.btn-sm.btn-secondary#add-housing-attribute-value{ type: 'button' }
+            %span.icon-plus
+            Add value
 
     .form_actions.text-right
       = link_to 'Cancel', admin_housing_attribute_definitions_path, class: 'btn btn-secondary'
@@ -60,6 +62,9 @@
 
 :javascript
   (function () {
+    var section = document.getElementById('housing-attribute-values-section')
+    if (!section) return
+
     var button = document.getElementById('add-housing-attribute-value')
     var template = document.getElementById('housing-attribute-value-template')
     var container = document.getElementById('housing-attribute-values')
@@ -70,4 +75,16 @@
       var html = template.innerHTML.replace(/NEW_INDEX/gi, String(nextIndex++))
       container.insertAdjacentHTML('beforeend', html)
     })
+
+    // Inputs in a hidden section are disabled so they are not posted.
+    var typeSelect = $('#housing_attribute_definition_value_type')
+    if (typeSelect.length) {
+      var toggle = function () {
+        var show = typeSelect.val() === 'list'
+        section.classList.toggle('d-none', !show)
+        $(section).find('input, select, textarea').prop('disabled', !show)
+      }
+      typeSelect.on('change', toggle)
+      toggle()
+    }
   })()

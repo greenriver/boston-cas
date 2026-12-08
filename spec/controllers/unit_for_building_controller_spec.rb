@@ -131,6 +131,15 @@ RSpec.describe UnitForBuildingController, type: :controller do
         expect(created_unit.housing_attributes.map { |a| [a.display_name, a.display_value] }).to contain_exactly(['Furniture', 'One'], ['Dishwasher', nil])
       end
 
+      it 'copies the building free text to a new unit' do
+        rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+        create(:housing_attribute, housingable: building, definition: rent, text_value: '$1,200')
+
+        post :create, params: valid_params
+
+        expect(Unit.last.housing_attributes.map { |a| [a.display_name, a.display_value] }).to contain_exactly(['Furniture', 'One'], ['Dishwasher', nil], ['Rent', '$1,200'])
+      end
+
       it 'still copies an attribute whose definition and value are retired' do
         valued.definition_values.find_by!(value: 'One').update!(active: false)
         valued.update!(active: false)

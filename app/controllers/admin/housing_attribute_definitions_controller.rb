@@ -9,7 +9,7 @@
 module Admin
   class HousingAttributeDefinitionsController < ApplicationController
     before_action :require_can_manage_config!
-    before_action :load_definition, only: [:edit, :update, :usage]
+    before_action :load_definition, only: [:edit, :update, :usage, :destroy]
 
     def index
       @grouped_definitions = HousingAttributeDefinition.grouped(HousingAttributeDefinition.all)
@@ -37,6 +37,14 @@ module Admin
         redirect_to admin_housing_attribute_definitions_path, notice: 'Housing attribute updated.'
       else
         render :edit
+      end
+    end
+
+    def destroy
+      if @definition.destroy
+        redirect_to admin_housing_attribute_definitions_path, notice: 'Housing attribute deleted.'
+      else
+        redirect_to edit_admin_housing_attribute_definition_path(@definition), alert: @definition.errors.full_messages.to_sentence
       end
     end
 

@@ -21,6 +21,40 @@ RSpec.describe HousingAttributes::Apply do
     described_class.new(housingable: unit, definition: definition, value_ids: value_ids, **options)
   end
 
+  describe 'free text' do
+    let(:rent) { create(:housing_attribute_definition, :free_text, name: 'Rent') }
+
+    it 'creates one row holding the stripped text' do
+      expect(apply(rent, text_value: "  $1,200 \n").call).to be(true)
+      expect(unit.housing_attributes.pluck(:definition_id, :definition_value_id, :text_value)).to eq([[rent.id, nil, '$1,200']])
+    end
+
+    it 'updates the held row in place and records the change' do
+      PaperTrail.enabled = true
+      row = create(:housing_attribute, housingable: unit, definition: rent, text_value: '$1,200')
+
+      expect(apply(rent, text_value: '$1,300').call).to be(true)
+      expect(unit.housing_attributes.pluck(:id, :text_value)).to eq([[row.id, '$1,300']])
+      version = row.versions.last
+      expect([version.event, version.reify.text_value]).to eq(['update', '$1,200'])
+    ensure
+      PaperTrail.enabled = false
+    end
+
+    it 'rejects blank or over-long text and value ids, and saves nothing' do
+      expect(apply(rent, text_value: ' ').tap(&:call).errors).to eq(['Rent needs text'])
+      expect(apply(rent, text_value: 'a' * 256).tap(&:call).errors).to eq(['Rent text is too long (maximum is 255 characters)'])
+      expect(apply(rent, [one.id], text_value: 'x').tap(&:call).errors).to eq(['Rent does not take values'])
+      expect(unit.housing_attributes).to be_empty
+    end
+
+    it 'rejects text on list and value-less attributes' do
+      expect(apply(laundry, text_value: 'x').tap(&:call).errors).to eq(['Laundry does not take text'])
+      expect(apply(utilities, [one.id], text_value: 'x').tap(&:call).errors).to eq(['Utilities does not take text'])
+      expect(unit.housing_attributes).to be_empty
+    end
+  end
+
   describe '#call' do
     context 'when the first insert hits a real duplicate' do
       let(:service) { apply(utilities, [two.id], enforce_active: false) }
