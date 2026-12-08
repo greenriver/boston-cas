@@ -20,13 +20,17 @@
       %h2.h5.mt-4 Applies to
       %p.text-muted Leave a field empty to apply everywhere.
       .form-group
-        %label.control-label{ for: 'applicabilities_match_route_id' } Match routes
+        .form--label-hint-wrapper
+          .form--label-hint
+            %label.control-label{ for: 'applicabilities_match_route_id' } Match routes
         = hidden_field_tag 'housing_attribute_definition[applicabilities][match_route_id][]', '', id: nil
         = select_tag 'housing_attribute_definition[applicabilities][match_route_id][]', options_for_select(route_options, applicable['match_route_id']), multiple: true, id: 'applicabilities_match_route_id', class: 'select2 form-control', style: 'width: 100%;'
         :javascript
           new App.Form.Select2Input('applicabilities_match_route_id')
       .form-group
-        %label.control-label{ for: 'applicabilities_program_type' } Program types
+        .form--label-hint-wrapper
+          .form--label-hint
+            %label.control-label{ for: 'applicabilities_program_type' } Program types
         = hidden_field_tag 'housing_attribute_definition[applicabilities][program_type][]', '', id: nil
         = select_tag 'housing_attribute_definition[applicabilities][program_type][]', options_for_select(type_options, applicable['program_type']), multiple: true, id: 'applicabilities_program_type', class: 'select2 form-control', style: 'width: 100%;'
         :javascript

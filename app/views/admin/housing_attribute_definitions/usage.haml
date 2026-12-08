@@ -6,7 +6,7 @@
 
 %h1= content_for :title
 
-%p= pluralize(@usage.count, 'record')
+%p= pluralize(@entries.total_count, 'record')
 
 - if @entries.empty?
   %p None.

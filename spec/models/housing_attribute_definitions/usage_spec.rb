@@ -65,12 +65,15 @@ RSpec.describe HousingAttributeDefinitions::Usage do
     expect(entries.first.values).to eq([two])
   end
 
-  it 'counts the same records in .counts as the per-definition lists' do
+  it 'counts the same records in .counts as the per-definition lists, a submission with two pairs once' do
     create(:housing_attribute, housingable: unit, definition: definition, definition_value: one)
     create(:housing_attribute, housingable: unit, definition: definition, definition_value: two)
     create(:housing_attribute, housingable: building, definition: definition, definition_value: one)
     create(:housing_attribute, housingable: building, definition: other)
-    draft_with([{ 'definition_id' => definition.id, 'definition_value_id' => one.id }])
+    draft_with([
+                 { 'definition_id' => definition.id, 'definition_value_id' => one.id },
+                 { 'definition_id' => definition.id, 'definition_value_id' => two.id },
+               ])
 
     expect(described_class.counts).to eq(definition.id => 3, other.id => 1)
     expect(described_class.new(definition).count).to eq(3)
@@ -97,11 +100,12 @@ RSpec.describe HousingAttributeDefinitions::Usage do
       draft_with([{ 'definition_id' => definition.id, 'definition_value_id' => two.id }])
     end
     add_records.call('first')
-    baseline = query_count { described_class.new(definition).entries.to_a }
+    load_entries = -> { described_class.new(definition).entries.to_a.each { |entry| entry.record.building if entry.type == 'Unit' } }
+    baseline = query_count(&load_entries)
 
     add_records.call('second')
     add_records.call('third')
 
-    expect(query_count { described_class.new(definition).entries.to_a }).to eq(baseline)
+    expect(query_count(&load_entries)).to eq(baseline)
   end
 end

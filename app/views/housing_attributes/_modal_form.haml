@@ -20,7 +20,7 @@
   - else
     = f.input :definition_id, label: 'Attribute', collection: [definition], label_method: :name, value_method: :id, selected: definition.id, include_blank: false, disabled: true, input_html: { class: 'select2' }
   - if adding || has_values
-    = f.input :definition_value_ids, label: 'Values', collection: values_options.map { |v| [v.active? ? v.value : "#{v.value} (retired)", v.id] }, as: :select, required: false, selected: value_ids, wrapper_html: { class: ['jValuesWrapper', ('d-none' unless has_values)].compact }, input_html: { multiple: true, class: 'select2 jValues', disabled: !has_values, data: { 'collection-path' => "#{definition_path}?definition_id=#{definition&.id}" } }, hint: 'Choose one or more values.'
+    = f.input :definition_value_ids, label: 'Values', collection: values_options.map { |v| [v.active? ? v.value : "#{v.value} (retired)", v.id] }, as: :select, required: false, selected: value_ids, wrapper_html: { class: ['jValuesWrapper', ('d-none' unless has_values)].compact }, input_html: { multiple: true, class: 'select2 jValues', disabled: !has_values, data: (adding ? { 'collection-path' => "#{definition_path}?definition_id=#{definition&.id}" } : {}) }, hint: 'Choose one or more values.'
   = f.button :submit, 'Save'
 
 - if adding

@@ -163,6 +163,10 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         template_row = Nokogiri::HTML(page.at_css('#housing-attribute-value-template').inner_html).at_css('.jValueRow')
         # value, sort_order, Active's unchecked hidden field, Active checkbox
         expect(template_row.css('input[name*="[NEW_INDEX]"]').size).to eq(4)
+        # PrettyBooleanInput lower-cases the placeholder in the id and label `for`.
+        active_box = template_row.at_css('input[type=checkbox][name$="[active]"]')
+        expect(active_box['id']).to include('new_index')
+        expect(template_row.at_css("label[for='#{active_box['id']}']")).not_to be_nil
       end
 
       it 'renders Has values and Active as fancy checkboxes' do
@@ -361,6 +365,21 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
       expect(cells('td.jName')).to eq(['Maple Court', 'A1'])
       expect(cells('td.jBuilding')).to eq(['—', 'Maple Court'])
       expect(page.css('table.jUsage td a')).to be_empty
+    end
+
+    it 'links only units when the user may view units but not buildings' do
+      sign_in_with(can_view_units: true)
+      get usage_admin_housing_attribute_definition_path(definition)
+
+      expect(page.css('table.jUsage td a').map { _1['href'] }).to eq([edit_unit_path(unit)])
+    end
+
+    it 'links only buildings when the user may view buildings but not units' do
+      sign_in_with(can_view_buildings: true)
+      get usage_admin_housing_attribute_definition_path(definition)
+
+      expect(page.css('table.jUsage td a').map { _1['href'] }).to eq([building_path(building), building_path(building)])
+      expect(cells('td.jName')).to eq(['Maple Court', 'A1'])
     end
 
     it 'links a visible submission and lists one outside visible_by without a link' do

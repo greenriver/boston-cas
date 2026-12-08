@@ -9,7 +9,7 @@ App.remoteSelectLoad.init = (root) =>
     original_placeholder = $select.attr('placeholder') || 'Please choose'
     loading_placeholder = 'Loading...'
     $select.attr('placeholder', loading_placeholder)
-    if $select.hasClass('select2')
+    if $select.hasClass('select2') and $select.hasClass('select2-hidden-accessible')
       $select.select2('destroy')
       new App.Form.Select2Input this, { placeholder: loading_placeholder }
     $.post url, data, (data) =>

@@ -426,6 +426,19 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         expect(page.at_css("select#unit_0_housing_attribute_#{utilities.id} option[selected]").text).to eq('Old (retired)')
       end
 
+      it 'renders a held retired value on the second unit row when the first row holds none' do
+        held = create(:housing_attribute_definition_value, definition: utilities, value: 'Old')
+        first = submission.units.first.merge('uid' => 'u1', 'housing_attributes' => [])
+        second = submission.units.first.merge('uid' => 'u2', 'housing_attributes' => [{ 'definition_id' => utilities.id, 'definition_value_id' => held.id }])
+        submission.units = [first, second]
+        submission.save!
+        utilities.definition_values.update_all(active: false)
+        get_stored_section
+
+        expect(page.at_css("select#unit_0_housing_attribute_#{utilities.id}")).to be_nil
+        expect(page.css("select#unit_1_housing_attribute_#{utilities.id} option[selected]").map(&:text)).to eq(['Old (retired)'])
+      end
+
       it 'checks a forwarded pair for an applicable definition' do
         laundry
         get :sub_program_section, params: {
