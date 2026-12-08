@@ -20,7 +20,7 @@ Each row shows:
 - **Name** — the attribute as users see it.
 - **Values** — whether the attribute has a list of values to pick from (for example, "Bedrooms: One, Two") or is simply present or absent (for example, "Dishwasher").
 - **Active** — a checkmark means users can currently apply it.
-- **Usage** — how many buildings and units currently have the attribute.
+- **Usage** — how many attribute rows buildings and units currently hold. A value-list attribute has one row per value.
 
 Click **Add a Housing Attribute** to create one, or **Edit** to change one.
 
@@ -38,7 +38,7 @@ Check **Has values** if users should pick from a list. Add values with **Add val
 
 ## Where an Attribute Applies
 
-By default an attribute is offered everywhere. To limit it, choose one or more **Match routes** and/or **Program types**. The attribute is then offered only when the match route and program type both fit. Leave a field empty to remove that restriction.
+By default an attribute is offered everywhere. To limit it, choose one or more **Match routes** and/or **Program types**. On vacancy submissions, the attribute is then offered only when the match route and program type both fit. Building and unit screens list every active attribute. Leave a field empty to remove that restriction.
 
 ## Retiring an Attribute or Value
 
