@@ -1,0 +1,115 @@
+###
+# Copyright Green River Data Group, Inc.
+#
+# License detail: https://github.com/greenriver/boston-cas/blob/stable/LICENSE.md
+###
+
+# frozen_string_literal: true
+
+require 'rails_helper'
+
+RSpec.describe HousingAttributeDefinitions::LegacyImport do
+  let(:building) { create(:building) }
+  let(:unit) { create(:unit, building: building) }
+
+  # The test schema has definition_id NOT NULL (migration 4). Relax it inside the example's
+  # transaction so legacy rows can exist; Postgres rolls the DDL back with the example.
+  before { ActiveRecord::Base.connection.change_column_null(:housing_attributes, :definition_id, true) }
+
+  def legacy(attrs)
+    row = HousingAttribute.new(attrs)
+    row.save!(validate: false)
+    row
+  end
+
+  it 'collapses case and whitespace variants into one definition named by the most-used spelling' do
+    a = legacy(housingable: unit, name: 'Laundry', include_value: false)
+    b = legacy(housingable: building, name: 'Laundry', include_value: false)
+    c = legacy(housingable: create(:unit, building: building), name: ' laundry ', include_value: false)
+
+    described_class.new.call
+
+    definition = HousingAttributeDefinition.find_by!(name: 'Laundry')
+    expect([definition.group_name, definition.has_values]).to eq(['Amenities', false])
+    expect([a, b, c].map { |r| r.reload.definition_id }).to all(eq(definition.id))
+    expect(HousingAttributeDefinition.where('lower(name) = ?', 'laundry').count).to eq(1)
+  end
+
+  it 'creates one value per distinct value and keeps several values on one unit' do
+    heat = legacy(housingable: unit, name: 'Utilities', value: 'Heat', include_value: true)
+    elec = legacy(housingable: unit, name: 'Utilities', value: 'Electric', include_value: true)
+
+    described_class.new.call
+
+    definition = HousingAttributeDefinition.find_by!(name: 'Utilities')
+    expect(definition.definition_values.pluck(:value)).to contain_exactly('Heat', 'Electric')
+    expect([heat.reload.definition_value.value, elec.reload.definition_value.value]).to eq(['Heat', 'Electric'])
+  end
+
+  it 'renames the value-less side of a name used both ways and reports it' do
+    legacy(housingable: unit, name: 'Parking', value: 'Garage', include_value: true)
+    flag = legacy(housingable: building, name: 'Parking', include_value: false)
+
+    result = described_class.new.call
+
+    expect(flag.reload.definition.name).to eq('Parking (amenity)')
+    expect(result[:collisions]).to eq(['Parking'])
+  end
+
+  it 'gives soft-deleted rows with no live match an inactive definition' do
+    gone = legacy(housingable: unit, name: 'Sauna', include_value: false)
+    gone.destroy
+
+    described_class.new.call
+
+    definition = HousingAttribute.with_deleted.find(gone.id).definition
+    expect([definition.name, definition.active]).to eq(['Sauna', false])
+  end
+
+  it 'moves shared-space names into the Shared Spaces group and creates missing ones' do
+    legacy(housingable: unit, name: 'Kitchen', include_value: false)
+
+    described_class.new.call
+
+    expect(HousingAttributeDefinition.where(group_name: 'Shared Spaces').pluck(:name)).to contain_exactly('Kitchen', 'Living Room', 'Bathroom')
+  end
+
+  it 'rewrites draft units into definition ids and removes the legacy keys' do
+    submission = create(:vacancy_submission)
+    legacy_unit = {
+      'uid' => 'u1', 'shared_spaces' => ['Kitchen'], 'amenities' => ['Laundry'],
+      'attributes' => [{ 'name' => 'Utilities', 'value' => 'Heat' }, { 'name' => '', 'value' => '' }]
+    }
+    submission.update_column(:draft_data, submission.draft_data.merge('units' => [legacy_unit]))
+
+    described_class.new.call
+
+    unit_hash = submission.reload.draft_data['units'].first
+    utilities = HousingAttributeDefinition.find_by!(name: 'Utilities')
+    expect(unit_hash['housing_attributes']).to contain_exactly(
+      { 'definition_id' => HousingAttributeDefinition.find_by!(name: 'Kitchen').id },
+      { 'definition_id' => HousingAttributeDefinition.find_by!(name: 'Laundry').id },
+      { 'definition_id' => utilities.id, 'definition_value_id' => utilities.definition_values.find_by!(value: 'Heat').id },
+    )
+    expect(unit_hash.keys).not_to include('shared_spaces', 'amenities', 'attributes')
+  end
+
+  it 'creates nothing on a second run' do
+    legacy(housingable: unit, name: 'Utilities', value: 'Heat', include_value: true)
+    described_class.new.call
+
+    expect { described_class.new.call }.not_to(change { [HousingAttributeDefinition.count, HousingAttributeDefinitionValue.count] })
+  end
+
+  it 'soft-deletes a duplicate when one unit holds two spellings of the same name' do
+    first = legacy(housingable: unit, name: 'Laundry', include_value: false)
+    second = legacy(housingable: unit, name: 'laundry ', include_value: false)
+
+    result = described_class.new.call
+
+    expect(result[:rows_deduplicated]).to eq(1)
+    expect(HousingAttribute.where(housingable: unit).pluck(:id)).to eq([first.id])
+    expect(HousingAttribute.only_deleted.pluck(:id)).to eq([second.id])
+    expect(second.reload.definition_id).to eq(first.reload.definition_id)
+  end
+end

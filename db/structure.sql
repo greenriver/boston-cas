@@ -1506,7 +1506,7 @@ CREATE TABLE public.housing_attributes (
     created_at timestamp without time zone NOT NULL,
     updated_at timestamp without time zone NOT NULL,
     include_value boolean DEFAULT true NOT NULL,
-    definition_id bigint,
+    definition_id bigint NOT NULL,
     definition_value_id bigint
 );
 
@@ -7691,6 +7691,8 @@ ALTER TABLE ONLY public.vouchers
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261207000004'),
+('20261207000003'),
 ('20261207000002'),
 ('20261207000001'),
 ('20260730161749'),

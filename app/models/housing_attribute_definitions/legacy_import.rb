@@ -1,0 +1,237 @@
+###
+# Copyright Green River Data Group, Inc.
+#
+# License detail: https://github.com/greenriver/boston-cas/blob/stable/LICENSE.md
+###
+
+# frozen_string_literal: true
+
+module HousingAttributeDefinitions
+  # Moves free-text housing attributes into the bank: creates definitions and values,
+  # backfills housing_attributes, and rewrites vacancy draft units. Safe to rerun.
+  #
+  # Reads the legacy name, value and include_value columns directly so it keeps
+  # working after the model's legacy helpers are gone.
+  class LegacyImport
+    SHARED_SPACE_NAMES = ['Kitchen', 'Living Room', 'Bathroom'].freeze
+    SHARED_SPACES_GROUP = 'Shared Spaces'
+    AMENITIES_GROUP = 'Amenities'
+    ATTRIBUTES_GROUP = 'Attributes'
+    BLANK_NAME = 'Unnamed attribute'
+    LEGACY_UNIT_KEYS = ['shared_spaces', 'amenities', 'attributes'].freeze
+
+    Row = Struct.new(:id, :housingable_type, :housingable_id, :name, :value, :valued, :live, keyword_init: true)
+
+    def initialize(logger: Rails.logger)
+      @logger = logger
+      @result = {
+        definitions_created: 0,
+        values_created: 0,
+        rows_backfilled: 0,
+        rows_deduplicated: 0,
+        drafts_rewritten: 0,
+        collisions: [],
+      }
+      @definitions = {} # [lowercase name, has_values] => definition
+      @values = {} # [definition id, lowercase value] => definition value
+    end
+
+    def call
+      HousingAttribute.transaction do
+        import_rows
+        ensure_shared_spaces
+        rewrite_drafts
+      end
+      log_result
+      @result
+    end
+
+    private
+
+    def import_rows
+      rows = legacy_rows
+      groups = rows.group_by { |row| [row.name.downcase, row.valued] }
+
+      targets = {}
+      groups.each do |(key, valued), group_rows|
+        definition = definition_for_group(key, valued, group_rows, groups)
+        group_rows.each { |row| targets[row.id] = [definition.id, value_for_row(definition, row, group_rows)&.id] }
+      end
+
+      backfill(rows, targets)
+    end
+
+    def legacy_rows
+      HousingAttribute.with_deleted.where(definition_id: nil).
+        pluck(:id, :housingable_type, :housingable_id, :name, :value, :include_value, :deleted_at).
+        map { |columns| build_row(*columns) }
+    end
+
+    def build_row(id, type, housingable_id, name, value, include_value, deleted_at) # rubocop:disable Metrics/ParameterLists
+      Row.new(
+        id: id, housingable_type: type, housingable_id: housingable_id,
+        name: name.to_s.strip.presence || BLANK_NAME, value: value.to_s.strip.presence,
+        valued: include_value ? true : false, live: deleted_at.nil?
+      )
+    end
+
+    def definition_for_group(key, valued, group_rows, groups)
+      name = spelling(group_rows, &:name)
+      if !valued && groups.key?([key, true])
+        @result[:collisions] << name
+        name = "#{name} (amenity)"
+      end
+      find_or_create_definition(
+        key: key,
+        name: name,
+        has_values: valued,
+        group_name: valued ? ATTRIBUTES_GROUP : AMENITIES_GROUP,
+        active: group_rows.any?(&:live),
+      )
+    end
+
+    def value_for_row(definition, row, group_rows)
+      return unless definition.has_values? && row.value
+
+      value_key = row.value.downcase
+      @values[[definition.id, value_key]] ||= begin
+        same_value_rows = group_rows.select { |r| r.value&.downcase == value_key }
+        find_or_create_value(definition, spelling(same_value_rows, &:value), same_value_rows.any?(&:live))
+      end
+    end
+
+    # The spelling used on the most rows, with ties going to the lowest id.
+    def spelling(rows, &accessor)
+      rows.group_by(&accessor).min_by { |_text, same| [-same.size, same.map(&:id).min] }.first
+    end
+
+    def find_or_create_definition(key:, name:, has_values:, group_name:, active:)
+      @definitions[[key, has_values]] ||=
+        HousingAttributeDefinition.find_by(has_values: has_values, name: name) ||
+        create_definition(name: name, has_values: has_values, group_name: group_name, active: active)
+    end
+
+    def create_definition(**attributes)
+      @result[:definitions_created] += 1
+      HousingAttributeDefinition.create!(**attributes)
+    end
+
+    def find_or_create_value(definition, text, active)
+      existing = definition.definition_values.find_by('lower(value) = ?', text.downcase)
+      return existing if existing
+
+      @result[:values_created] += 1
+      definition.definition_values.create!(value: text, active: active)
+    end
+
+    # Rows that would land on the same (definition, value) for one housingable are
+    # collapsed to the lowest-id live row before writing, because the bank identity
+    # index is unique over live rows.
+    def backfill(rows, targets)
+      duplicate_ids = duplicate_live_row_ids(rows, targets)
+
+      rows.group_by { |row| targets[row.id] }.each do |(definition_id, value_id), same_target|
+        ids = same_target.map(&:id)
+        deduplicated = ids & duplicate_ids
+        update_rows(ids - deduplicated, definition_id, value_id)
+        update_rows(deduplicated, definition_id, value_id, deleted_at: Time.current)
+      end
+
+      @result[:rows_backfilled] = rows.size
+      @result[:rows_deduplicated] = duplicate_ids.size
+    end
+
+    def duplicate_live_row_ids(rows, targets)
+      rows.select(&:live).group_by { |row| [row.housingable_type, row.housingable_id, *targets[row.id]] }.
+        values.flat_map { |same| same.map(&:id).sort.drop(1) }
+    end
+
+    def update_rows(ids, definition_id, value_id, **extra)
+      return if ids.empty?
+
+      HousingAttribute.with_deleted.where(id: ids).
+        update_all(definition_id: definition_id, definition_value_id: value_id, **extra)
+    end
+
+    def ensure_shared_spaces
+      SHARED_SPACE_NAMES.each do |name|
+        definition = HousingAttributeDefinition.find_by(has_values: false, name: name) ||
+                     create_definition(name: name, has_values: false, group_name: SHARED_SPACES_GROUP)
+        definition.update!(group_name: SHARED_SPACES_GROUP) unless definition.group_name == SHARED_SPACES_GROUP
+        @definitions[[name.downcase, false]] ||= definition
+      end
+    end
+
+    def rewrite_drafts
+      VacancySubmission.find_each do |submission|
+        draft = submission.draft_data
+        next unless draft.is_a?(Hash) && draft['units'].is_a?(Array)
+
+        units = draft['units'].map { |unit| unit.is_a?(Hash) ? rewrite_unit(unit) : unit }
+        next if units == draft['units']
+
+        submission.update_column(:draft_data, draft.merge('units' => units))
+        @result[:drafts_rewritten] += 1
+      end
+    end
+
+    def rewrite_unit(unit)
+      return unit unless unit.keys.intersect?(LEGACY_UNIT_KEYS)
+
+      pairs = Array(unit['housing_attributes'])
+      (Array(unit['shared_spaces']) + Array(unit['amenities'])).each do |name|
+        definition = draft_definition(name, false)
+        pairs << { 'definition_id' => definition.id } if definition
+      end
+      draft_attribute_entries(unit['attributes']).each do |entry|
+        pair = draft_attribute_pair(entry)
+        pairs << pair if pair
+      end
+
+      unit.except(*LEGACY_UNIT_KEYS).merge('housing_attributes' => pairs.uniq)
+    end
+
+    def draft_attribute_entries(attributes)
+      attributes = attributes.values if attributes.is_a?(Hash)
+      Array(attributes).grep(Hash)
+    end
+
+    def draft_attribute_pair(entry)
+      definition = draft_definition(entry['name'], true)
+      value_text = entry['value'].to_s.strip
+      return unless definition && value_text.present?
+
+      value = @values[[definition.id, value_text.downcase]] ||= find_or_create_value(definition, value_text, true)
+      { 'definition_id' => definition.id, 'definition_value_id' => value.id }
+    end
+
+    def draft_definition(raw_name, valued)
+      name = raw_name.to_s.strip
+      return if name.blank?
+
+      key = name.downcase
+      @definitions[[key, valued]] ||
+        HousingAttributeDefinition.find_by(has_values: valued, name: name) ||
+        find_or_create_definition(
+          key: key,
+          name: free_name_for(name, valued),
+          has_values: valued,
+          group_name: valued ? ATTRIBUTES_GROUP : AMENITIES_GROUP,
+          active: true,
+        )
+    end
+
+    def free_name_for(name, valued)
+      return name unless HousingAttributeDefinition.exists?(['lower(name) = ?', name.downcase])
+
+      valued ? "#{name} (attribute)" : "#{name} (amenity)"
+    end
+
+    def log_result
+      @logger.info(
+        "Housing attribute import: #{@result.except(:collisions).map { |k, v| "#{k}=#{v}" }.join(', ')}, " \
+        "collisions=#{@result[:collisions].inspect}",
+      )
+    end
+  end
+end
