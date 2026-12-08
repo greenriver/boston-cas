@@ -14,7 +14,7 @@
         - existing_groups.each do |group_name|
           %option{ value: group_name }
       = f.input :sort_order, hint: 'Lower numbers appear first.'
-      = f.input :has_values, label: 'Has values', hint: 'Check if users pick one of a list of values. This cannot be turned off while the attribute has values.'
+      = f.input :has_values, label: 'Has values', hint: 'Check if users pick one of a list of values. This cannot be changed while buildings, units or draft vacancy submissions use the attribute, or while it has values.'
       = f.input :active
 
       %h2.h5.mt-4 Applies to

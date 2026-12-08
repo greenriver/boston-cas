@@ -98,6 +98,21 @@ RSpec.describe HousingAttributeDefinitions::Merge do
       expect(HousingAttribute.where(definition_id: plain.id).pluck(:definition_value_id)).to eq([nil, nil, nil])
     end
 
+    it 'moves soft-deleted valued rows without counting them as dropped' do
+      sized = definition_with_values('Sized', 'Small')
+      plain = create(:housing_attribute_definition, name: 'Plain')
+      live, gone = create_list(:unit, 2, building: building).map do |unit|
+        create(:housing_attribute, housingable: unit, definition: sized, definition_value: sized.definition_values.first)
+      end
+      gone.destroy
+
+      result = described_class.definitions(source: sized, target: plain)
+
+      expect(result).to include(rows_moved: 2, values_dropped: 1)
+      expect(HousingAttribute.with_deleted.find(gone.id)).to have_attributes(definition_id: plain.id, definition_value_id: nil)
+      expect(live.reload.definition_id).to eq(plain.id)
+    end
+
     it 'rewrites draft references' do
       submission = create(:vacancy_submission)
       submission.draft_data['units'][0]['housing_attributes'] = [
@@ -308,6 +323,18 @@ RSpec.describe HousingAttributeDefinitions::Merge do
       create(:housing_attribute, housingable: units.first, definition: plain)
 
       expect(described_class.values_dropped_count(source: sized, target: plain)).to eq(2)
+    end
+
+    it 'does not count soft-deleted rows' do
+      sized = definition_with_values('Sized', 'Small')
+      plain = create(:housing_attribute_definition, name: 'Plain')
+      live, gone = create_list(:unit, 2, building: building).map do |unit|
+        create(:housing_attribute, housingable: unit, definition: sized, definition_value: sized.definition_values.first)
+      end
+      gone.destroy
+
+      expect(described_class.values_dropped_count(source: sized, target: plain)).to eq(1)
+      expect(live).to be_persisted
     end
   end
 end

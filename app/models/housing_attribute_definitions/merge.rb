@@ -28,11 +28,12 @@ module HousingAttributeDefinitions
     end
 
     # Rows that would lose their value, and not be removed as duplicates, when a
-    # valued source is merged into a value-less target.
+    # valued source is merged into a value-less target. Soft-deleted rows are
+    # moved but not counted.
     def self.values_dropped_count(source:, target:)
       held = held_keys(target.housing_attributes)
-      source.housing_attributes.with_deleted.order(:id).count do |row|
-        row.deleted_at.present? || held.add?([row.housingable_type, row.housingable_id, nil])
+      source.housing_attributes.order(:id).count do |row|
+        held.add?([row.housingable_type, row.housingable_id, nil])
       end
     end
 
@@ -125,7 +126,7 @@ module HousingAttributeDefinitions
           next
         end
 
-        counts[:valued_moved] += 1 if row.definition_value_id
+        counts[:valued_moved] += 1 if row.definition_value_id && row.deleted_at.nil?
         # Skips validation so a move cannot fail on a row that was already invalid before the merge.
         row.assign_attributes(definition_id: definition.id, definition_value_id: new_value_id)
         row.save!(validate: false)
