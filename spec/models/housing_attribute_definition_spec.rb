@@ -128,6 +128,21 @@ RSpec.describe HousingAttributeDefinition, type: :model do
       expect(definition.offerable_values([])).not_to include(retired)
     end
 
+    it 'orders offered values by sort order, then by value ignoring case' do
+      create(:housing_attribute_definition_value, definition: definition, value: 'Zero', sort_order: 0)
+      create(:housing_attribute_definition_value, definition: definition, value: 'apple', sort_order: 1)
+      definition.reload
+
+      expect(definition.offerable_values([retired.id]).map(&:value)).to eq(['Old', 'Zero', 'apple', 'One', 'Two'])
+    end
+
+    it 'does not offer a definition whose only active value is deleted' do
+      deleted_only = create(:housing_attribute_definition, name: 'Deleted Only', has_values: true)
+      create(:housing_attribute_definition_value, definition: deleted_only, value: 'Gone').destroy
+
+      expect(described_class.offerable).not_to include(deleted_only)
+    end
+
     it 'keeps value-less definitions and ones with an active value, and drops Has values with none' do
       valueless = create(:housing_attribute_definition, name: 'Laundry')
       empty = create(:housing_attribute_definition, name: 'No Choices', has_values: true)

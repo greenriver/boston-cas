@@ -96,6 +96,7 @@ RSpec.describe 'Units::HousingAttributes', type: :request do
       end.not_to change(HousingAttribute, :count)
 
       expect(response.body).to include('Choose at least one value')
+      expect(Nokogiri::HTML(response.body).at_css('select.jValues')['data-placeholder']).to eq('Please choose')
     end
 
     it 'offers an inactive definition only if already on the unit' do

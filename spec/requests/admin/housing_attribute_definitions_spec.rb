@@ -169,6 +169,12 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         expect(template_row.at_css("label[for='#{active_box['id']}']")).not_to be_nil
       end
 
+      it 'explains that Has values stays locked once the attribute has been used, including by deleted records' do
+        get new_admin_housing_attribute_definition_path
+        hint = page.at_css('.c-checkbox input[name="housing_attribute_definition[has_values]"]').ancestors('.form-group').first.text
+        expect(hint).to include('once buildings, units or vacancy submissions use or have used the attribute, including deleted ones')
+      end
+
       it 'renders Has values and Active as fancy checkboxes' do
         get new_admin_housing_attribute_definition_path
         ['has_values', 'active'].each do |field|
@@ -358,6 +364,17 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
       expect(cells('td.jValues')).to eq(['One', 'One'])
     end
 
+    it 'shows the total record count and labels a retired held value' do
+      sign_in_with
+      retired = create(:housing_attribute_definition_value, definition: definition, value: 'Old', active: false)
+      create(:housing_attribute, housingable: create(:unit, name: 'Z9', building: building), definition: definition, definition_value: retired)
+
+      get usage_admin_housing_attribute_definition_path(definition)
+
+      expect(page.at_css('p').text).to eq('3 records')
+      expect(cells('td.jValues')).to contain_exactly('One', 'One', 'Old (retired)')
+    end
+
     it 'lists units and buildings by name without links when the user may not view them' do
       sign_in_with
       get usage_admin_housing_attribute_definition_path(definition)
@@ -413,6 +430,7 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
     it 'does not link a visible submission without a vacancy permission' do
       sign_in_with(can_view_programs: true)
       own = holding_draft(user)
+      expect(VacancySubmission.visible_by(user)).to include(own)
       get usage_admin_housing_attribute_definition_path(definition)
 
       expect(cells('td.jName')).to include("Vacancy submission ##{own.id}")
@@ -432,6 +450,7 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
 
       get usage_admin_housing_attribute_definition_path(definition, page: 2)
       expect(cells('td.jName')).to eq(['B49'])
+      expect(page.at_css('p').text).to eq('51 records')
     end
 
     it 'escapes HTML in unit, building and value names' do
