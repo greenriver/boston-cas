@@ -14,7 +14,8 @@ module CasSeeds
       ['Kitchen', 'Living Room', 'Bathroom'].each do |name|
         next if HousingAttributeDefinition.exists?(['lower(name) = ?', name.downcase])
 
-        HousingAttributeDefinition.create!(name: name, group_name: GROUP_NAME, has_values: false)
+        group = HousingAttributeGroup.find_or_create_by_name!(GROUP_NAME)
+        HousingAttributeDefinition.create!(name: name, group: group, value_type: 'none')
       end
     end
   end

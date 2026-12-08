@@ -2,19 +2,21 @@
 - applicable = @definition.applicabilities.group_by(&:field).transform_values { |rows| rows.map(&:value) }
 - route_options = MatchRoutes::Base.order(:weight).map { |route| [route.title, route.id.to_s] }
 - type_options = SubProgram.types.map { |type| [type[:label], type[:value]] }
-- existing_groups = HousingAttributeDefinition.distinct.order(:group_name).pluck(:group_name)
 .col-8
   = simple_form_for @definition, as: :housing_attribute_definition, url: url do |f|
     = f.error_notification
     = f.error :base
     .form-inputs
       = f.input :name
-      = f.input :group_name, input_html: { list: 'housing-attribute-groups' }, hint: 'Pick an existing group or type a new one.'
-      %datalist#housing-attribute-groups
-        - existing_groups.each do |group_name|
-          %option{ value: group_name }
+      = f.association :group, as: :select2, collection: HousingAttributeGroup.ordered, label_method: :name, include_blank: 'Please choose'
       = f.input :sort_order, hint: 'Lower numbers appear first.'
-      = f.input :has_values, as: :pretty_boolean, label: 'Has values', hint: 'Check if users pick one of a list of values. Locked while it has values, or while any building, unit (including deleted ones) or vacancy submission has the attribute.'
+      - if @definition.new_record?
+        = f.input :value_type, label: 'Type', as: :select2, collection: HousingAttributeDefinition::VALUE_TYPES.invert, include_blank: false, hint: 'Cannot be changed after the attribute is created.'
+      - else
+        .form-group
+          %label.control-label Type
+          %div= @definition.value_type_label
+          %small.form-text.text-muted To change the type, delete the attribute and create a new one. An attribute can be deleted only while nothing uses it.
       = f.input :active, as: :pretty_boolean
 
       %h2.h5.mt-4 Applies to

@@ -12,8 +12,8 @@
   %p.text-muted
     This is the bank of attributes that can be applied to buildings and units. Users choose from this list rather than typing their own.
 
-  - @grouped_definitions.each do |group_name, definitions|
-    %h2.h4= group_name
+  - @grouped_definitions.each do |group, definitions|
+    %h2.h4= group.name
     .table-responsive
       .c-card.c-card--flush.mb-4{ style: 'min-width: 920px' }
         .c-card__content.p-0
@@ -27,7 +27,7 @@
             %thead
               %tr
                 %th Name
-                %th Values
+                %th Type
                 %th Active
                 %th Usage
                 %th Actions
@@ -35,7 +35,7 @@
               - definitions.each do |definition|
                 %tr
                   %td.text-break= link_to definition.name, edit_admin_housing_attribute_definition_path(definition)
-                  %td= definition.has_values? ? 'Yes' : 'No'
+                  %td= definition.value_type_label
                   %td= checkmark definition.active
                   %td= link_to @usage_counts.fetch(definition.id, 0), usage_admin_housing_attribute_definition_path(definition)
                   %td

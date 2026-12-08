@@ -52,7 +52,7 @@ class HousingAttributesController < ApplicationController
     @definition = HousingAttributeDefinition.includes(:definition_values).find_by(id: params[:definition_id])
     @options = []
     @selected_ids = []
-    if @definition&.has_values?
+    if @definition&.list?
       @selected_ids = @housingable.housing_attributes.where(definition_id: @definition.id).pluck(:definition_value_id)
       @options = @definition.offerable_values(@selected_ids)
     end

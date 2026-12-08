@@ -22,15 +22,15 @@
   - if subheading.present?
     %p.ml-2= subheading
   .c-card__content.p-0.pb-4
-    - groups.each do |group_name, definitions|
-      %h4.ml-2.mt-4= group_name
+    - groups.each do |group, definitions|
+      %h4.ml-2.mt-4= group.name
       %ul.list-unstyled.ml-2
         - definitions.each do |definition|
           - values = by_definition.fetch(definition, []).sort_by { |v| [v.sort_order, v.value.downcase] }
           %li.mb-2
             %span= values.any? ? "#{definition.name}: #{values.map(&:value).join(', ')}" : definition.name
             - if edit && (row = edit_rows[definition.id])
-              - if definition.has_values?
+              - if definition.list?
                 = link_to edit_polymorphic_path([housing_object, row]), class: 'btn btn-secondary btn-sm ml-2', data: { loads_in_pjax_modal: true } do
                   %i.icon-pencil
                   Edit

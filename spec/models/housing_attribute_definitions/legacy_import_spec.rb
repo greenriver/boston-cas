@@ -30,7 +30,7 @@ RSpec.describe HousingAttributeDefinitions::LegacyImport do
     described_class.new.call
 
     definition = HousingAttributeDefinition.find_by!(name: 'Laundry')
-    expect([definition.group_name, definition.has_values]).to eq(['Amenities', false])
+    expect([definition.group.name, definition.value_type]).to eq(['Amenities', 'none'])
     expect([a, b, c].map { |r| r.reload.definition_id }).to all(eq(definition.id))
     expect(HousingAttributeDefinition.where('lower(name) = ?', 'laundry').count).to eq(1)
   end
@@ -71,7 +71,7 @@ RSpec.describe HousingAttributeDefinitions::LegacyImport do
 
     described_class.new.call
 
-    expect(HousingAttributeDefinition.where(group_name: 'Shared Spaces').pluck(:name)).to contain_exactly('Kitchen', 'Living Room', 'Bathroom')
+    expect(HousingAttributeDefinition.joins(:group).where(housing_attribute_groups: { name: 'Shared Spaces' }).pluck(:name)).to contain_exactly('Kitchen', 'Living Room', 'Bathroom')
   end
 
   it 'moves a differently-cased legacy value-less shared space into Shared Spaces without a second definition' do
@@ -81,7 +81,7 @@ RSpec.describe HousingAttributeDefinitions::LegacyImport do
 
     kitchens = HousingAttributeDefinition.where('lower(name) = ?', 'kitchen')
     expect(kitchens.count).to eq(1)
-    expect([kitchens.first.group_name, row.reload.definition_id]).to eq(['Shared Spaces', kitchens.first.id])
+    expect([kitchens.first.group.name, row.reload.definition_id]).to eq(['Shared Spaces', kitchens.first.id])
   end
 
   it 'leaves a valued Kitchen outside Shared Spaces and reports the collision' do
@@ -90,10 +90,29 @@ RSpec.describe HousingAttributeDefinitions::LegacyImport do
     result = described_class.new.call
 
     kitchen = HousingAttributeDefinition.find_by!(name: 'Kitchen')
-    expect([kitchen.has_values, kitchen.group_name]).to eq([true, 'Attributes'])
+    expect([kitchen.value_type, kitchen.group.name]).to eq(['list', 'Attributes'])
     expect(row.reload.definition_value.value).to eq('Galley')
     expect(HousingAttributeDefinition.where('lower(name) = ?', 'kitchen').count).to eq(1)
     expect(result[:collisions]).to include('Kitchen')
+  end
+
+  it 'files imported attributes under an existing group whose name differs only in case' do
+    amenities = create(:housing_attribute_group, name: 'amenities')
+    legacy(housingable: unit, name: 'Dishwasher', include_value: false)
+
+    described_class.new.call
+
+    expect(HousingAttributeDefinition.find_by!(name: 'Dishwasher').group).to eq(amenities)
+    expect(HousingAttributeGroup.where('lower(name) = ?', 'amenities').count).to eq(1)
+  end
+
+  it 'ranks the groups it creates in display order, after existing groups' do
+    create(:housing_attribute_group, name: 'Existing', sort_order: 50)
+    legacy(housingable: unit, name: 'Monthly Rent', value: '1200', include_value: true)
+
+    described_class.new.call
+
+    expect(HousingAttributeGroup.ordered.pluck(:name, :sort_order)).to eq([['Existing', 50], ['Attributes', 60], ['Shared Spaces', 70]])
   end
 
   it 'imports a group mixing a live and a soft-deleted row as active' do
@@ -121,7 +140,7 @@ RSpec.describe HousingAttributeDefinitions::LegacyImport do
     expect([blank, missing, gone].map { |r| HousingAttribute.with_deleted.find(r.id).definition_value_id }).to all(eq(unspecified.first.id))
     expect(
       HousingAttribute.with_deleted.joins(:definition).
-        where(definition_value_id: nil, housing_attribute_definitions: { has_values: true }),
+        where(definition_value_id: nil, housing_attribute_definitions: { value_type: 'list' }),
     ).to be_empty
   end
 

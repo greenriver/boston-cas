@@ -12,8 +12,9 @@ RSpec.describe 'Units::HousingAttributes', type: :request do
   let(:building) { create(:building) }
   let(:unit) { create(:unit, building: building) }
   let(:other_unit) { create(:unit, building: building, name: 'Other Unit') }
-  let(:utilities) { create(:housing_attribute_definition, :with_values, name: 'Utilities') }
-  let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
+  let(:amenities) { create(:housing_attribute_group, name: 'Amenities') }
+  let(:utilities) { create(:housing_attribute_definition, :with_values, name: 'Utilities', group: amenities) }
+  let(:laundry) { create(:housing_attribute_definition, name: 'Laundry', group: amenities) }
   let(:one) { utilities.definition_values.find_by!(value: 'One') }
   let(:two) { utilities.definition_values.find_by!(value: 'Two') }
   let(:user) { create(:user) }
@@ -209,8 +210,8 @@ RSpec.describe 'Units::HousingAttributes', type: :request do
       it 'leaves out attributes with Has values on and no active value from the Attribute select' do
         laundry
         utilities
-        empty = create(:housing_attribute_definition, name: 'No Choices', has_values: true)
-        only_retired = create(:housing_attribute_definition, name: 'Retired Only', has_values: true)
+        empty = create(:housing_attribute_definition, name: 'No Choices', value_type: 'list')
+        only_retired = create(:housing_attribute_definition, name: 'Retired Only', value_type: 'list')
         create(:housing_attribute_definition_value, definition: only_retired, value: 'Old', active: false)
         get new_unit_housing_attribute_path(unit)
 

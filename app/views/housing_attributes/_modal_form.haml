@@ -3,7 +3,7 @@
 
 :ruby
   definition_path = polymorphic_path([:values, @housingable, :housing_attributes])
-  has_values = definition&.has_values?
+  has_values = definition&.list?
   values_options = has_values ? definition.offerable_values(value_ids) : []
 
 = simple_form_for :housing_attribute, url: url, method: method, html: form_html_options do |f|
@@ -14,7 +14,7 @@
   - if adding
     - offerable_ids = HousingAttributeDefinition.active.offerable.pluck(:id) | [definition&.id].compact
     - groups = HousingAttributeDefinition.grouped(HousingAttributeDefinition.where(id: offerable_ids))
-    - grouped_options = groups.map { |group_name, defs| [group_name, defs.map { |d| [d.name, d.id, { data: { has_values: d.has_values? } }] }] }
+    - grouped_options = groups.map { |group, defs| [group.name, defs.map { |d| [d.name, d.id, { data: { has_values: d.list? } }] }] }
     = f.input :definition_id, label: 'Attribute' do
       = select_tag 'housing_attribute[definition_id]', grouped_options_for_select(grouped_options, definition&.id), include_blank: 'Please choose', class: 'form-control select2 jDefinition', id: 'housing_attribute_definition_id'
   - else

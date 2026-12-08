@@ -1,0 +1,49 @@
+# frozen_string_literal: true
+
+require 'rails_helper'
+
+RSpec.describe HousingAttributeGroup do
+  it 'rejects a live duplicate name ignoring case and spaces, and allows the name of a deleted group' do
+    old = create(:housing_attribute_group, name: 'Amenities')
+    duplicate = build(:housing_attribute_group, name: ' amenities ')
+    expect(duplicate).not_to be_valid
+    expect(duplicate.errors[:name]).to include('has already been taken')
+
+    old.destroy
+    expect(create(:housing_attribute_group, name: 'amenities').name).to eq('amenities')
+  end
+
+  it 'requires an integer sort order' do
+    expect(build(:housing_attribute_group, sort_order: nil).tap(&:valid?).errors[:sort_order]).to include('is not a number')
+    expect(build(:housing_attribute_group, sort_order: 1.5).tap(&:valid?).errors[:sort_order]).to include('must be an integer')
+  end
+
+  it 'rejects a sort order outside 0..1,000,000 instead of raising a range error on save' do
+    too_big = build(:housing_attribute_group, sort_order: 3_000_000_000)
+    expect(too_big.save).to be(false)
+    expect(too_big.errors[:sort_order]).to include('must be less than or equal to 1000000')
+    expect(build(:housing_attribute_group, sort_order: 1_000_000)).to be_valid
+  end
+
+  it 'refuses to delete a group with a live definition and deletes it once that definition is deleted' do
+    group = create(:housing_attribute_group)
+    definition = create(:housing_attribute_definition, group: group)
+
+    expect(group.destroy).to be(false)
+    expect(described_class.find_by(id: group.id)).to eq(group)
+
+    definition.destroy!
+    expect(group.reload.destroy).to be_truthy
+    expect(described_class.find_by(id: group.id)).to be_nil
+    expect(definition.reload.group).to eq(group)
+  end
+
+  it 'finds a live group by name ignoring case and spaces, and creates a missing one after the last sort order' do
+    existing = create(:housing_attribute_group, name: 'Shared Spaces', sort_order: 30)
+    create(:housing_attribute_group, name: 'Gone', sort_order: 90).destroy
+
+    expect(described_class.find_or_create_by_name!('  shared spaces ')).to eq(existing)
+    created = described_class.find_or_create_by_name!('Gone')
+    expect([created.name, created.sort_order]).to eq(['Gone', 40])
+  end
+end

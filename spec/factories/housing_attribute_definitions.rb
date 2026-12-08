@@ -9,22 +9,31 @@
 FactoryBot.define do
   factory :housing_attribute_definition do
     sequence(:name) { |n| "Attribute #{n}" }
-    group_name { 'Amenities' }
+    association :group, factory: :housing_attribute_group
     sort_order { 0 }
-    has_values { false }
+    value_type { 'none' }
     active { true }
 
     trait :with_values do
-      has_values { true }
+      value_type { 'list' }
       after(:create) do |definition|
         create(:housing_attribute_definition_value, definition: definition, value: 'One', sort_order: 1)
         create(:housing_attribute_definition_value, definition: definition, value: 'Two', sort_order: 2)
       end
     end
 
+    trait :free_text do
+      value_type { 'text' }
+    end
+
     trait :inactive do
       active { false }
     end
+  end
+
+  factory :housing_attribute_group do
+    sequence(:name) { |n| "Group #{n}" }
+    sort_order { 0 }
   end
 
   factory :housing_attribute_definition_value do

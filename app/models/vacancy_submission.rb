@@ -355,8 +355,8 @@ class VacancySubmission < ApplicationRecord
   end
 
   def housing_attribute_error(definition, value, pair, held, applicable_ids)
-    return "value does not belong to #{definition.name}" if pair['definition_value_id'].present? && (value.nil? || value.definition_id != definition.id || !definition.has_values?)
-    return "#{definition.name} needs a value" if definition.has_values? && value.nil?
+    return "value does not belong to #{definition.name}" if pair['definition_value_id'].present? && (value.nil? || value.definition_id != definition.id || !definition.list?)
+    return "#{definition.name} needs a value" if definition.list? && value.nil?
     return if held
 
     return "#{definition.name} is retired" unless definition.active?

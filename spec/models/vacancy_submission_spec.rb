@@ -1254,7 +1254,7 @@ RSpec.describe VacancySubmission, type: :model do
                 { 'definition_id' => utilities.id, 'definition_value_id' => electric.id },
               ],
             )
-            sauna.destroy
+            sauna.update_column(:deleted_at, Time.current)
             electric.destroy
 
             # Draft validation rejects deleted records, both in approve! and in Approval's final save.

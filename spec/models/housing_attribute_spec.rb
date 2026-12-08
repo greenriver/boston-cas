@@ -56,17 +56,29 @@ RSpec.describe HousingAttribute, type: :model do
 
     it 'builds a valued row with the :valued trait' do
       row = create(:housing_attribute, :valued, housingable: unit)
-      expect([row.definition.has_values, row.definition_value.definition_id]).to eq([true, row.definition_id])
+      expect([row.definition.value_type, row.definition_value.definition_id]).to eq(['list', row.definition_id])
     end
   end
 
-  describe 'definition in_use?' do
-    it 'is true once a row references the definition and blocks changing has_values' do
-      create(:housing_attribute, housingable: unit, definition: flag)
-      flag.has_values = true
-      expect(flag).to be_in_use
-      expect(flag).not_to be_valid
-      expect(flag.errors[:has_values]).to be_present
+  describe 'free text' do
+    let(:rent) { create(:housing_attribute_definition, :free_text, name: 'Rent') }
+
+    it 'stores stripped text and requires it' do
+      row = create(:housing_attribute, housingable: unit, definition: rent, text_value: "  $1,200 \n")
+      expect([row.reload.text_value, row.display_value]).to eq(['$1,200', '$1,200'])
+      expect(build(:housing_attribute, housingable: unit, definition: rent, text_value: '   ').tap(&:valid?).errors[:text_value]).to include("can't be blank")
+    end
+
+    it 'allows 255 characters and rejects 256' do
+      expect(build(:housing_attribute, housingable: unit, definition: rent, text_value: 'a' * 255)).to be_valid
+      expect(build(:housing_attribute, housingable: unit, definition: rent, text_value: 'a' * 256)).not_to be_valid
+    end
+
+    it 'rejects a bank value on a free-text attribute and text on other types' do
+      other_value = create(:housing_attribute_definition, :with_values).definition_values.first
+      expect(build(:housing_attribute, housingable: unit, definition: rent, text_value: 'x', definition_value: other_value).tap(&:valid?).errors[:definition_value]).to include('must be blank')
+      laundry = create(:housing_attribute_definition, name: 'Laundry')
+      expect(build(:housing_attribute, housingable: unit, definition: laundry, text_value: 'x').tap(&:valid?).errors[:text_value]).to include('must be blank')
     end
   end
 end

@@ -52,7 +52,7 @@ module VacancySubmissionsHelper
     @_vacancy_housing_definitions ||= {}
     @_vacancy_housing_definitions[[ids, held_value_ids]] ||= begin
       loaded = HousingAttributeDefinition.where(id: ids).includes(:definition_values)
-      kept_ids = loaded.reject { |definition| definition.has_values? && definition.offerable_values(held_value_ids).empty? }.map(&:id)
+      kept_ids = loaded.reject { |definition| definition.list? && definition.offerable_values(held_value_ids).empty? }.map(&:id)
       HousingAttributeDefinition.grouped(HousingAttributeDefinition.where(id: kept_ids).includes(:definition_values))
     end
   end

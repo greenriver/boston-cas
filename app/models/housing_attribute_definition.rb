@@ -10,6 +10,9 @@ class HousingAttributeDefinition < ApplicationRecord
   acts_as_paranoid
   has_paper_trail
 
+  VALUE_TYPES = { 'none' => 'No value', 'list' => 'List of values', 'text' => 'Free text' }.freeze
+
+  belongs_to :group, -> { with_deleted }, class_name: 'HousingAttributeGroup', inverse_of: :definitions, optional: false
   has_many :definition_values, class_name: 'HousingAttributeDefinitionValue', foreign_key: :definition_id, inverse_of: :definition, dependent: :destroy
   has_many :applicabilities, class_name: 'HousingAttributeApplicability', foreign_key: :definition_id, inverse_of: :definition, dependent: :destroy
 
@@ -18,13 +21,17 @@ class HousingAttributeDefinition < ApplicationRecord
   accepts_nested_attributes_for :definition_values, reject_if: ->(attrs) { attrs['id'].blank? && attrs['value'].blank? }
 
   validates :name, presence: true
-  validates :name, uniqueness: { case_sensitive: false }
-  validates :group_name, presence: true
-  validate :values_locked_while_in_use, on: :update
-  validate :values_only_when_has_values
+  validates :name, uniqueness: { case_sensitive: false, conditions: -> { where(deleted_at: nil) } }
+  validates :sort_order, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 1_000_000 }
+  validates :value_type, inclusion: { in: VALUE_TYPES.keys }
+  validate :group_is_live, if: :group_id_changed?
+  validate :value_type_unchanged, on: :update
+  validate :values_only_for_lists
+
+  before_destroy :refuse_when_in_use, prepend: true
 
   scope :active, -> { where(active: true) }
-  scope :offerable, -> { where(has_values: false).or(where(id: HousingAttributeDefinitionValue.where(active: true).select(:definition_id))) }
+  scope :offerable, -> { where(value_type: ['none', 'text']).or(where(id: HousingAttributeDefinitionValue.where(active: true).select(:definition_id))) }
   scope :ordered, -> { order(:sort_order, Arel.sql('lower(housing_attribute_definitions.name)')) }
 
   # Keeps definitions with no rule for a field, or with a rule matching the
@@ -39,9 +46,33 @@ class HousingAttributeDefinition < ApplicationRecord
   end
 
   def self.grouped(relation)
-    relation.ordered.to_a.group_by(&:group_name).sort_by do |group_name, definitions|
-      [definitions.map(&:sort_order).min, group_name.downcase]
-    end
+    relation.includes(:group).ordered.to_a.group_by(&:group).sort_by { |group, _| [group.sort_order, group.name.downcase, group.id] }
+  end
+
+  def no_value?
+    value_type == 'none'
+  end
+
+  def list?
+    value_type == 'list'
+  end
+
+  def free_text?
+    value_type == 'text'
+  end
+
+  def value_type_label
+    VALUE_TYPES[value_type]
+  end
+
+  # Returns the message for text this attribute cannot hold, or nil.
+  def text_error(text)
+    return ("#{name} does not take text" if text.present?) unless free_text?
+
+    stripped = text.to_s.strip
+    return "#{name} needs text" if stripped.blank?
+
+    "#{name} text is too long (maximum is #{HousingAttribute::TEXT_MAX_LENGTH} characters)" if stripped.length > HousingAttribute::TEXT_MAX_LENGTH
   end
 
   # Callers should includes(:definition_values) first.
@@ -76,13 +107,24 @@ class HousingAttributeDefinition < ApplicationRecord
     VacancySubmission.holding_housing_attribute_definition(id).exists?
   end
 
-  def values_only_when_has_values
-    return if has_values?
+  def values_only_for_lists
+    return if list?
 
-    errors.add(:has_values, 'must be on for an attribute with values') if definition_values.any? { |value| !value.marked_for_destruction? }
+    errors.add(:value_type, 'must be List of values for an attribute with values') if definition_values.any? { |value| !value.marked_for_destruction? }
   end
 
-  def values_locked_while_in_use
-    errors.add(:has_values, 'cannot change while the attribute is in use') if has_values_changed? && in_use?
+  def value_type_unchanged
+    errors.add(:value_type, 'cannot be changed. Delete the attribute and create a new one.') if value_type_changed?
+  end
+
+  def group_is_live
+    errors.add(:group, 'has been deleted') if group&.deleted?
+  end
+
+  def refuse_when_in_use
+    return unless in_use?
+
+    errors.add(:base, 'This attribute is still held by a building, unit (including deleted units) or vacancy submission, so it cannot be deleted.')
+    throw :abort
   end
 end

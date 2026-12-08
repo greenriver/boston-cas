@@ -16,8 +16,8 @@ RSpec.describe 'matches/_building_details', type: :view do
   let(:match) { create(:client_opportunity_match, opportunity: opportunity) }
 
   before do
-    laundry = create(:housing_attribute_definition, name: 'Laundry', group_name: 'Amenities', sort_order: 2)
-    source = create(:housing_attribute_definition, name: 'Source', group_name: 'Funding', sort_order: 1, has_values: true)
+    laundry = create(:housing_attribute_definition, name: 'Laundry', group: create(:housing_attribute_group, name: 'Amenities', sort_order: 20), sort_order: 2)
+    source = create(:housing_attribute_definition, name: 'Source', group: create(:housing_attribute_group, name: 'Funding', sort_order: 10), value_type: 'list', sort_order: 1)
     hud = create(:housing_attribute_definition_value, definition: source, value: 'HUD')
     create(:housing_attribute, housingable: unit, definition: laundry)
     create(:housing_attribute, housingable: unit, definition: source, definition_value: hud)

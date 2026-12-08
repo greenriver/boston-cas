@@ -12,6 +12,10 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
   let!(:admin_role) { create(:admin_role, can_manage_config: true) }
   let!(:admin) { create(:user) }
   let!(:route) { create(:default_route) }
+  let(:page) { Nokogiri::HTML(response.body) }
+  let(:unit_group) { create(:housing_attribute_group, name: 'Unit') }
+  let(:amenities) { create(:housing_attribute_group, name: 'Amenities', sort_order: 20) }
+  let(:funding_group) { create(:housing_attribute_group, name: 'Funding', sort_order: 10) }
 
   def applicability_pairs(definition)
     definition.applicabilities.reload.map { |row| [row.field, row.value] }
@@ -19,7 +23,7 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
 
   context 'without can_manage_config' do
     let!(:limited_user) { create(:user) }
-    let!(:definition) { create(:housing_attribute_definition, name: 'Original', group_name: 'Amenities') }
+    let!(:definition) { create(:housing_attribute_definition, name: 'Original', group: amenities) }
 
     before do
       limited_user.roles << create(:role, name: 'limited')
@@ -38,7 +42,7 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
 
     it 'redirects to root from create without creating a definition' do
       expect do
-        post admin_housing_attribute_definitions_path, params: { housing_attribute_definition: { name: 'Sneaky', group_name: 'Amenities' } }
+        post admin_housing_attribute_definitions_path, params: { housing_attribute_definition: { name: 'Sneaky', group_id: amenities.id, value_type: 'none' } }
       end.not_to change(HousingAttributeDefinition, :count)
       expect(response).to redirect_to(root_path)
     end
@@ -72,14 +76,14 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
 
     describe 'GET index' do
       it 'lists definitions under their group headings in order, with usage counts' do
-        funding = create(:housing_attribute_definition, name: 'Voucher Source', group_name: 'Funding', sort_order: 1)
-        amenity = create(:housing_attribute_definition, name: 'Dishwasher', group_name: 'Amenities', sort_order: 2)
-        unused = create(:housing_attribute_definition, name: 'Unused Thing', group_name: 'Amenities', sort_order: 3)
+        funding = create(:housing_attribute_definition, name: 'Voucher Source', group: funding_group, sort_order: 1)
+        amenity = create(:housing_attribute_definition, name: 'Dishwasher', group: amenities, sort_order: 2)
+        unused = create(:housing_attribute_definition, name: 'Unused Thing', group: amenities, sort_order: 3)
         building = create(:building)
         create(:housing_attribute, housingable: building, definition: amenity)
         create(:housing_attribute, housingable: create(:unit, building: building), definition: amenity)
         create(:housing_attribute, housingable: building, definition: funding)
-        valued = create(:housing_attribute_definition, :with_values, name: 'Utilities', group_name: 'Amenities', sort_order: 4)
+        valued = create(:housing_attribute_definition, :with_values, name: 'Utilities', group: amenities, sort_order: 4)
         shared_unit = create(:unit, building: building)
         valued.definition_values.each { |value| create(:housing_attribute, housingable: shared_unit, definition: valued, definition_value: value) }
 
@@ -98,7 +102,7 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
       end
 
       it 'escapes HTML in definition and group names' do
-        create(:housing_attribute_definition, name: '<script>alert(1)</script>', group_name: '<b>Grp</b>')
+        create(:housing_attribute_definition, name: '<script>alert(1)</script>', group: create(:housing_attribute_group, name: '<b>Grp</b>'))
 
         get admin_housing_attribute_definitions_path
 
@@ -110,7 +114,7 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
 
     describe 'GET edit' do
       it 'escapes HTML in definition, value and group names' do
-        definition = create(:housing_attribute_definition, name: '<script>alert(1)</script>', group_name: '<b>Grp</b>', has_values: true)
+        definition = create(:housing_attribute_definition, name: '<script>alert(1)</script>', group: create(:housing_attribute_group, name: '<b>Grp</b>'), value_type: 'list')
         create(:housing_attribute_definition_value, definition: definition, value: '<img src=x onerror=alert(2)>')
 
         get edit_admin_housing_attribute_definition_path(definition)
@@ -123,8 +127,6 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
     end
 
     describe 'form inputs' do
-      let(:page) { Nokogiri::HTML(response.body) }
-
       it 'renders Match routes and Program types as select2 multi-selects that post a blank when cleared' do
         definition = create(:housing_attribute_definition)
         create(:housing_attribute_applicability, definition: definition, field: 'program_type', value: 'Project-Based')
@@ -169,11 +171,12 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         expect(template_row.at_css("label[for='#{active_box['id']}']")).not_to be_nil
       end
 
-      it 'renders Has values and Active as fancy checkboxes' do
+      it 'renders Active as a fancy checkbox and Type as a select2 with the three type labels' do
         get new_admin_housing_attribute_definition_path
-        ['has_values', 'active'].each do |field|
-          expect(page.at_css(".c-checkbox input[type=checkbox][name='housing_attribute_definition[#{field}]']")).not_to be_nil
-        end
+
+        expect(page.at_css(".c-checkbox input[type=checkbox][name='housing_attribute_definition[active]']")).not_to be_nil
+        type_select = page.at_css("select.select2[name='housing_attribute_definition[value_type]']")
+        expect(type_select.css('option').map(&:text)).to eq(['No value', 'List of values', 'Free text'])
       end
     end
 
@@ -182,7 +185,7 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         expect do
           post admin_housing_attribute_definitions_path, params: {
             housing_attribute_definition: {
-              name: 'Pets', group_name: 'Unit', has_values: '1', active: '1',
+              name: 'Pets', group_id: unit_group.id, value_type: 'list', active: '1',
               definition_values_attributes: { '1796737599767' => { value: 'Cats', sort_order: 0, active: '1' } }
             },
           }
@@ -195,7 +198,7 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         expect do
           post admin_housing_attribute_definitions_path, params: {
             housing_attribute_definition: {
-              name: 'Bedrooms', group_name: 'Unit', sort_order: 1, has_values: '1', active: '1',
+              name: 'Bedrooms', group_id: unit_group.id, sort_order: 1, value_type: 'list', active: '1',
               definition_values_attributes: {
                 '0' => { value: 'One', sort_order: 1, active: '1' },
                 '1' => { value: 'Two', sort_order: 2, active: '1' },
@@ -213,14 +216,66 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
 
       it 're-renders the form without creating when the name is blank' do
         expect do
-          post admin_housing_attribute_definitions_path, params: { housing_attribute_definition: { name: '', group_name: 'Unit' } }
+          post admin_housing_attribute_definitions_path, params: { housing_attribute_definition: { name: '', group_id: unit_group.id, value_type: 'none' } }
         end.not_to change(HousingAttributeDefinition, :count)
         expect(response).to render_template(:new)
+      end
+
+      it 'creates a free-text attribute in the chosen group' do
+        post admin_housing_attribute_definitions_path, params: { housing_attribute_definition: { name: 'Rent', group_id: unit_group.id, value_type: 'text', active: '1' } }
+
+        created = HousingAttributeDefinition.find_by!(name: 'Rent')
+        expect([created.value_type, created.group]).to eq(['text', unit_group])
+        expect(response).to redirect_to(admin_housing_attribute_definitions_path)
+      end
+
+      it 'rejects a deleted group' do
+        gone = create(:housing_attribute_group).tap(&:destroy)
+        post admin_housing_attribute_definitions_path, params: { housing_attribute_definition: { name: 'Rent', group_id: gone.id, value_type: 'text' } }
+
+        expect(HousingAttributeDefinition.find_by(name: 'Rent')).to be_nil
+        expect(page.text).to include('has been deleted')
+      end
+
+      it 're-renders with an error and creates nothing when Sort order is blank' do
+        post admin_housing_attribute_definitions_path, params: { housing_attribute_definition: { name: 'Rent', group_id: unit_group.id, value_type: 'text', sort_order: '' } }
+
+        expect(response).to have_http_status(:ok)
+        expect(page.text).to include('is not a number')
+        expect(HousingAttributeDefinition.find_by(name: 'Rent')).to be_nil
+      end
+
+      it 're-renders with an error and creates nothing when Sort order is out of range' do
+        post admin_housing_attribute_definitions_path, params: { housing_attribute_definition: { name: 'Rent', group_id: unit_group.id, value_type: 'text', sort_order: '3000000000' } }
+
+        expect(response).to have_http_status(:ok)
+        expect(page.text).to include('must be less than or equal to 1000000')
+        expect(HousingAttributeDefinition.find_by(name: 'Rent')).to be_nil
+      end
+    end
+
+    describe 'GET edit and index types' do
+      it 'shows the type as text on edit, with no type input' do
+        definition = create(:housing_attribute_definition, :free_text, group: unit_group)
+        get edit_admin_housing_attribute_definition_path(definition)
+
+        expect(page.at_css("[name='housing_attribute_definition[value_type]']")).to be_nil
+        expect(page.text).to include('Free text')
+      end
+
+      it 'shows each type in the index Type column' do
+        create(:housing_attribute_definition, name: 'A none', group: unit_group, sort_order: 1)
+        create(:housing_attribute_definition, :with_values, name: 'B list', group: unit_group, sort_order: 2)
+        create(:housing_attribute_definition, :free_text, name: 'C text', group: unit_group, sort_order: 3)
+        get admin_housing_attribute_definitions_path
+
+        rows = page.css('tbody tr').map { |tr| tr.css('td').first(2).map { |td| td.text.strip } }
+        expect(rows).to include(['A none', 'No value'], ['B list', 'List of values'], ['C text', 'Free text'])
       end
     end
 
     describe 'PATCH update' do
-      let!(:definition) { create(:housing_attribute_definition, name: 'Parking', group_name: 'Unit') }
+      let!(:definition) { create(:housing_attribute_definition, name: 'Parking', group: unit_group) }
 
       it 'clearing a field removes its restriction' do
         create(:housing_attribute_applicability, definition: definition, field: 'match_route_id', value: route.id.to_s)
@@ -266,7 +321,7 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
       end
 
       it 'saves a new value sent under a large integer key, as the Add value button generates' do
-        definition.update!(has_values: true)
+        definition.update_column(:value_type, 'list')
 
         expect do
           patch admin_housing_attribute_definition_path(definition), params: {
@@ -278,7 +333,7 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
       end
 
       it 'renames, reorders and deactivates values without destroying them' do
-        definition.update!(has_values: true)
+        definition.update_column(:value_type, 'list')
         one = create(:housing_attribute_definition_value, definition: definition, value: 'One', sort_order: 1)
 
         expect do
@@ -306,14 +361,10 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         expect(applicability_pairs(definition)).to contain_exactly(['program_type', 'Project-Based'])
       end
 
-      it 'refuses to change has_values while in use' do
-        create(:housing_attribute, housingable: create(:building), definition: definition)
+      it 'ignores a posted type on update' do
+        patch admin_housing_attribute_definition_path(definition), params: { housing_attribute_definition: { name: 'Parking Lot', value_type: 'list' } }
 
-        patch admin_housing_attribute_definition_path(definition), params: { housing_attribute_definition: { has_values: '1' } }
-
-        expect(definition.reload.has_values).to be(false)
-        expect(response).to render_template(:edit)
-        expect(response.body).to include('cannot change while the attribute is in use')
+        expect([definition.reload.name, definition.value_type]).to eq(['Parking Lot', 'none'])
       end
     end
   end

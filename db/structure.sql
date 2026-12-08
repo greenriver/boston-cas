@@ -1463,13 +1463,14 @@ ALTER SEQUENCE public.housing_attribute_definition_values_id_seq OWNED BY public
 CREATE TABLE public.housing_attribute_definitions (
     id bigint NOT NULL,
     name character varying NOT NULL,
-    group_name character varying NOT NULL,
     sort_order integer DEFAULT 0 NOT NULL,
-    has_values boolean DEFAULT false NOT NULL,
     active boolean DEFAULT true NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
-    deleted_at timestamp(6) without time zone
+    deleted_at timestamp(6) without time zone,
+    group_id bigint NOT NULL,
+    value_type character varying NOT NULL,
+    CONSTRAINT housing_attribute_definitions_value_type_check CHECK (((value_type)::text = ANY ((ARRAY['none'::character varying, 'list'::character varying, 'text'::character varying])::text[])))
 );
 
 
@@ -1493,6 +1494,39 @@ ALTER SEQUENCE public.housing_attribute_definitions_id_seq OWNED BY public.housi
 
 
 --
+-- Name: housing_attribute_groups; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.housing_attribute_groups (
+    id bigint NOT NULL,
+    name character varying NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    deleted_at timestamp(6) without time zone
+);
+
+
+--
+-- Name: housing_attribute_groups_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.housing_attribute_groups_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: housing_attribute_groups_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.housing_attribute_groups_id_seq OWNED BY public.housing_attribute_groups.id;
+
+
+--
 -- Name: housing_attributes; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1507,7 +1541,8 @@ CREATE TABLE public.housing_attributes (
     updated_at timestamp without time zone NOT NULL,
     include_value boolean DEFAULT true NOT NULL,
     definition_id bigint NOT NULL,
-    definition_value_id bigint
+    definition_value_id bigint,
+    text_value character varying(255)
 );
 
 
@@ -4837,6 +4872,13 @@ ALTER TABLE ONLY public.housing_attribute_definitions ALTER COLUMN id SET DEFAUL
 
 
 --
+-- Name: housing_attribute_groups id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housing_attribute_groups ALTER COLUMN id SET DEFAULT nextval('public.housing_attribute_groups_id_seq'::regclass);
+
+
+--
 -- Name: housing_attributes id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -5606,6 +5648,14 @@ ALTER TABLE ONLY public.housing_attribute_definition_values
 
 ALTER TABLE ONLY public.housing_attribute_definitions
     ADD CONSTRAINT housing_attribute_definitions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: housing_attribute_groups housing_attribute_groups_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housing_attribute_groups
+    ADD CONSTRAINT housing_attribute_groups_pkey PRIMARY KEY (id);
 
 
 --
@@ -6637,10 +6687,24 @@ CREATE UNIQUE INDEX index_housing_attribute_definition_values_on_lower_value ON 
 
 
 --
+-- Name: index_housing_attribute_definitions_on_group_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_housing_attribute_definitions_on_group_id ON public.housing_attribute_definitions USING btree (group_id);
+
+
+--
 -- Name: index_housing_attribute_definitions_on_lower_name; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE UNIQUE INDEX index_housing_attribute_definitions_on_lower_name ON public.housing_attribute_definitions USING btree (lower((name)::text)) WHERE (deleted_at IS NULL);
+
+
+--
+-- Name: index_housing_attribute_groups_on_lower_name; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_housing_attribute_groups_on_lower_name ON public.housing_attribute_groups USING btree (lower((name)::text)) WHERE (deleted_at IS NULL);
 
 
 --
@@ -7485,6 +7549,14 @@ ALTER TABLE ONLY public.vacancy_submissions
 
 
 --
+-- Name: housing_attribute_definitions fk_rails_522ff79779; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housing_attribute_definitions
+    ADD CONSTRAINT fk_rails_522ff79779 FOREIGN KEY (group_id) REFERENCES public.housing_attribute_groups(id);
+
+
+--
 -- Name: housing_attribute_definition_values fk_rails_598ba6b655; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7691,6 +7763,8 @@ ALTER TABLE ONLY public.vouchers
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261208000002'),
+('20261208000001'),
 ('20261207000004'),
 ('20261207000003'),
 ('20261207000002'),

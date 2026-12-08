@@ -131,8 +131,8 @@ module VacancySubmissions
         next if definition.nil?
 
         value_ids = definition_pairs.pluck('definition_value_id').compact_blank.map(&:to_i)
-        value_ids &= live_value_ids if definition.has_values?
-        next if definition.has_values? && value_ids.empty?
+        value_ids &= live_value_ids if definition.list?
+        next if definition.list? && value_ids.empty?
 
         HousingAttributes::Apply.new(
           housingable: unit, definition: definition, value_ids: value_ids, enforce_active: false,

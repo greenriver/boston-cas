@@ -409,7 +409,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       end
 
       it 'omits an attribute with values when none can be offered, with no empty group heading' do
-        empty = create(:housing_attribute_definition, name: 'No Choices', has_values: true, group_name: 'Empty Group')
+        empty = create(:housing_attribute_definition, name: 'No Choices', value_type: 'list', group: create(:housing_attribute_group, name: 'Empty Group'))
         get :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
 
         expect(page.at_css("select#unit_0_housing_attribute_#{empty.id}")).to be_nil
@@ -605,8 +605,8 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       render_views
 
       it 'lists them under their group from the current bank names' do
-        flag = create(:housing_attribute_definition, name: 'Laundry', group_name: 'Shared Spaces')
-        utilities = create(:housing_attribute_definition, :with_values, name: 'Utilities')
+        flag = create(:housing_attribute_definition, name: 'Laundry', group: create(:housing_attribute_group, name: 'Shared Spaces'))
+        utilities = create(:housing_attribute_definition, :with_values, name: 'Utilities', group: create(:housing_attribute_group, name: 'Amenities'))
         pairs = [
           { 'definition_id' => flag.id, 'definition_value_id' => nil },
           { 'definition_id' => utilities.id, 'definition_value_id' => utilities.definition_values.first.id },

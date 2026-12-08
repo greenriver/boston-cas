@@ -67,7 +67,7 @@ module HousingAttributes
 
     def validate
       @errors << "#{definition.name} is retired" if @enforce_active && !definition.active? && !held.exists?
-      definition.has_values? ? validate_values : validate_valueless
+      definition.list? ? validate_values : validate_valueless
     end
 
     def validate_valueless
@@ -88,7 +88,7 @@ module HousingAttributes
     end
 
     def sync
-      return sync_valueless unless definition.has_values?
+      return sync_valueless unless definition.list?
 
       held.where.not(definition_value_id: value_ids).destroy_all
       (value_ids - held_value_ids).each do |id|

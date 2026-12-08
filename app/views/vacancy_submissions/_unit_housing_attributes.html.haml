@@ -9,14 +9,14 @@
   - held_definition_ids = held_pairs.map { |pair| pair['definition_id'] }
   - held_value_ids = held_pairs.filter_map { |pair| pair['definition_value_id'] }
   - selected_pairs = Array(unit['housing_attributes']).map { |pair| [pair['definition_id'], pair['definition_value_id']] }
-  - definitions.each do |group_name, group_definitions|
+  - definitions.each do |group, group_definitions|
     %fieldset.mb-4
-      %legend= group_name
+      %legend= group.name
       .d-flex.flex-wrap.gap-3
         - group_definitions.each do |definition|
           - suffix = held_definition_ids.include?(definition.id) ? (definition.active? ? (applicable_ids.include?(definition.id) ? '' : ' (not applicable)') : ' (retired)') : ''
           - field_id = "unit_#{index}_housing_attribute_#{definition.id}"
-          - if definition.has_values?
+          - if definition.list?
             - selected_value_ids = selected_pairs.select { |definition_id, _| definition_id == definition.id }.map(&:last)
             .w-100
               %label.form-label{ for: field_id }= "#{definition.name}#{suffix}"

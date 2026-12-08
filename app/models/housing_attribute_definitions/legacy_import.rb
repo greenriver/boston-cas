@@ -33,15 +33,19 @@ module HousingAttributeDefinitions
         drafts_rewritten: 0,
         collisions: [],
       }
-      @definitions = {} # [lowercase name, has_values] => definition
+      @definitions = {} # [lowercase name, valued] => definition
+      @groups = {} # lowercase name => group
+      @created_groups = []
       @values = {} # [definition id, lowercase value] => definition value
     end
 
     def call
+      base_sort_order = HousingAttributeGroup.maximum(:sort_order).to_i
       HousingAttribute.transaction do
         import_rows
         ensure_shared_spaces
         rewrite_drafts
+        rank_created_groups(base_sort_order)
       end
       log_result
       @result
@@ -85,14 +89,14 @@ module HousingAttributeDefinitions
       find_or_create_definition(
         key: key,
         name: name,
-        has_values: valued,
-        group_name: valued ? ATTRIBUTES_GROUP : AMENITIES_GROUP,
+        valued: valued,
+        group: group_for(valued ? ATTRIBUTES_GROUP : AMENITIES_GROUP),
         active: group_rows.any?(&:live),
       )
     end
 
     def value_for_row(definition, row, group_rows)
-      return unless definition.has_values?
+      return unless definition.list?
       return unspecified_value(definition) if row.value.nil?
 
       value_key = row.value.downcase
@@ -112,14 +116,27 @@ module HousingAttributeDefinitions
       rows.group_by(&accessor).min_by { |_text, same| [-same.size, same.map(&:id).min] }.first
     end
 
-    def find_or_create_definition(key:, name:, has_values:, group_name:, active:)
-      @definitions[[key, has_values]] ||=
-        existing_definition(name, has_values) ||
-        create_definition(name: name, has_values: has_values, group_name: group_name, active: active)
+    def find_or_create_definition(key:, name:, valued:, group:, active:)
+      @definitions[[key, valued]] ||=
+        existing_definition(name, valued) ||
+        create_definition(name: name, value_type: valued ? 'list' : 'none', group: group, active: active)
     end
 
-    def existing_definition(name, has_values)
-      HousingAttributeDefinition.find_by(['lower(name) = ? AND has_values = ?', name.downcase, has_values])
+    def existing_definition(name, valued)
+      HousingAttributeDefinition.find_by(['lower(name) = ? AND value_type = ?', name.downcase, valued ? 'list' : 'none'])
+    end
+
+    def group_for(name)
+      @groups[name.downcase] ||= HousingAttributeGroup.find_by('lower(name) = ?', name.downcase) ||
+        HousingAttributeGroup.find_or_create_by_name!(name).tap { |group| @created_groups << group }
+    end
+
+    # Orders the groups this run created as they display: lowest live definition sort order, then name.
+    def rank_created_groups(base_sort_order)
+      lowest = HousingAttributeDefinition.where(group_id: @created_groups.map(&:id)).group(:group_id).minimum(:sort_order)
+      @created_groups.sort_by { |group| [lowest.fetch(group.id, Float::INFINITY), group.name.downcase] }.each.with_index(1) do |group, rank|
+        group.update!(sort_order: base_sort_order + (rank * 10))
+      end
     end
 
     def create_definition(**attributes)
@@ -172,8 +189,9 @@ module HousingAttributeDefinitions
           next
         end
 
-        definition ||= create_definition(name: name, has_values: false, group_name: SHARED_SPACES_GROUP)
-        definition.update!(group_name: SHARED_SPACES_GROUP) unless definition.group_name == SHARED_SPACES_GROUP
+        shared_spaces = group_for(SHARED_SPACES_GROUP)
+        definition ||= create_definition(name: name, value_type: 'none', group: shared_spaces)
+        definition.update!(group: shared_spaces) unless definition.group_id == shared_spaces.id
         @definitions[[name.downcase, false]] ||= definition
       end
     end
@@ -231,8 +249,8 @@ module HousingAttributeDefinitions
         find_or_create_definition(
           key: key,
           name: free_name_for(name, valued),
-          has_values: valued,
-          group_name: valued ? ATTRIBUTES_GROUP : AMENITIES_GROUP,
+          valued: valued,
+          group: group_for(valued ? ATTRIBUTES_GROUP : AMENITIES_GROUP),
           active: true,
         )
     end

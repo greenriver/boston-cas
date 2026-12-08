@@ -17,7 +17,7 @@ module Admin
     end
 
     def new
-      @definition = HousingAttributeDefinition.new(has_values: false, active: true, sort_order: 0)
+      @definition = HousingAttributeDefinition.new(value_type: 'none', active: true, sort_order: 0)
     end
 
     def create
@@ -69,10 +69,9 @@ module Admin
     end
 
     private def definition_params
-      params.require(:housing_attribute_definition).permit(
-        :name, :group_name, :sort_order, :has_values, :active,
-        definition_values_attributes: [:id, :value, :sort_order, :active]
-      )
+      permitted = [:name, :group_id, :sort_order, :active, { definition_values_attributes: [:id, :value, :sort_order, :active] }]
+      permitted << :value_type if @definition.new_record?
+      params.require(:housing_attribute_definition).permit(*permitted)
     end
 
     private def applicability_params

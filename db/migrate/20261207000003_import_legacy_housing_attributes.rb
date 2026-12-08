@@ -8,7 +8,7 @@
 
 class ImportLegacyHousingAttributes < ActiveRecord::Migration[8.1]
   def up
-    HousingAttributeDefinitions::LegacyImport.new(logger: Logger.new($stdout)).call
+    # The import runs in 20261208000002, after groups and value types exist.
   end
 
   def down

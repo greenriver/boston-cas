@@ -7,7 +7,11 @@
 # frozen_string_literal: true
 
 class RequireHousingAttributeDefinition < ActiveRecord::Migration[8.1]
-  def change
-    change_column_null :housing_attributes, :definition_id, false
+  def up
+    # NOT NULL is applied in 20261208000002, after the legacy import runs.
+  end
+
+  def down
+    # Nothing to undo.
   end
 end
