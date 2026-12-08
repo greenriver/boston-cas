@@ -589,6 +589,17 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
       expect(page.css('table.jUsage b')).to be_empty
     end
 
+    it 'escapes HTML in free text' do
+      sign_in_with
+      rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+      create(:housing_attribute, housingable: unit, definition: rent, text_value: '<b>$1,200</b>')
+
+      get usage_admin_housing_attribute_definition_path(rent)
+
+      expect(cells('td.jValues')).to eq(['<b>$1,200</b>'])
+      expect(page.css('table.jUsage b')).to be_empty
+    end
+
     it 'treats a malformed or huge page param as a normal page' do
       sign_in_with
 

@@ -207,7 +207,7 @@ RSpec.describe 'Units::HousingAttributes', type: :request do
         expect(page.at_css("select[name='#{values_name}']")['disabled']).not_to be_nil
       end
 
-      it 'leaves out attributes with Has values on and no active value from the Attribute select' do
+      it 'leaves out list attributes with no active value from the Attribute select' do
         laundry
         utilities
         empty = create(:housing_attribute_definition, name: 'No Choices', value_type: 'list')

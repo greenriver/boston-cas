@@ -303,14 +303,14 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     end
   end
 
-  describe 'GET #sub_program_section (vacancy section)' do
+  describe 'POST #sub_program_section (vacancy section)' do
     render_views
 
     let(:program)  { create(:program) }
     let(:building) { create(:building, name: 'Maple Court', address: '10 Maple St', city: 'Boston', state: 'MA', zip_code: '02118') }
 
     def get_vacancy_section(sub_program)
-      get :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+      post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
     end
 
     it 'renders a building select2 dropdown listing existing buildings by name and street' do
@@ -364,14 +364,14 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       end
 
       def get_stored_section(**extra)
-        get :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id, vacancy_submission_id: submission.id, **extra }
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id, vacancy_submission_id: submission.id, **extra }
       end
 
       it 'offers an applicable attribute and omits a retired one and one restricted to another type' do
         create(:housing_attribute_definition, :inactive, name: 'Retired Thing')
         create(:housing_attribute_applicability, definition: project_only, field: 'program_type', value: 'Tenant-Based')
         laundry
-        get :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
 
         expect(checkbox(laundry)).to be_present
         expect(response.body).to include('Laundry')
@@ -380,7 +380,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       end
 
       it 'offers a definition with values as a multiple select of its values' do
-        get :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
 
         select = page.at_css("select[multiple][name='vacancy_submission[units][0][housing_attribute_value_ids][]']")
         expect(select.css('option').map(&:text)).to eq(['One', 'Two'])
@@ -388,7 +388,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
 
       it 'renders a capped text box per free-text attribute, filled from forwarded text' do
         rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
-        get :sub_program_section, params: {
+        post :sub_program_section, params: {
           section: 'vacancy', sub_program_id: sub_program.id,
           units: { '0' => { **unit_details, housing_attributes: { '0' => { definition_id: rent.id, text_value: '$1,200' } } } }
         }
@@ -396,6 +396,18 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         input = page.at_css("input[name='vacancy_submission[units][0][housing_attribute_texts][#{rent.id}]']")
         expect([input['value'], input['maxlength']]).to eq(['$1,200', '255'])
         expect(response.body).to include('Leave blank if it does not apply. Do not enter client information.')
+      end
+
+      it 'renders the section from POST body data, including free text and unit notes' do
+        rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+        post :sub_program_section, params: {
+          section: 'vacancy', sub_program_id: sub_program.id,
+          units: { '0' => { 'name' => 'Unit 4B', 'notes' => 'Corner unit', 'housing_attributes' => { '0' => { 'definition_id' => rent.id, 'definition_value_id' => '', 'text_value' => '$1,200' } } } }
+        }
+
+        text_input = page.at_css("input[name='vacancy_submission[units][0][housing_attribute_texts][#{rent.id}]']")
+        notes_input = page.at_css("textarea[name='vacancy_submission[units][0][notes]']")
+        expect([text_input['value'], notes_input.text.strip]).to eq(['$1,200', 'Corner unit'])
       end
 
       it 'keeps a held restricted attribute checked and labeled not applicable' do
@@ -429,7 +441,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
 
       it 'renders a value-less attribute as a fancy checkbox with a matching label' do
         laundry
-        get :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
 
         box = checkbox(laundry)
         expect(box.parent['class']).to include('c-checkbox')
@@ -438,7 +450,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
 
       it 'omits an attribute with values when none can be offered, with no empty group heading' do
         empty = create(:housing_attribute_definition, name: 'No Choices', value_type: 'list', group: create(:housing_attribute_group, name: 'Empty Group'))
-        get :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
 
         expect(page.at_css("select#unit_0_housing_attribute_#{empty.id}")).to be_nil
         expect(page.css('label').map { |label| label.text.strip }).not_to include('No Choices')
@@ -469,7 +481,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
 
       it 'checks a forwarded pair for an applicable definition' do
         laundry
-        get :sub_program_section, params: {
+        post :sub_program_section, params: {
           section: 'vacancy', sub_program_id: sub_program.id,
           units: { '0' => { **unit_details, housing_attributes: { '0' => { definition_id: laundry.id } } } }
         }
@@ -479,7 +491,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
 
       it 'does not render a retired definition posted in forwarded units' do
         laundry.update!(active: false)
-        get :sub_program_section, params: {
+        post :sub_program_section, params: {
           section: 'vacancy', sub_program_id: sub_program.id,
           units: { '0' => { **unit_details, housing_attributes: { '0' => { definition_id: laundry.id } } } }
         }
@@ -491,7 +503,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         stored_pairs([{ 'definition_id' => laundry.id }])
         laundry.update!(active: false)
         other = create(:sub_program, program: program, program_type: 'Project-Based', building: building)
-        get :sub_program_section, params: { section: 'vacancy', sub_program_id: other.id, vacancy_submission_id: submission.id }
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: other.id, vacancy_submission_id: submission.id }
 
         expect(response.body).not_to include('Laundry')
       end
@@ -503,7 +515,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       let(:name) { 'vacancy_submission[units][0][accessibility][]' }
 
       it 'renders each option as a fancy checkbox with the same name, value and a matching label' do
-        get :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
 
         boxes = page.css("input[type=checkbox][name='#{name}']")
         expect(boxes.map { |box| box['value'] }).to eq(VacancySubmission::ACCESSIBILITY_OPTIONS.keys)
@@ -514,7 +526,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       end
 
       it 'checks the options forwarded from the draft after a sub-program change' do
-        get :sub_program_section, params: {
+        post :sub_program_section, params: {
           section: 'vacancy', sub_program_id: sub_program.id,
           units: { '0' => { **unit_details, accessibility: ['Ground floor unit'] } }
         }
@@ -534,7 +546,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       end
 
       def request_submission_vacancy_section
-        get :sub_program_section, params: { section: 'vacancy', sub_program_id: submission.sub_program_id, vacancy_submission_id: submission.id }
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: submission.sub_program_id, vacancy_submission_id: submission.id }
       end
 
       it 'renders requirement inputs and no read-only list when the user can assign requirements' do
@@ -558,7 +570,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       it 'lists the stored requirements when forwarded units omit them and the user cannot assign requirements' do
         user.roles = [create(:admin_role, can_assign_requirements: false)]
 
-        get :sub_program_section, params: {
+        post :sub_program_section, params: {
           section: 'vacancy',
           sub_program_id: submission.sub_program_id,
           vacancy_submission_id: submission.id,
@@ -579,7 +591,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         voucher_submission.units = [{ 'name' => 'Voucher 1', 'uid' => 'voucher-a' }]
         voucher_submission.save!
 
-        get :sub_program_section, params: { section: 'vacancy', sub_program_id: voucher_submission.sub_program_id, vacancy_submission_id: voucher_submission.id }
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: voucher_submission.sub_program_id, vacancy_submission_id: voucher_submission.id }
 
         expect(response.body).to match(/name="vacancy_submission\[units\]\[0\]\[uid\]"[^>]*value="voucher-a"|value="voucher-a"[^>]*name="vacancy_submission\[units\]\[0\]\[uid\]"/)
       end
@@ -1265,7 +1277,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
 
     it 'does not render sections for another agency sub-program' do
       expect do
-        get :sub_program_section, params: { section: 'vacancy', sub_program_id: other_sub_program.id }
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: other_sub_program.id }
       end.to raise_error(ActiveRecord::RecordNotFound)
     end
 
@@ -1328,13 +1340,13 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       end
 
       it 'renders sections for the saved sub-program' do
-        get :sub_program_section, params: { section: 'vacancy', sub_program_id: other_sub_program.id, vacancy_submission_id: agency_mate_submission.id }
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: other_sub_program.id, vacancy_submission_id: agency_mate_submission.id }
         expect(response).to have_http_status(:ok)
       end
 
       it 'does not render sections for a different sub-program of the saved program' do
         expect do
-          get :sub_program_section, params: { section: 'vacancy', sub_program_id: sibling_sub_program.id, vacancy_submission_id: agency_mate_submission.id }
+          post :sub_program_section, params: { section: 'vacancy', sub_program_id: sibling_sub_program.id, vacancy_submission_id: agency_mate_submission.id }
         end.to raise_error(ActiveRecord::RecordNotFound)
       end
     end

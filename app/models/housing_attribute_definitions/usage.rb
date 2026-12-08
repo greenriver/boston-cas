@@ -10,7 +10,7 @@ module HousingAttributeDefinitions
   # The buildings, units and vacancy submissions using one housing attribute.
   # A record holding several values of the attribute is one record.
   class Usage
-    Entry = Struct.new(:type, :record, :values, keyword_init: true)
+    Entry = Struct.new(:type, :record, :values, :texts, keyword_init: true)
 
     TYPES = ['Building', 'Unit', 'VacancySubmission'].freeze
     MODELS = { 'Building' => Building, 'Unit' => Unit }.freeze
@@ -57,13 +57,19 @@ module HousingAttributeDefinitions
         'Unit' => load_records(Unit.includes(:building), ids_by_type['Unit']),
         'VacancySubmission' => load_records(VacancySubmission, ids_by_type['VacancySubmission']),
       }
-      values = {
+      held = {
         'Building' => attribute_values('Building', ids_by_type['Building']),
         'Unit' => attribute_values('Unit', ids_by_type['Unit']),
         'VacancySubmission' => submission_values(records['VacancySubmission'].values),
       }
       page_stubs.map do |type, id, _|
-        Entry.new(type: type, record: records[type].fetch(id), values: values[type].fetch(id, []))
+        held_here = held[type].fetch(id, [])
+        Entry.new(
+          type: type,
+          record: records[type].fetch(id),
+          values: @definition.free_text? ? [] : held_here,
+          texts: @definition.free_text? ? held_here : [],
+        )
       end
     end
 
@@ -75,14 +81,23 @@ module HousingAttributeDefinitions
 
     def attribute_values(type, ids)
       return {} if ids.blank?
+      return attribute_texts(type, ids) if @definition.free_text?
 
       HousingAttribute.where(definition_id: @definition.id, housingable_type: type, housingable_id: ids).
         includes(:definition_value).group_by(&:housingable_id).
         transform_values { |rows| sort_values(rows.filter_map(&:definition_value)) }
     end
 
+    def attribute_texts(type, ids)
+      HousingAttribute.where(definition_id: @definition.id, housingable_type: type, housingable_id: ids).
+        pluck(:housingable_id, :text_value).group_by(&:first).
+        transform_values { |rows| sort_texts(rows.map(&:last)) }
+    end
+
     def submission_values(submissions)
       pairs_by_id = submissions.to_h { |submission| [submission.id, held_pairs(submission)] }
+      return pairs_by_id.transform_values { |pairs| sort_texts(pairs.map { |pair| pair['text_value'] }) } if @definition.free_text?
+
       value_ids = pairs_by_id.values.flatten.filter_map { |pair| pair['definition_value_id'] }
       by_id = value_ids.empty? ? {} : HousingAttributeDefinitionValue.where(id: value_ids).index_by(&:id)
       pairs_by_id.transform_values do |pairs|
@@ -98,6 +113,10 @@ module HousingAttributeDefinitions
         pairs = unit.is_a?(Hash) ? unit['housing_attributes'] : nil
         pairs.is_a?(Array) ? pairs.select { |pair| pair.is_a?(Hash) && pair['definition_id'].to_i == @definition.id } : []
       end
+    end
+
+    def sort_texts(texts)
+      texts.map(&:to_s).reject(&:empty?).uniq.sort_by { |text| [text.downcase, text] }
     end
 
     def sort_values(values)

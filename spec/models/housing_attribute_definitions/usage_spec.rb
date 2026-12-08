@@ -41,6 +41,17 @@ RSpec.describe HousingAttributeDefinitions::Usage do
     expect(entries.first.record.building).to eq(building)
   end
 
+  it 'lists the free text each record holds' do
+    rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+    create(:housing_attribute, housingable: building, definition: rent, text_value: '$900')
+    create(:housing_attribute, housingable: unit, definition: rent, text_value: '$1,200')
+    submission = draft_with([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1,500' }])
+
+    entries = described_class.new(rent).entries
+
+    expect(entries.map { [_1.record, _1.texts, _1.values] }).to eq([[building, ['$900'], []], [unit, ['$1,200'], []], [submission, ['$1,500'], []]])
+  end
+
   it 'leaves out soft-deleted units, soft-deleted rows and other definitions' do
     deleted_unit = create(:unit, name: 'Gone', building: building)
     create(:housing_attribute, housingable: deleted_unit, definition: definition, definition_value: one)
@@ -100,6 +111,24 @@ RSpec.describe HousingAttributeDefinitions::Usage do
     end
     add_records.call('first')
     load_entries = -> { described_class.new(definition).entries.to_a.each { |entry| entry.record.building if entry.type == 'Unit' } }
+    baseline = query_count(&load_entries)
+
+    add_records.call('second')
+    add_records.call('third')
+
+    expect(query_count(&load_entries)).to eq(baseline)
+  end
+
+  it 'runs the same number of queries for one free-text record of each type as for several' do
+    rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+    add_records = lambda do |name|
+      b = create(:building, name: "B #{name}")
+      u = create(:unit, name: "U #{name}", building: b)
+      [b, u].each { |housingable| create(:housing_attribute, housingable: housingable, definition: rent, text_value: "$#{name}") }
+      draft_with([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => "$#{name}" }])
+    end
+    add_records.call('first')
+    load_entries = -> { described_class.new(rent).entries.to_a.each { |entry| entry.record.building if entry.type == 'Unit' } }
     baseline = query_count(&load_entries)
 
     add_records.call('second')
