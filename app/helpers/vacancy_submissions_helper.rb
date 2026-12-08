@@ -43,11 +43,18 @@ module VacancySubmissionsHelper
   end
 
   # Definitions offered for one unit, grouped: the applicable active ones plus any the unit's
-  # draft already held. Memoized per id set so rows with no held pairs share one query.
+  # draft already held. A definition with values but none to offer is left out, so no empty
+  # select or group heading renders. Memoized per id set and held values so rows with no held
+  # pairs share one query.
   def vacancy_unit_housing_definitions(applicable_definitions, held_pairs)
     ids = (applicable_definitions.map(&:id) + held_pairs.map { |pair| pair['definition_id'] }).uniq.sort
+    held_value_ids = held_pairs.filter_map { |pair| pair['definition_value_id'] }.sort
     @_vacancy_housing_definitions ||= {}
-    @_vacancy_housing_definitions[ids] ||= HousingAttributeDefinition.grouped(HousingAttributeDefinition.where(id: ids).includes(:definition_values))
+    @_vacancy_housing_definitions[[ids, held_value_ids]] ||= begin
+      loaded = HousingAttributeDefinition.where(id: ids).includes(:definition_values)
+      kept_ids = loaded.reject { |definition| definition.has_values? && definition.offerable_values(held_value_ids).empty? }.map(&:id)
+      HousingAttributeDefinition.grouped(HousingAttributeDefinition.where(id: kept_ids).includes(:definition_values))
+    end
   end
 
   # [definition, value or nil] for each stored pair, using current bank names. Pairs whose

@@ -399,6 +399,33 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         expect(option['selected']).to be_present
       end
 
+      it 'renders a value-less attribute as a fancy checkbox with a matching label' do
+        laundry
+        get :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+
+        box = checkbox(laundry)
+        expect(box.parent['class']).to include('c-checkbox')
+        expect(page.at_css("label[for='#{box['id']}']").text.strip).to eq('Laundry')
+      end
+
+      it 'omits an attribute with values when none can be offered, with no empty group heading' do
+        empty = create(:housing_attribute_definition, name: 'No Choices', has_values: true, group_name: 'Empty Group')
+        get :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+
+        expect(page.at_css("select#unit_0_housing_attribute_#{empty.id}")).to be_nil
+        expect(page.css('label').map { |label| label.text.strip }).not_to include('No Choices')
+        expect(page.css('legend').map { |legend| legend.text.strip }).not_to include('Empty Group')
+      end
+
+      it 'still shows an attribute with values when the draft holds only a retired value' do
+        held = create(:housing_attribute_definition_value, definition: utilities, value: 'Old')
+        stored_pairs([{ 'definition_id' => utilities.id, 'definition_value_id' => held.id }])
+        utilities.definition_values.update_all(active: false)
+        get_stored_section
+
+        expect(page.at_css("select#unit_0_housing_attribute_#{utilities.id} option[selected]").text).to eq('Old (retired)')
+      end
+
       it 'checks a forwarded pair for an applicable definition' do
         laundry
         get :sub_program_section, params: {
@@ -426,6 +453,33 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         get :sub_program_section, params: { section: 'vacancy', sub_program_id: other.id, vacancy_submission_id: submission.id }
 
         expect(response.body).not_to include('Laundry')
+      end
+    end
+
+    context 'accessibility' do
+      let(:sub_program) { create(:sub_program, program: program, program_type: 'Project-Based', building: building) }
+      let(:page) { Nokogiri::HTML(response.body) }
+      let(:name) { 'vacancy_submission[units][0][accessibility][]' }
+
+      it 'renders each option as a fancy checkbox with the same name, value and a matching label' do
+        get :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+
+        boxes = page.css("input[type=checkbox][name='#{name}']")
+        expect(boxes.map { |box| box['value'] }).to eq(VacancySubmission::ACCESSIBILITY_OPTIONS.keys)
+        boxes.each do |box|
+          expect(box.parent['class']).to include('c-checkbox')
+          expect(page.at_css("label[for='#{box['id']}']").text.strip).to eq(box['value'])
+        end
+      end
+
+      it 'checks the options forwarded from the draft after a sub-program change' do
+        get :sub_program_section, params: {
+          section: 'vacancy', sub_program_id: sub_program.id,
+          units: { '0' => { **unit_details, accessibility: ['Ground floor unit'] } }
+        }
+
+        checked = page.css("input[type=checkbox][name='#{name}'][checked]").map { |box| box['value'] }
+        expect(checked).to eq(['Ground floor unit'])
       end
     end
 

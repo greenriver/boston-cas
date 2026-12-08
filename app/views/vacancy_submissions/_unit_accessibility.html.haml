@@ -11,6 +11,11 @@
     %legend Accessibility
     .d-flex.flex-wrap.gap-3
       - VacancySubmission::ACCESSIBILITY_OPTIONS.each_key do |option|
-        .form-check
-          %input.form-check-input{ type: 'checkbox', name: "vacancy_submission[units][#{index}][accessibility][]", value: option, id: "unit_#{index}_accessibility_#{option.parameterize}", checked: Array(unit['accessibility']).include?(option) }
-          %label.form-check-label{ for: "unit_#{index}_accessibility_#{option.parameterize}" }= option
+        - field_id = "unit_#{index}_accessibility_#{option.parameterize}"
+        .c-checkbox
+          %input{ type: 'checkbox', name: "vacancy_submission[units][#{index}][accessibility][]", value: option, id: field_id, checked: Array(unit['accessibility']).include?(option) }
+          %label{ for: field_id }
+            %span.c-checkbox__check-container
+              %span.c-checkbox__check-icon
+            %span.c-checkbox__label
+              %span= option

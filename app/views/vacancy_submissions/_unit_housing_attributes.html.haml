@@ -21,10 +21,13 @@
             .w-100
               %label.form-label{ for: field_id }= "#{definition.name}#{suffix}"
               %select.form-select.select2{ id: field_id, multiple: true, name: "vacancy_submission[units][#{index}][housing_attribute_value_ids][]" }
-                - definition.definition_values.sort_by { |value| [value.sort_order, value.value.downcase] }.each do |value|
-                  - next unless value.active? || held_value_ids.include?(value.id)
+                - definition.offerable_values(held_value_ids).each do |value|
                   %option{ value: value.id, selected: selected_value_ids.include?(value.id) }= "#{value.value}#{' (retired)' unless value.active?}"
           - else
-            .form-check
-              %input.form-check-input{ type: 'checkbox', name: "vacancy_submission[units][#{index}][housing_attribute_definition_ids][]", value: definition.id, id: field_id, checked: selected_pairs.include?([definition.id, nil]) }
-              %label.form-check-label{ for: field_id }= "#{definition.name}#{suffix}"
+            .c-checkbox
+              %input{ type: 'checkbox', name: "vacancy_submission[units][#{index}][housing_attribute_definition_ids][]", value: definition.id, id: field_id, checked: selected_pairs.include?([definition.id, nil]) }
+              %label{ for: field_id }
+                %span.c-checkbox__check-container
+                  %span.c-checkbox__check-icon
+                %span.c-checkbox__label
+                  %span= "#{definition.name}#{suffix}"
