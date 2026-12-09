@@ -29,13 +29,34 @@ RSpec.describe CasSeeds::MatchDecisionReasons do
       expect(client_deceased.referral_result).to eq(MatchDecisionReasons::Base::CLIENT_REJECTED)
     end
 
-    it 'is idempotent' do
+    it 'rolls back every reason when seeding fails partway, so the next run seeds them all' do
+      allow(MatchDecisionReasons::Base).to receive(:where).and_call_original
+      allow(MatchDecisionReasons::Base).to receive(:where).with(name: 'CORI').and_raise(ActiveRecord::RecordInvalid)
+
+      expect { described_class.new.run! }.to raise_error(ActiveRecord::RecordInvalid)
+      expect(MatchDecisionReasons::Base.with_deleted.count).to eq(0)
+
+      allow(MatchDecisionReasons::Base).to receive(:where).and_call_original
       described_class.new.run!
-      count_after_first_run = MatchDecisionReasons::Base.count
+
+      expect(MatchDecisionReasons::Base.find_by(name: 'CORI')).to be_present
+    end
+
+    it 'does not re-create a seeded reason that an admin renamed' do
+      described_class.new.run!
+      MatchDecisionReasons::Base.find_by!(name: 'Unwilling to live in SRO').update!(name: 'Unwilling or cannot live in Single Room Occupancy (SRO)')
 
       described_class.new.run!
 
-      expect(MatchDecisionReasons::Base.count).to eq(count_after_first_run)
+      expect(MatchDecisionReasons::Base.with_deleted.where(name: 'Unwilling to live in SRO')).to be_empty
+    end
+
+    it 'seeds nothing when the only existing reason is soft-deleted' do
+      create(:match_decision_reason, name: 'Admin-created reason').destroy
+
+      described_class.new.run!
+
+      expect(MatchDecisionReasons::Base.with_deleted.pluck(:name)).to contain_exactly('Admin-created reason')
     end
   end
 end
