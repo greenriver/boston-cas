@@ -23,7 +23,7 @@ On vacancy submissions, an attribute limited by **Match routes**, **Program type
 
 List of values and Free text attributes can be required. Set this under **Required when** on the attribute form.
 
-- A rule needs at least one part. To require an attribute on every route, pick all the routes.
+- A rule needs at least one match route, program type, building or **When attribute**. To require an attribute on every route, pick all the routes.
 - Required is checked when the submitter saves or resubmits. Approving or returning a submission does not check it.
 - A rule whose **When attribute** is not offered on that form never applies.
 

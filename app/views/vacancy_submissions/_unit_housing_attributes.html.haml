@@ -17,14 +17,16 @@
       .d-flex.flex-wrap.gap-3
         - group_definitions.each do |definition|
           - held = held_definition_ids.include?(definition.id)
-          - suffix = held ? (definition.active? ? (definition.applies_to?(unit_context) ? '' : ' (not applicable)') : ' (retired)') : ''
-          - field_data = { 'vacancy-unit-housing-attributes-target' => 'field', definition_id: definition.id, building_ids: (held ? [] : definition.building_ids_for_vacancy).to_json, required_rules: vacancy_required_rules(definition, unit_context).to_json }
+          - suffix = held && !definition.active? ? ' (retired)' : ''
+          - not_applicable_tag = held && definition.active? ? content_tag(:span, ' (not applicable)', hidden: definition.applies_to?(unit_context), data: { 'vacancy-unit-housing-attributes-target' => 'notApplicable' }) : nil
+          - held_data = held && definition.active? ? { own_building_ids: definition.building_ids_for_vacancy.to_json, not_applicable_other: (!definition.applies_to?(unit_context, ignore: ['building_id'])).to_json } : {}
+          - field_data = { 'vacancy-unit-housing-attributes-target' => 'field', definition_id: definition.id, building_ids: (held ? [] : definition.building_ids_for_vacancy).to_json, required_rules: vacancy_required_rules(definition, unit_context).to_json }.merge(held_data)
           - field_id = "unit_#{index}_housing_attribute_#{definition.id}"
           - if definition.list?
             - selected_value_ids = selected_pairs.select { |definition_id, _| definition_id == definition.id }.map(&:last)
             .w-100{ data: field_data }
               %label.form-label{ for: field_id }
-                = "#{definition.name}#{suffix}"
+                = safe_join([definition.name, suffix, not_applicable_tag])
                 %abbr{ title: 'required', hidden: true, data: { 'vacancy-unit-housing-attributes-target' => 'marker' } } *
               %select.form-select.select2{ id: field_id, multiple: true, name: "vacancy_submission[units][#{index}][housing_attribute_value_ids][]" }
                 - definition.offerable_values(held_value_ids).each do |value|
@@ -32,7 +34,7 @@
           - elsif definition.free_text?
             .w-100{ data: field_data }
               %label.form-label{ for: field_id }
-                = "#{definition.name}#{suffix}"
+                = safe_join([definition.name, suffix, not_applicable_tag])
                 %abbr{ title: 'required', hidden: true, data: { 'vacancy-unit-housing-attributes-target' => 'marker' } } *
               %input.form-control{ type: 'text', id: field_id, maxlength: HousingAttribute::TEXT_MAX_LENGTH, name: "vacancy_submission[units][#{index}][housing_attribute_texts][#{definition.id}]", value: selected_texts[definition.id] }
               .form-text Leave blank if it does not apply. Do not enter client information.
@@ -43,4 +45,4 @@
                 %span.c-checkbox__check-container
                   %span.c-checkbox__check-icon
                 %span.c-checkbox__label
-                  %span= "#{definition.name}#{suffix}"
+                  %span= safe_join([definition.name, suffix, not_applicable_tag])

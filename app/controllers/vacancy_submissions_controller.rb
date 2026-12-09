@@ -160,7 +160,9 @@ class VacancySubmissionsController < ApplicationController
 
     @submission.approve!(user: current_user)
     redirect_to vacancy_submission_path(@submission), notice: 'Submission approved.'
-  rescue ActiveRecord::RecordInvalid, HousingAttributes::Apply::Invalid => e
+  rescue ActiveRecord::RecordInvalid => e
+    redirect_to vacancy_submission_path(@submission), alert: "Could not approve: #{ERB::Util.html_escape(e.record.errors.full_messages.to_sentence)}"
+  rescue HousingAttributes::Apply::Invalid => e
     redirect_to vacancy_submission_path(@submission), alert: "Could not approve: #{ERB::Util.html_escape(e.message)}"
   rescue StandardError => e
     Rails.logger.error("VacancySubmission ##{@submission.id} approval failed: #{e.class}: #{e.message}")
@@ -177,7 +179,7 @@ class VacancySubmissionsController < ApplicationController
     VacancySubmissions::Notifier.new(@submission).notify_changes_requested!
     redirect_to vacancy_submission_path(@submission), notice: 'Submission returned for changes.'
   rescue ActiveRecord::RecordInvalid => e
-    redirect_to vacancy_submission_path(@submission), alert: "Could not return submission: #{e.message}"
+    redirect_to vacancy_submission_path(@submission), alert: "Could not return submission: #{e.record.errors.full_messages.to_sentence}"
   end
 
   def resubmit
@@ -188,7 +190,7 @@ class VacancySubmissionsController < ApplicationController
     VacancySubmissions::Notifier.new(@submission).notify_resubmitted!
     redirect_to vacancy_submission_path(@submission), notice: 'Submission resubmitted for review.'
   rescue ActiveRecord::RecordInvalid => e
-    redirect_to vacancy_submission_path(@submission), alert: "Could not resubmit: #{e.message}"
+    redirect_to vacancy_submission_path(@submission), alert: "Could not resubmit: #{e.record.errors.full_messages.to_sentence}"
   end
 
   private

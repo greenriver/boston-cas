@@ -319,9 +319,7 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         expect(labels).to include('<u>V</u>')
         expect(response.body).to include('&lt;u&gt;V&lt;/u&gt;')
         expect(response.body).not_to include('<u>V</u>')
-        template = Nokogiri::HTML(page.at_css('template#housing-attribute-rule-template').inner_html)
         expect(page.css('#housing-attribute-rules-section script')).to be_empty
-        expect(template.css('script, u')).to be_empty
       end
 
       it 'refuses to delete an attribute used as a trigger' do

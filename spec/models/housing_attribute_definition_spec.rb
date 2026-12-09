@@ -9,6 +9,13 @@
 require 'rails_helper'
 
 RSpec.describe HousingAttributeDefinition, type: :model do
+  def count_building_selects(&block)
+    selects = 0
+    counter = ->(*, payload) { selects += 1 if payload[:sql].match?(/SELECT "buildings"\."id" FROM "buildings"/) }
+    ActiveSupport::Notifications.subscribed(counter, 'sql.active_record', &block)
+    selects
+  end
+
   describe '.applicable_to' do
     let!(:route_three) { create(:default_route) }
     let!(:route_four) { create(:route_four) }
@@ -103,10 +110,7 @@ RSpec.describe HousingAttributeDefinition, type: :model do
     describe '#sync_applicabilities!' do
       it 'loads the building ids once however many buildings are synced' do
         buildings = create_list(:building, 3)
-        building_selects = 0
-        counter = ->(*, payload) { building_selects += 1 if payload[:sql].match?(/SELECT "buildings"\."id" FROM "buildings"/) }
-
-        ActiveSupport::Notifications.subscribed(counter, 'sql.active_record') do
+        building_selects = count_building_selects do
           anywhere.sync_applicabilities!('building_id' => buildings.map { |building| building.id.to_s })
         end
 
@@ -307,10 +311,7 @@ RSpec.describe HousingAttributeDefinition, type: :model do
       it 'loads the building ids once however many rules name buildings' do
         buildings = create_list(:building, 3)
         amount.sync_applicabilities!('building_id' => buildings.map { |building| building.id.to_s })
-        building_selects = 0
-        counter = ->(*, payload) { building_selects += 1 if payload[:sql].match?(/SELECT "buildings"\."id" FROM "buildings"/) }
-
-        ActiveSupport::Notifications.subscribed(counter, 'sql.active_record') do
+        building_selects = count_building_selects do
           amount.sync_required_when_rules!(buildings.map { |building| row('building_ids' => [building.id.to_s]) })
         end
 

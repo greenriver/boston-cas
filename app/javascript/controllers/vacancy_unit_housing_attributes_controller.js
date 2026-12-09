@@ -6,11 +6,12 @@
 
 import { Controller } from '@hotwired/stimulus'
 
+const NOT_APPLICABLE_SELECTOR = '[data-vacancy-unit-housing-attributes-target="notApplicable"]'
 const MARKER_SELECTOR = '[data-vacancy-unit-housing-attributes-target="marker"]'
 
 // Per unit card: hides housing attribute fields that do not apply to the
-// selected building, and shows a required mark on fields whose Required when
-// rules fit. The server decides; this only marks. select2 announces changes
+// selected building, shows a required mark on fields whose Required when
+// rules fit, and keeps the "(not applicable)" suffix on held fields current. The server decides; this only marks. select2 announces changes
 // with a jQuery-triggered `change`, which native listeners never receive.
 export default class extends Controller {
   static targets = ['field', 'group']
@@ -43,6 +44,13 @@ export default class extends Controller {
       field.querySelectorAll('input, select, textarea').forEach((input) => {
         input.disabled = !fits
       })
+    })
+    this.fieldTargets.forEach((field) => {
+      const suffix = field.querySelector(NOT_APPLICABLE_SELECTOR)
+      if (!suffix) return
+
+      const outsideBuilding = !this.buildingFits(this.parse(field.dataset.ownBuildingIds), buildingId)
+      suffix.hidden = !(field.dataset.notApplicableOther === 'true' || outsideBuilding)
     })
     this.groupTargets.forEach((group) => {
       const fields = Array.from(group.querySelectorAll('[data-vacancy-unit-housing-attributes-target="field"]'))

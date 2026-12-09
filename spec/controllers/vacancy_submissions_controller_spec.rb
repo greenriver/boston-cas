@@ -436,7 +436,8 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         create(:housing_attribute_applicability, definition: project_only, field: 'program_type', value: 'Tenant-Based')
         get_stored_section
 
-        expect(response.body).to include('Project Only (not applicable)')
+        label = Nokogiri::HTML(response.body).at_css("label[for$='_housing_attribute_#{project_only.id}']")
+        expect(label.text.squish).to eq('Project Only (not applicable)')
         expect(checkbox(project_only)['checked']).to be_present
       end
 
@@ -596,6 +597,41 @@ RSpec.describe VacancySubmissionsController, type: :controller do
 
         expect(JSON.parse(field(below_attribute)['data-building-ids'])).to eq([])
         expect(page.at_css("label[for='unit_0_housing_attribute_#{below_attribute.id}']").text.strip).to end_with('(not applicable)')
+      end
+
+      it 'sends a held attribute its own buildings and shows the suffix only for the building restriction' do
+        hold([{ 'definition_id' => below_attribute.id }], building_id: building_two.id)
+        create(:housing_attribute_applicability, definition: below_attribute, field: 'building_id', value: building_one.id.to_s)
+        render_stored_section
+
+        wrapper = field(below_attribute)
+        suffix = wrapper.at_css("[data-vacancy-unit-housing-attributes-target='notApplicable']")
+        expect(JSON.parse(wrapper['data-own-building-ids'])).to eq([building_one.id.to_s])
+        expect(JSON.parse(wrapper['data-not-applicable-other'])).to be(false)
+        expect(suffix.text.strip).to eq('(not applicable)')
+        expect(suffix['hidden']).to be_nil
+      end
+
+      it 'flags a held attribute that is off-route as not applicable for a reason other than the building' do
+        other_route = create(:route_four)
+        hold([{ 'definition_id' => below_attribute.id }], building_id: building_one.id)
+        create(:housing_attribute_applicability, definition: below_attribute, field: 'match_route_id', value: other_route.id.to_s)
+        render_stored_section
+
+        wrapper = field(below_attribute)
+        expect(JSON.parse(wrapper['data-own-building-ids'])).to eq([])
+        expect(JSON.parse(wrapper['data-not-applicable-other'])).to be(true)
+        expect(wrapper.at_css("[data-vacancy-unit-housing-attributes-target='notApplicable']")['hidden']).to be_nil
+      end
+
+      it 'hides the suffix on a held attribute that fits the unit' do
+        hold([{ 'definition_id' => below_attribute.id }], building_id: building_one.id)
+        create(:housing_attribute_applicability, definition: below_attribute, field: 'building_id', value: building_one.id.to_s)
+        render_stored_section
+
+        wrapper = field(below_attribute)
+        expect(JSON.parse(wrapper['data-not-applicable-other'])).to be(false)
+        expect(wrapper.at_css("[data-vacancy-unit-housing-attributes-target='notApplicable']")['hidden']).to be_present
       end
 
       it 'sends the attribute building restriction with a rule that names no building, for a held attribute' do
@@ -1339,6 +1375,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect(response).to redirect_to(vacancy_submission_path(submission))
       expect(flash[:alert]).to start_with('Could not resubmit:')
       expect(flash[:alert]).to include('Rental Amount is required')
+      expect(flash[:alert]).not_to include('Validation failed')
       expect(submission.reload.status).to eq('return_changes_requested')
     end
 
