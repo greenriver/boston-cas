@@ -46,4 +46,11 @@ RSpec.describe HousingAttributeGroup do
     created = described_class.find_or_create_by_name!('Gone')
     expect([created.name, created.sort_order]).to eq(['Gone', 40])
   end
+
+  it 'caps the next sort order at the maximum a group can hold' do
+    create(:housing_attribute_group, sort_order: described_class::MAX_SORT_ORDER - 5)
+
+    expect(described_class.next_sort_order).to eq(described_class::MAX_SORT_ORDER)
+    expect(described_class.find_or_create_by_name!('Last')).to be_valid
+  end
 end

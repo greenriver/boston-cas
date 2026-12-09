@@ -9,7 +9,7 @@
 .mb-3
   = link_to "Where it's used", usage_admin_housing_attribute_definition_path(@definition), class: 'btn btn-sm btn-secondary'
   - if @definition.in_use?
-    %p.text-muted.mt-2 This attribute is still held by a building, unit (including deleted units) or vacancy submission, so it cannot be deleted.
+    %p.text-muted.mt-2= HousingAttributeDefinition::IN_USE_MESSAGE
   - else
     = button_to 'Delete', admin_housing_attribute_definition_path(@definition), method: :delete, class: 'btn btn-sm btn-danger', form: { class: 'd-inline-block', data: { confirm: "Delete #{@definition.name}? This cannot be undone." } }
 

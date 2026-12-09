@@ -10,6 +10,7 @@ class HousingAttributeDefinition < ApplicationRecord
   acts_as_paranoid
   has_paper_trail
 
+  IN_USE_MESSAGE = 'This attribute is still held by a building, unit (including deleted units) or vacancy submission, so it cannot be deleted.'
   VALUE_TYPES = { 'none' => 'No value', 'list' => 'List of values', 'text' => 'Free text' }.freeze
 
   belongs_to :group, -> { with_deleted }, class_name: 'HousingAttributeGroup', inverse_of: :definitions, optional: false
@@ -124,7 +125,7 @@ class HousingAttributeDefinition < ApplicationRecord
   def refuse_when_in_use
     return unless in_use?
 
-    errors.add(:base, 'This attribute is still held by a building, unit (including deleted units) or vacancy submission, so it cannot be deleted.')
+    errors.add(:base, IN_USE_MESSAGE)
     throw :abort
   end
 end

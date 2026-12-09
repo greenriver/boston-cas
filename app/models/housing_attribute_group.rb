@@ -7,6 +7,8 @@
 # frozen_string_literal: true
 
 class HousingAttributeGroup < ApplicationRecord
+  MAX_SORT_ORDER = 1_000_000
+
   acts_as_paranoid
   has_paper_trail
 
@@ -15,12 +17,12 @@ class HousingAttributeGroup < ApplicationRecord
   normalizes :name, with: lambda(&:strip)
 
   validates :name, presence: true, uniqueness: { case_sensitive: false, conditions: -> { where(deleted_at: nil) } }
-  validates :sort_order, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 1_000_000 }
+  validates :sort_order, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: MAX_SORT_ORDER }
 
   scope :ordered, -> { order(:sort_order, Arel.sql('lower(housing_attribute_groups.name)'), :id) }
 
   def self.next_sort_order
-    maximum(:sort_order).to_i + 10
+    [maximum(:sort_order).to_i + 10, MAX_SORT_ORDER].min
   end
 
   def self.find_or_create_by_name!(name)

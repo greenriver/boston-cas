@@ -535,7 +535,7 @@ RSpec.describe VacancySubmission, type: :model do
 
     it 'drops non-string text and non-integer keys' do
       deposit = create(:housing_attribute_definition, :free_text, name: 'Deposit')
-      pairs = described_class.normalize_housing_attributes(definition_ids: [], value_ids: [], texts: { rent.id.to_s => ['x'], deposit.id.to_s => { 'a' => 'b' }, 'abc' => 'y' })
+      pairs = described_class.normalize_housing_attributes(definition_ids: [], value_ids: [], texts: { rent.id.to_s => ['x'], deposit.id.to_s => { 'a' => 'b' }, "#{rent.id}abc" => 'y' })
 
       expect(pairs).to eq([])
     end

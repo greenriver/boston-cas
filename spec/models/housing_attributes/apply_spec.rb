@@ -31,12 +31,14 @@ RSpec.describe HousingAttributes::Apply do
 
     it 'updates the held row in place and records the change' do
       PaperTrail.enabled = true
-      row = create(:housing_attribute, housingable: unit, definition: rent, text_value: '$1,200')
+      PaperTrail.request(enabled: true) do
+        row = create(:housing_attribute, housingable: unit, definition: rent, text_value: '$1,200')
 
-      expect(apply(rent, text_value: '$1,300').call).to be(true)
-      expect(unit.housing_attributes.pluck(:id, :text_value)).to eq([[row.id, '$1,300']])
-      version = row.versions.last
-      expect([version.event, version.reify.text_value]).to eq(['update', '$1,200'])
+        expect(apply(rent, text_value: '$1,300').call).to be(true)
+        expect(unit.housing_attributes.pluck(:id, :text_value)).to eq([[row.id, '$1,300']])
+        version = row.versions.last
+        expect([version.event, version.reify.text_value]).to eq(['update', '$1,200'])
+      end
     ensure
       PaperTrail.enabled = false
     end

@@ -27,7 +27,7 @@
           - elsif definition.free_text?
             .w-100
               %label.form-label{ for: field_id }= "#{definition.name}#{suffix}"
-              %input.form-control{ type: 'text', id: field_id, maxlength: 255, name: "vacancy_submission[units][#{index}][housing_attribute_texts][#{definition.id}]", value: selected_texts[definition.id] }
+              %input.form-control{ type: 'text', id: field_id, maxlength: HousingAttribute::TEXT_MAX_LENGTH, name: "vacancy_submission[units][#{index}][housing_attribute_texts][#{definition.id}]", value: selected_texts[definition.id] }
               .form-text Leave blank if it does not apply. Do not enter client information.
           - else
             .c-checkbox

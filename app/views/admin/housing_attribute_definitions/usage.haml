@@ -49,5 +49,11 @@
                     %td.jType Vacancy submission
                     %td.jName.text-break= link_to_if (can_add_vacancies? || can_review_vacancies?) && @visible_submission_ids.include?(record.id), "Vacancy submission ##{record.id}", vacancy_submission_path(record)
                     %td.jBuilding.text-break —
-                  %td.jValues.text-break= entry.texts.any? ? entry.texts.join(', ') : entry.values.empty? ? '—' : entry.values.map { |value| value.active? ? value.value : "#{value.value} (retired)" }.join(', ')
+                  %td.jValues.text-break
+                    - if entry.texts.any?
+                      = entry.texts.join(', ')
+                    - elsif entry.values.empty?
+                      —
+                    - else
+                      = entry.values.map { |value| value.active? ? value.value : "#{value.value} (retired)" }.join(', ')
     = paginate @entries
