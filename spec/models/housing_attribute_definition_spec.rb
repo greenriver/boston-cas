@@ -304,6 +304,20 @@ RSpec.describe HousingAttributeDefinition, type: :model do
         expect(amount.required_when_rules.reload).to be_empty
       end
 
+      it 'loads the building ids once however many rules name buildings' do
+        buildings = create_list(:building, 3)
+        amount.sync_applicabilities!('building_id' => buildings.map { |building| building.id.to_s })
+        building_selects = 0
+        counter = ->(*, payload) { building_selects += 1 if payload[:sql].match?(/SELECT "buildings"\."id" FROM "buildings"/) }
+
+        ActiveSupport::Notifications.subscribed(counter, 'sql.active_record') do
+          amount.sync_required_when_rules!(buildings.map { |building| row('building_ids' => [building.id.to_s]) })
+        end
+
+        expect(amount.required_when_rules.reload.map(&:building_ids)).to match_array(buildings.map { |building| [building.id.to_s] })
+        expect(building_selects).to eq(1)
+      end
+
       it 'allows a rule inside Applies to' do
         create(:housing_attribute_applicability, definition: amount, field: 'match_route_id', value: hsa.id.to_s)
 

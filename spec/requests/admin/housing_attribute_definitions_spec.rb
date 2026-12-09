@@ -311,6 +311,19 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         expect(response.body).not_to include('<i>outside</i>')
       end
 
+      it 'renders a markup-bearing list value escaped and adds no script to the rules section' do
+        create(:housing_attribute_definition_value, definition: subsidy, value: '<u>V</u>')
+        get edit_admin_housing_attribute_definition_path(amount)
+
+        labels = page.css('#housing-attribute-rules-section option[data-definition-id]').map(&:text)
+        expect(labels).to include('<u>V</u>')
+        expect(response.body).to include('&lt;u&gt;V&lt;/u&gt;')
+        expect(response.body).not_to include('<u>V</u>')
+        template = Nokogiri::HTML(page.at_css('template#housing-attribute-rule-template').inner_html)
+        expect(page.css('#housing-attribute-rules-section script')).to be_empty
+        expect(template.css('script, u')).to be_empty
+      end
+
       it 'refuses to delete an attribute used as a trigger' do
         create(:housing_attribute_required_rule, definition: amount, trigger_definition: subsidy)
         delete admin_housing_attribute_definition_path(subsidy)
