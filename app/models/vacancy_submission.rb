@@ -53,6 +53,8 @@ class VacancySubmission < ApplicationRecord
   STATUSES = ['awaiting_approval', 'return_changes_requested', 'active'].freeze
   REVIEW_QUEUE_STATUSES = ['awaiting_approval', 'return_changes_requested'].freeze
 
+  before_validation :drop_voucher_housing_attributes
+
   validates :status, inclusion: { in: STATUSES }
   validate :required_draft_fields
 
@@ -334,6 +336,12 @@ class VacancySubmission < ApplicationRecord
   end
 
   private
+
+  def drop_voucher_housing_attributes
+    return unless voucher?
+
+    self.units = Array(units).map { |unit| unit.except('housing_attributes') }
+  end
 
   def required_draft_fields
     errors.add(:program_id, :blank) if program_id.blank?

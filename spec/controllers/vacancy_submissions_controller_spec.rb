@@ -230,6 +230,27 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         }
         expect(VacancySubmission.last.draft_data['is_voucher']).to be true
       end
+
+      it 'stores no housing attributes on a voucher unit' do
+        rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+        post :create, params: {
+          vacancy_submission: {
+            program_id: program.id,
+            sub_program_id: voucher_sp.id,
+            units: {
+              '0' => {
+                name: 'Voucher #1',
+                housing_attribute_definition_ids: [rent.id.to_s],
+                housing_attribute_texts: { rent.id.to_s => 'x' * 255 },
+              },
+            },
+          },
+        }
+
+        expect(VacancySubmission.count).to eq(1)
+        expect(VacancySubmission.last.draft_data['units'].first).not_to have_key('housing_attributes')
+        expect(VacancySubmission.holding_housing_attribute_definition(rent.id)).to be_empty
+      end
     end
 
     context 'with missing required fields' do
