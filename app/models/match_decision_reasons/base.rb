@@ -11,6 +11,12 @@ module MatchDecisionReasons
     CLIENT_REJECTED = 2
     PROVIDER_REJECTED = 3
 
+    OTHER_NAME = 'Other'
+    VACANCY_FILLED_NAME = 'Vacancy filled by other client'
+    CLIENT_HOUSED_ELSEWHERE_NAME = 'Client received another housing opportunity'
+    # Code finds these reasons by name, so a rename breaks it. Add any new name lookup here.
+    LOCKED_NAMES = [OTHER_NAME, VACANCY_FILLED_NAME, CLIENT_HOUSED_ELSEWHERE_NAME].freeze
+
     self.table_name = 'match_decision_reasons'
     acts_as_paranoid
 
@@ -24,6 +30,11 @@ module MatchDecisionReasons
     end
 
     validates :name, presence: true
+    validate :locked_name_unchanged, on: :update
+
+    def name_locked?
+      persisted? && name_in_database.in?(LOCKED_NAMES)
+    end
 
     def title
       name
@@ -37,7 +48,13 @@ module MatchDecisionReasons
     end
 
     def other?
-      name == 'Other'
+      name == OTHER_NAME
+    end
+
+    private def locked_name_unchanged
+      return unless name_changed? && name_locked?
+
+      errors.add(:name, 'cannot be changed because the application looks up this reason by name')
     end
   end
 end
