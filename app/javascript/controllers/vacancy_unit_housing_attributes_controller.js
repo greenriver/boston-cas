@@ -11,8 +11,9 @@ const MARKER_SELECTOR = '[data-vacancy-unit-housing-attributes-target="marker"]'
 
 // Per unit card: hides housing attribute fields that do not apply to the
 // selected building, shows a required mark on fields whose Required when
-// rules fit, and keeps the "(not applicable)" suffix on held fields current. The server decides; this only marks. select2 announces changes
-// with a jQuery-triggered `change`, which native listeners never receive.
+// rules fit, and keeps the "(not applicable)" suffix on held fields current.
+// The server decides; this only marks. select2 announces changes with a
+// jQuery-triggered `change`, which native listeners never receive.
 export default class extends Controller {
   static targets = ['field', 'group']
 

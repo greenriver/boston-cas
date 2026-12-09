@@ -1162,6 +1162,8 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     end
 
     context 'when approval fails' do
+      render_views
+
       it 'surfaces a RecordInvalid as a flash alert and rolls back the status' do
         # Drive a real approval failure (no stubbing): a unit whose building can't
         # be found makes Approval raise RecordInvalid, so this exercises the real
@@ -1186,19 +1188,23 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         expect(submission.reload.status).to eq('awaiting_approval')
       end
 
-      it 'shows an unparsable ready date as escaped text in the alert' do
+      it 'shows an unparsable ready date in the alert, escaped once on the page' do
         submission.units = [submission.units.first.merge('date_ready' => '<b>soon</b>')]
         submission.save!
 
         post :approve, params: { id: submission.id }
 
         expect(flash[:alert]).to include('is not a valid ready date')
-        expect(flash[:alert]).to include('&lt;b&gt;soon&lt;/b&gt;')
-        expect(flash[:alert]).not_to include('<b>')
+        expect(flash[:alert]).to include('<b>soon</b>')
         expect(submission.reload.status).to eq('awaiting_approval')
+
+        get :show, params: { id: submission.id }
+
+        expect(response.body).to include('&lt;b&gt;soon&lt;/b&gt;')
+        expect(response.body).not_to include('&amp;lt;')
       end
 
-      it 'names the attribute and escapes the message when a housing attribute is invalid' do
+      it 'names the attribute when a housing attribute is invalid' do
         allow(VacancySubmission).to receive(:visible_by).and_return(instance_double(ActiveRecord::Relation, find: submission))
         allow(submission).to receive(:approve!).and_raise(HousingAttributes::Apply::Invalid.new('Furniture <b>x</b> is retired'))
 
@@ -1206,7 +1212,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
 
         expect(response).to redirect_to(vacancy_submission_path(submission))
         expect(flash[:alert]).to include('Furniture')
-        expect(flash[:alert]).to include('&lt;b&gt;')
+        expect(flash[:alert]).to include('Furniture <b>x</b> is retired')
         expect(flash[:alert]).not_to include('unexpected error')
         expect(submission.reload.status).to eq('awaiting_approval')
       end

@@ -17,10 +17,14 @@
       .d-flex.flex-wrap.gap-3
         - group_definitions.each do |definition|
           - held = held_definition_ids.include?(definition.id)
+          - held_active = held && definition.active?
           - suffix = held && !definition.active? ? ' (retired)' : ''
-          - not_applicable_tag = held && definition.active? ? content_tag(:span, ' (not applicable)', hidden: definition.applies_to?(unit_context), data: { 'vacancy-unit-housing-attributes-target' => 'notApplicable' }) : nil
-          - held_data = held && definition.active? ? { own_building_ids: definition.building_ids_for_vacancy.to_json, not_applicable_other: (!definition.applies_to?(unit_context, ignore: ['building_id'])).to_json } : {}
-          - field_data = { 'vacancy-unit-housing-attributes-target' => 'field', definition_id: definition.id, building_ids: (held ? [] : definition.building_ids_for_vacancy).to_json, required_rules: vacancy_required_rules(definition, unit_context).to_json }.merge(held_data)
+          - own_building_ids = definition.building_ids_for_vacancy
+          - not_applicable_other = held_active && !definition.applies_to?(unit_context, ignore: ['building_id'])
+          - outside_building = own_building_ids.any? && !own_building_ids.include?(unit_context['building_id'].to_s)
+          - not_applicable_tag = held_active ? content_tag(:span, ' (not applicable)', hidden: !(not_applicable_other || outside_building), data: { 'vacancy-unit-housing-attributes-target' => 'notApplicable' }) : nil
+          - held_data = held_active ? { own_building_ids: own_building_ids.to_json, not_applicable_other: not_applicable_other.to_json } : {}
+          - field_data = { 'vacancy-unit-housing-attributes-target' => 'field', definition_id: definition.id, building_ids: (held ? [] : own_building_ids).to_json, required_rules: vacancy_required_rules(definition, unit_context).to_json }.merge(held_data)
           - field_id = "unit_#{index}_housing_attribute_#{definition.id}"
           - if definition.list?
             - selected_value_ids = selected_pairs.select { |definition_id, _| definition_id == definition.id }.map(&:last)
