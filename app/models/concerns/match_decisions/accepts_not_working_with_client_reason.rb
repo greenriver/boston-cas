@@ -4,6 +4,8 @@
 # License detail: https://github.com/greenriver/boston-cas/blob/stable/LICENSE.md
 ###
 
+# frozen_string_literal: true
+
 module MatchDecisions
   module AcceptsNotWorkingWithClientReason
     extend ActiveSupport::Concern
@@ -13,12 +15,7 @@ module MatchDecisions
     end
 
     def step_not_working_with_client_reasons
-      [
-        'Barred from working with agency',
-        'Hospitalized',
-        'Don’t know / disappeared',
-        'Incarcerated',
-      ]
+      MatchDecisionReasons::Base::NOT_WORKING_WITH_CLIENT_NAMES
     end
 
     def not_working_with_client_reasons

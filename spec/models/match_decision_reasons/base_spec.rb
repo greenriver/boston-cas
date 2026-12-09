@@ -18,6 +18,19 @@ RSpec.describe MatchDecisionReasons::Base, type: :model do
       expect(reason.reload.name).to eq('Vacancy filled by other client')
     end
 
+    it 'rejects a new name for a reason offered as a not-working-with-client choice' do
+      reason = create(:match_decision_reason, name: 'Hospitalized')
+
+      expect(reason.update(name: 'In hospital')).to be(false)
+      expect(reason.reload.name).to eq('Hospitalized')
+    end
+
+    it 'locks every name offered as a not-working-with-client choice' do
+      decision = MatchDecisions::MatchRecommendationShelterAgency.new
+
+      expect(described_class::LOCKED_NAMES).to include(*decision.step_not_working_with_client_reasons)
+    end
+
     it 'allows other attribute changes on a reason with a locked name' do
       reason = create(:match_decision_reason, name: 'Vacancy filled by other client', active: true)
 

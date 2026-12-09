@@ -14,8 +14,15 @@ module MatchDecisionReasons
     OTHER_NAME = 'Other'
     VACANCY_FILLED_NAME = 'Vacancy filled by other client'
     CLIENT_HOUSED_ELSEWHERE_NAME = 'Client received another housing opportunity'
+    # Must match the seed CSV exactly, including the curly apostrophe in "Don’t".
+    NOT_WORKING_WITH_CLIENT_NAMES = [
+      'Barred from working with agency',
+      'Hospitalized',
+      'Don’t know / disappeared',
+      'Incarcerated',
+    ].freeze
     # Code finds these reasons by name, so a rename breaks it. Add any new name lookup here.
-    LOCKED_NAMES = [OTHER_NAME, VACANCY_FILLED_NAME, CLIENT_HOUSED_ELSEWHERE_NAME].freeze
+    LOCKED_NAMES = [OTHER_NAME, VACANCY_FILLED_NAME, CLIENT_HOUSED_ELSEWHERE_NAME, *NOT_WORKING_WITH_CLIENT_NAMES].freeze
 
     self.table_name = 'match_decision_reasons'
     acts_as_paranoid
