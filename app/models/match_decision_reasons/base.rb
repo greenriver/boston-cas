@@ -37,6 +37,8 @@ module MatchDecisionReasons
     end
 
     validates :name, presence: true
+    # Lookups use find_by(name:), which skips deleted rows and returns any one match.
+    validates :name, uniqueness: { conditions: -> { where(deleted_at: nil) } }, if: -> { will_save_change_to_name? && name.in?(LOCKED_NAMES) }
     validate :locked_name_unchanged, on: :update
 
     def name_locked?

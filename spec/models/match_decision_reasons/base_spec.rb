@@ -46,6 +46,40 @@ RSpec.describe MatchDecisionReasons::Base, type: :model do
     end
   end
 
+  describe 'locked name uniqueness' do
+    let!(:original) { create(:match_decision_reason, name: described_class::VACANCY_FILLED_NAME) }
+
+    it 'rejects a new reason that takes a locked name another reason already has' do
+      copy = build(:match_decision_reason, name: described_class::VACANCY_FILLED_NAME)
+
+      expect(copy.save).to be(false)
+      expect(copy.errors[:name]).to contain_exactly('has already been taken')
+      expect(described_class.where(name: described_class::VACANCY_FILLED_NAME)).to contain_exactly(original)
+    end
+
+    it 'rejects renaming a reason to a locked name another reason already has' do
+      reason = create(:match_decision_reason, name: 'Client Deceased')
+
+      expect(reason.update(name: described_class::VACANCY_FILLED_NAME)).to be(false)
+      expect(reason.errors[:name]).to contain_exactly('has already been taken')
+      expect(reason.reload.name).to eq('Client Deceased')
+    end
+
+    it 'allows a locked name when the only other reason with it is deleted' do
+      original.destroy
+      copy = build(:match_decision_reason, name: described_class::VACANCY_FILLED_NAME)
+
+      expect(copy.save).to be(true)
+    end
+
+    it 'allows a duplicate of a name that is not locked' do
+      create(:match_decision_reason, name: 'Client Deceased')
+      copy = build(:match_decision_reason, name: 'Client Deceased')
+
+      expect(copy.save).to be(true)
+    end
+  end
+
   describe '#name_locked?' do
     it 'is true for a saved reason with each name the application looks up' do
       described_class::LOCKED_NAMES.each do |name|
