@@ -53,7 +53,7 @@ module Admin
     end
 
     private def group_params
-      params.require(:housing_attribute_group).permit(:name, :sort_order)
+      params.require(:housing_attribute_group).permit(:name, :sort_order, :vacancy_placement)
     end
   end
 end

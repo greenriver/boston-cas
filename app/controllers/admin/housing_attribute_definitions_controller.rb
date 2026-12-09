@@ -64,11 +64,13 @@ module Admin
     end
 
     private def save_definition
+      @posted_required_when_rules = required_when_rule_params
       HousingAttributeDefinition.transaction do
         @definition.assign_attributes(definition_params)
         raise ActiveRecord::Rollback unless @definition.save
 
         @definition.sync_applicabilities!(applicability_params) if applicability_params
+        @definition.sync_required_when_rules!(required_when_rule_params) if required_when_rule_params
         true
       end || false
     rescue ActiveRecord::RecordInvalid => e
@@ -80,6 +82,22 @@ module Admin
       permitted = [:name, :group_id, :sort_order, :active, { definition_values_attributes: [:id, :value, :sort_order, :active] }]
       permitted << :value_type if @definition.new_record?
       params.require(:housing_attribute_definition).permit(*permitted)
+    end
+
+    # Nil when the Required when section was not posted, so the rules stay as
+    # they are. Rows are read in key order; each row permits only the rule fields.
+    private def required_when_rule_params
+      return @required_when_rule_params if defined?(@required_when_rule_params)
+
+      attributes = params.require(:housing_attribute_definition)
+      @required_when_rule_params = if attributes[:required_when_rules_posted].blank?
+        nil
+      else
+        raw = attributes[:required_when_rules]
+        rows = raw.respond_to?(:keys) ? raw.keys.sort_by(&:to_i).map { |key| raw[key] } : []
+        permitted = [:trigger_definition_id, :trigger_value_id, { match_route_ids: [], program_types: [], building_ids: [] }]
+        rows.select { |row| row.respond_to?(:permit) }.map { |row| row.permit(*permitted).to_h }
+      end
     end
 
     private def applicability_params

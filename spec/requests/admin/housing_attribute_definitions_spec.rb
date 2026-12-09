@@ -114,6 +114,213 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
       expect(response_page.text).to include('Deactivate a value to stop offering it.')
     end
 
+    describe 'Vacancy Submissions section' do
+      let!(:subsidy) { create(:housing_attribute_definition, name: 'Rental Subsidy Type', group: unit_group, value_type: 'list') }
+      let!(:none_value) { create(:housing_attribute_definition_value, definition: subsidy, value: 'None') }
+      let!(:section_8) { create(:housing_attribute_definition_value, definition: subsidy, value: 'Section 8') }
+      let!(:amount) { create(:housing_attribute_definition, :free_text, name: 'Rental Amount', group: unit_group) }
+      let(:other_route) { create(:provider_route) }
+
+      def rules_of(definition)
+        definition.required_when_rules.reload.map do |rule|
+          [rule.match_route_ids, rule.program_types, rule.building_ids, rule.trigger_definition_id, rule.trigger_value_id]
+        end
+      end
+
+      def patch_rules(definition, rules, extra = {})
+        patch admin_housing_attribute_definition_path(definition), params: {
+          housing_attribute_definition: { required_when_rules_posted: '1', required_when_rules: rules }.merge(extra),
+        }
+      end
+
+      def route_select(index)
+        page.at_css("select[name='housing_attribute_definition[required_when_rules][#{index}][match_route_ids][]']")
+      end
+
+      it 'saves a building applicability' do
+        building = create(:building)
+        patch admin_housing_attribute_definition_path(amount), params: { housing_attribute_definition: { applicabilities: { building_id: [building.id.to_s] } } }
+
+        expect(response).to redirect_to(admin_housing_attribute_definitions_path)
+        expect(amount.applicabilities.where(field: 'building_id').pluck(:value)).to eq([building.id.to_s])
+      end
+
+      it 'offers every building under Applies to, with the current one selected' do
+        building = create(:building, name: 'Elm House')
+        create(:building, name: 'Oak House')
+        create(:housing_attribute_applicability, definition: amount, field: 'building_id', value: building.id.to_s)
+        get edit_admin_housing_attribute_definition_path(amount)
+
+        select = page.at_css("select.select2[multiple][name='housing_attribute_definition[applicabilities][building_id][]']")
+        expect(select.css('option').map(&:text)).to eq(['Elm House', 'Oak House'])
+        expect(select.css('option[selected]').map(&:text)).to eq(['Elm House'])
+        expect(page.css('h2').map { _1.text.strip }).to include('Vacancy Submissions')
+        expect(page.css('h3').map { _1.text.strip }).to include('Applies to', 'Required when')
+      end
+
+      it 'saves a required when rule' do
+        create(:housing_attribute_applicability, definition: amount, field: 'match_route_id', value: route.id.to_s)
+        building = create(:building)
+        patch_rules(amount, { '0' => {
+                      match_route_ids: ['', route.id.to_s], program_types: [''], building_ids: [building.id.to_s],
+                      trigger_definition_id: subsidy.id.to_s, trigger_value_id: none_value.id.to_s
+                    } })
+
+        expect(response).to redirect_to(admin_housing_attribute_definitions_path)
+        expect(rules_of(amount)).to eq([[[route.id.to_s], [], [building.id.to_s], subsidy.id, none_value.id]])
+      end
+
+      it 'keeps rules when the section is not posted' do
+        create(:housing_attribute_required_rule, definition: amount, program_types: ['Project-Based'])
+        patch admin_housing_attribute_definition_path(amount), params: { housing_attribute_definition: { name: 'Rental Amount Due' } }
+
+        expect(amount.reload.name).to eq('Rental Amount Due')
+        expect(rules_of(amount)).to eq([[[], ['Project-Based'], [], nil, nil]])
+      end
+
+      it 'clears the rules when the section is posted empty' do
+        create(:housing_attribute_required_rule, definition: amount, program_types: ['Project-Based'])
+        patch admin_housing_attribute_definition_path(amount), params: { housing_attribute_definition: { required_when_rules_posted: '1' } }
+
+        expect(response).to redirect_to(admin_housing_attribute_definitions_path)
+        expect(amount.required_when_rules.reload).to be_empty
+      end
+
+      it 'saves rules on create, after the definition exists' do
+        expect do
+          post admin_housing_attribute_definitions_path, params: { housing_attribute_definition: {
+            name: 'Deposit', group_id: unit_group.id, value_type: 'text', required_when_rules_posted: '1',
+            required_when_rules: { '0' => { program_types: ['Project-Based'] } }
+          } }
+        end.to change(HousingAttributeRequiredRule, :count).by(1)
+
+        expect(HousingAttributeDefinition.find_by!(name: 'Deposit').required_when_rules.first.program_types).to eq(['Project-Based'])
+      end
+
+      it 're-renders the posted rule with its error' do
+        create(:housing_attribute_applicability, definition: amount, field: 'match_route_id', value: route.id.to_s)
+        stored = create(:housing_attribute_required_rule, definition: amount, match_route_ids: [route.id.to_s])
+        other_route
+        patch_rules(amount, { '0' => { match_route_ids: [other_route.id.to_s] } }, applicabilities: { match_route_id: [route.id.to_s], program_type: ['Project-Based'] })
+
+        expect(response).to have_http_status(:ok)
+        expect(page.text).to include("Required when rule 1: #{other_route.title} is not in Applies to")
+        expect(route_select(0).css('option[selected]').map { _1['value'] }).to eq([other_route.id.to_s])
+        expect(applicability_pairs(amount)).to eq([['match_route_id', route.id.to_s]])
+        expect(amount.required_when_rules.reload.map(&:id)).to eq([stored.id])
+      end
+
+      it 're-renders posted rule rows with position indexes' do
+        patch_rules(amount, { '999' => { match_route_ids: [other_route.id.to_s, 'bad'] } })
+
+        expect(response).to have_http_status(:ok)
+        expect(route_select(0).css('option[selected]').map { _1['value'] }).to eq([other_route.id.to_s])
+        expect(page.css("select[name*='[required_when_rules][999]']")).to be_empty
+      end
+
+      it 'shows no Required when section for a value-less attribute' do
+        plain = create(:housing_attribute_definition, name: 'Plain', group: unit_group)
+        get edit_admin_housing_attribute_definition_path(plain)
+        expect(response.body).not_to include('Required when')
+
+        get edit_admin_housing_attribute_definition_path(subsidy)
+        expect(response.body).to include('Vacancy Submissions')
+        expect(response.body).to include('Required when')
+      end
+
+      it 'renders the new-rule template with the rule index placeholder in every field name' do
+        get edit_admin_housing_attribute_definition_path(amount)
+
+        template = Nokogiri::HTML(page.at_css('template#housing-attribute-rule-template').inner_html)
+        names = template.css('select, input').map { _1['name'] }.compact
+        expect(names).to include('housing_attribute_definition[required_when_rules][__RULE_INDEX__][match_route_ids][]',
+                                 'housing_attribute_definition[required_when_rules][__RULE_INDEX__][trigger_definition_id]')
+        expect(names.grep_v(/__RULE_INDEX__/)).to be_empty
+        expect(page.at_css("input[type=hidden][name='housing_attribute_definition[required_when_rules_posted]'][value='1']")).not_to be_nil
+      end
+
+      it 'offers other active attributes as triggers, plus a retired current trigger, and tags values with their attribute' do
+        retired = create(:housing_attribute_definition, :inactive, name: 'Old Trigger', group: unit_group)
+        create(:housing_attribute_definition, :inactive, name: 'Unrelated Retired', group: unit_group)
+        retired_value = create(:housing_attribute_definition_value, definition: subsidy, value: 'Voucher', active: false)
+        create(:housing_attribute_required_rule, definition: amount, trigger_definition: retired)
+        get edit_admin_housing_attribute_definition_path(amount)
+
+        row_select = ->(field) { page.at_css("select[name='housing_attribute_definition[required_when_rules][0][#{field}]']") }
+        trigger_labels = row_select.call('trigger_definition_id').css('option').map(&:text)
+        expect(trigger_labels).to include('Any time', 'Rental Subsidy Type', 'Old Trigger (retired)')
+        expect(trigger_labels).not_to include('Rental Amount', 'Unrelated Retired')
+        value_options = row_select.call('trigger_value_id').css('option')
+        expect(value_options.first.text).to eq('Any value')
+        tagged = value_options.to_h { [_1.text, _1['data-definition-id']] }
+        expect(tagged).to include('None' => subsidy.id.to_s, 'Section 8' => subsidy.id.to_s, 'Voucher (retired)' => subsidy.id.to_s)
+        expect(retired_value.reload.active).to be(false)
+      end
+
+      it 'ignores a definition_id posted in a rule row' do
+        patch_rules(amount, { '0' => { program_types: ['Project-Based'], definition_id: subsidy.id.to_s } })
+
+        expect(response).to redirect_to(admin_housing_attribute_definitions_path)
+        expect(amount.required_when_rules.reload.size).to eq(1)
+        expect(subsidy.required_when_rules.reload).to be_empty
+      end
+
+      it 'ignores a hash posted as a rule array' do
+        patch_rules(amount, { '0' => { match_route_ids: { 'x' => route.id.to_s }, program_types: ['Project-Based'] } })
+
+        expect(response).to have_http_status(:found)
+        expect(rules_of(amount)).to eq([[[], ['Project-Based'], [], nil, nil]])
+      end
+
+      it 're-renders when a rule names a deleted attribute' do
+        create(:housing_attribute_required_rule, definition: amount, program_types: ['Project-Based'])
+        subsidy.destroy
+        patch_rules(amount, { '0' => { program_types: ['Tenant-Based'], trigger_definition_id: subsidy.id.to_s } })
+
+        expect(response).to have_http_status(:ok)
+        expect(page.text).to include('must be an existing attribute')
+        expect(rules_of(amount)).to eq([[[], ['Project-Based'], [], nil, nil]])
+      end
+
+      it 're-renders when a rule trigger is not an id' do
+        patch_rules(amount, { '0' => { program_types: ['Tenant-Based'], trigger_definition_id: 'abc' } })
+
+        expect(response).to have_http_status(:ok)
+        expect(amount.required_when_rules.reload).to be_empty
+      end
+
+      it 'rejects an empty rule and leaves existing rules unchanged' do
+        create(:housing_attribute_required_rule, definition: amount, program_types: ['Project-Based'])
+        patch_rules(amount, { '0' => { match_route_ids: [''] } })
+
+        expect(response).to have_http_status(:ok)
+        expect(page.text).to include('Required when rule 1: choose at least one match route, program type, building or attribute')
+        expect(rules_of(amount)).to eq([[[], ['Project-Based'], [], nil, nil]])
+      end
+
+      it 'escapes names in the Required when section and its error' do
+        create(:housing_attribute_definition, :free_text, name: '<b>x</b>', group: unit_group)
+        allowed = create(:building, name: 'Allowed')
+        outside = create(:building, name: '<i>outside</i>')
+        create(:housing_attribute_applicability, definition: amount, field: 'building_id', value: allowed.id.to_s)
+        patch_rules(amount, { '0' => { building_ids: [outside.id.to_s] } }, applicabilities: { building_id: [allowed.id.to_s] })
+
+        expect(response.body).to include('Required when rule 1: &lt;i&gt;outside&lt;/i&gt; is not in Applies to')
+        expect(response.body).to include('&lt;b&gt;x&lt;/b&gt;')
+        expect(response.body).not_to include('<b>x</b>')
+        expect(response.body).not_to include('<i>outside</i>')
+      end
+
+      it 'refuses to delete an attribute used as a trigger' do
+        create(:housing_attribute_required_rule, definition: amount, trigger_definition: subsidy)
+        delete admin_housing_attribute_definition_path(subsidy)
+
+        expect(response).to redirect_to(edit_admin_housing_attribute_definition_path(subsidy))
+        expect(flash[:alert]).to eq('This attribute is used in a Required when rule on Rental Amount, so it cannot be deleted.')
+        expect(HousingAttributeDefinition.find_by(id: subsidy.id)).to eq(subsidy)
+      end
+    end
+
     describe 'DELETE destroy' do
       let!(:definition) { create(:housing_attribute_definition, name: 'Rent', group: unit_group) }
       let(:in_use_message) { 'This attribute is still held by a building, unit (including deleted units) or vacancy submission, so it cannot be deleted.' }

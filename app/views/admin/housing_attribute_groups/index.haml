@@ -20,6 +20,7 @@
             %th Name
             %th Sort order
             %th Attributes
+            %th Placement
             %th Actions
         %tbody
           - @groups.each do |group|
@@ -28,6 +29,7 @@
               %td.text-break= link_to group.name, edit_admin_housing_attribute_group_path(group)
               %td= group.sort_order
               %td= count
+              %td= group.vacancy_placement_label
               %td
                 = link_to edit_admin_housing_attribute_group_path(group), class: ['btn', 'btn-sm', 'btn-secondary'] do
                   %span.icon-pencil

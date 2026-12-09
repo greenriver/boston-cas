@@ -119,5 +119,51 @@ RSpec.describe 'Admin::HousingAttributeGroups', type: :request do
       expect(flash[:alert]).to eq('Unit has attributes and cannot be deleted.')
       expect(HousingAttributeGroup.find_by(id: group.id)).to eq(group)
     end
+
+    describe 'vacancy placement' do
+      it 'saves the vacancy placement' do
+        patch admin_housing_attribute_group_path(group), params: { housing_attribute_group: { vacancy_placement: 'above_details' } }
+
+        expect(response).to redirect_to(admin_housing_attribute_groups_path)
+        expect(group.reload.vacancy_placement).to eq('above_details')
+      end
+
+      it 'offers both placements under a Vacancy Submissions heading, selecting the current one' do
+        group.update!(vacancy_placement: 'above_details')
+        get edit_admin_housing_attribute_group_path(group)
+
+        expect(page.css('h2').map { _1.text.strip }).to include('Vacancy Submissions')
+        select = page.at_css("select[name='housing_attribute_group[vacancy_placement]']")
+        expect(select.css('option').map { [_1.text, _1['value']] }).to eq([['Above Unit Details', 'above_details'], ['Below Unit Details', 'below_details']])
+        expect(select.css('option[selected]').map { _1['value'] }).to eq(['above_details'])
+      end
+
+      it 'lists each group placement' do
+        group.update!(vacancy_placement: 'above_details')
+        other = create(:housing_attribute_group, name: 'Other', sort_order: 30)
+        get admin_housing_attribute_groups_path
+
+        expect(page.css('thead th').map { _1.text.strip }).to include('Placement')
+        placement_for = ->(name) { page.css('tbody tr').find { _1.at_css('td').text.strip == name }.text }
+        expect(placement_for.call(group.name)).to include('Above Unit Details')
+        expect(placement_for.call(other.name)).to include('Below Unit Details')
+        expect(placement_for.call(other.name)).not_to include('Above Unit Details')
+      end
+
+      it 'rejects an unknown placement and creates nothing' do
+        expect do
+          post admin_housing_attribute_groups_path, params: { housing_attribute_group: { name: 'Sideways', sort_order: '5', vacancy_placement: 'sideways' } }
+        end.not_to change(HousingAttributeGroup, :count)
+
+        expect(response).to have_http_status(:ok)
+      end
+
+      it 'leaves the placement unchanged when an update with an unknown placement fails' do
+        patch admin_housing_attribute_group_path(group), params: { housing_attribute_group: { vacancy_placement: 'sideways' } }
+
+        expect(response).to have_http_status(:ok)
+        expect(group.reload.vacancy_placement).to eq('below_details')
+      end
+    end
   end
 end
