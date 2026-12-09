@@ -164,6 +164,16 @@ RSpec.describe HousingAttributeDefinitions::LegacyImport do
     expect(unit_hash.keys).not_to include('shared_spaces', 'amenities', 'attributes')
   end
 
+  it 'strips the legacy keys from a voucher draft and writes no housing_attributes' do
+    submission = create(:vacancy_submission)
+    legacy_unit = { 'uid' => 'v1', 'name' => 'V-1', 'shared_spaces' => ['Kitchen'], 'attributes' => [{ 'name' => 'Utilities', 'value' => 'Heat' }] }
+    submission.update_column(:draft_data, submission.draft_data.merge('is_voucher' => true, 'units' => [legacy_unit]))
+
+    described_class.new.call
+
+    expect(submission.reload.draft_data['units']).to eq([{ 'uid' => 'v1', 'name' => 'V-1' }])
+  end
+
   it 'creates nothing on a second run' do
     legacy(housingable: unit, name: 'Utilities', value: 'Heat', include_value: true)
     described_class.new.call

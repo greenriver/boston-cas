@@ -79,8 +79,20 @@ RSpec.describe 'Admin::HousingAttributeGroups', type: :request do
       post admin_housing_attribute_groups_path, params: { housing_attribute_group: { name: 'Amenities', sort_order: '' } }
 
       expect(response).to have_http_status(:ok)
-      expect(page.text).to include('is not a number')
+      expect(page.at_css('.housing_attribute_group_sort_order').text).to include("can't be blank")
+      expect(page.text).not_to include('is not a number')
       expect(HousingAttributeGroup.find_by(name: 'Amenities')).to be_nil
+    end
+
+    it 'marks Sort order required and keeps the submit label as the disable-with text on new and edit' do
+      get new_admin_housing_attribute_group_path
+      submit = page.at_css('input[type=submit]')
+      expect([submit['value'], submit['data-disable-with']]).to eq(['Create Group', 'Create Group'])
+      expect(page.at_css('.housing_attribute_group_sort_order label').text).to include('*')
+
+      get edit_admin_housing_attribute_group_path(group)
+      submit = Nokogiri::HTML(response.body).at_css('input[type=submit]')
+      expect([submit['value'], submit['data-disable-with']]).to eq(['Save', 'Save'])
     end
 
     it 're-renders with an error and creates nothing when Sort order is out of range' do

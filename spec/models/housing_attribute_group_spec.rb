@@ -14,7 +14,8 @@ RSpec.describe HousingAttributeGroup do
   end
 
   it 'requires an integer sort order' do
-    expect(build(:housing_attribute_group, sort_order: nil).tap(&:valid?).errors[:sort_order]).to include('is not a number')
+    expect(build(:housing_attribute_group, sort_order: nil).tap(&:valid?).errors[:sort_order]).to eq(["can't be blank"])
+    expect(build(:housing_attribute_group, sort_order: 'abc').tap(&:valid?).errors[:sort_order]).to eq(['is not a number'])
     expect(build(:housing_attribute_group, sort_order: 1.5).tap(&:valid?).errors[:sort_order]).to include('must be an integer')
   end
 

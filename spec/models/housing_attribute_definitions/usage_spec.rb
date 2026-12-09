@@ -15,10 +15,11 @@ RSpec.describe HousingAttributeDefinitions::Usage do
   let(:two) { definition.definition_values.find_by!(value: 'Two') }
   let(:building) { create(:building, name: 'Maple Court') }
   let(:unit) { create(:unit, name: 'A1', building: building) }
+  let(:other_building) { create(:building, name: 'Elm House') }
 
-  def draft_with(definition_pairs)
+  def draft_with(definition_pairs, building_id: nil)
     create(:vacancy_submission).tap do |vs|
-      units = [{ 'name' => 'Voucher 1' }, { 'housing_attributes' => definition_pairs }]
+      units = [{ 'name' => 'Voucher 1', 'building_id' => other_building.id.to_s }, { 'building_id' => building_id, 'housing_attributes' => definition_pairs }]
       vs.update_column(:draft_data, vs.draft_data.merge('units' => units))
     end
   end
@@ -75,6 +76,31 @@ RSpec.describe HousingAttributeDefinitions::Usage do
     expect(entries.first.values).to eq([two])
   end
 
+  it 'lists the distinct buildings of the submission units holding the definition, by name' do
+    pair = { 'definition_id' => definition.id, 'definition_value_id' => one.id }
+    zed = create(:building, name: 'Zed Tower')
+    holding = create(:vacancy_submission)
+    units = [
+      { 'building_id' => zed.id, 'housing_attributes' => [pair] },
+      { 'building_id' => building.id.to_s, 'housing_attributes' => [pair] },
+      { 'building_id' => building.id, 'housing_attributes' => [pair] },
+      { 'building_id' => other_building.id, 'housing_attributes' => [{ 'definition_id' => other.id }] },
+      { 'housing_attributes' => [pair] },
+    ]
+    holding.update_column(:draft_data, holding.draft_data.merge('units' => units))
+
+    entries = described_class.new(definition).entries
+
+    expect(entries.map { [_1.record, _1.buildings] }).to eq([[holding, [building, zed]]])
+  end
+
+  it 'has no buildings for a unit or building row' do
+    create(:housing_attribute, housingable: unit, definition: definition, definition_value: one)
+    create(:housing_attribute, housingable: building, definition: definition, definition_value: one)
+
+    expect(described_class.new(definition).entries.map(&:buildings)).to eq([[], []])
+  end
+
   it 'counts the same records in .counts as the per-definition lists, a submission with two pairs once' do
     create(:housing_attribute, housingable: unit, definition: definition, definition_value: one)
     create(:housing_attribute, housingable: unit, definition: definition, definition_value: two)
@@ -107,10 +133,15 @@ RSpec.describe HousingAttributeDefinitions::Usage do
       b = create(:building, name: "B #{name}")
       u = create(:unit, name: "U #{name}", building: b)
       [b, u].each { |housingable| create(:housing_attribute, housingable: housingable, definition: definition, definition_value: one) }
-      draft_with([{ 'definition_id' => definition.id, 'definition_value_id' => two.id }])
+      draft_with([{ 'definition_id' => definition.id, 'definition_value_id' => two.id }], building_id: b.id)
     end
     add_records.call('first')
-    load_entries = -> { described_class.new(definition).entries.to_a.each { |entry| entry.record.building if entry.type == 'Unit' } }
+    load_entries = -> {
+      described_class.new(definition).entries.to_a.each do |entry|
+        entry.record.building if entry.type == 'Unit'
+        entry.buildings.map(&:name)
+      end
+    }
     baseline = query_count(&load_entries)
 
     add_records.call('second')
@@ -125,10 +156,15 @@ RSpec.describe HousingAttributeDefinitions::Usage do
       b = create(:building, name: "B #{name}")
       u = create(:unit, name: "U #{name}", building: b)
       [b, u].each { |housingable| create(:housing_attribute, housingable: housingable, definition: rent, text_value: "$#{name}") }
-      draft_with([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => "$#{name}" }])
+      draft_with([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => "$#{name}" }], building_id: b.id)
     end
     add_records.call('first')
-    load_entries = -> { described_class.new(rent).entries.to_a.each { |entry| entry.record.building if entry.type == 'Unit' } }
+    load_entries = -> {
+      described_class.new(rent).entries.to_a.each do |entry|
+        entry.record.building if entry.type == 'Unit'
+        entry.buildings.map(&:name)
+      end
+    }
     baseline = query_count(&load_entries)
 
     add_records.call('second')

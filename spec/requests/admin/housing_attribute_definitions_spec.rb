@@ -92,6 +92,14 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
       expect(response_page.at_css("a[href='#{admin_housing_attribute_groups_path}']")).not_to be_nil
     end
 
+    it 'marks Sort order required and keeps the submit label as the disable-with text' do
+      get new_admin_housing_attribute_definition_path
+      submit = response_page.at_css('input[type=submit]')
+
+      expect([submit['value'], submit['data-disable-with']]).to eq(['Create Housing Attribute', 'Create Housing Attribute'])
+      expect(response_page.at_css('.housing_attribute_definition_sort_order label').text).to include('*')
+    end
+
     it 'renders the values section hidden for a new attribute, and only for list types on edit' do
       get new_admin_housing_attribute_definition_path
       expect(response_page.at_css('#housing-attribute-values-section')['class']).to include('d-none')
@@ -319,7 +327,8 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         post admin_housing_attribute_definitions_path, params: { housing_attribute_definition: { name: 'Rent', group_id: unit_group.id, value_type: 'text', sort_order: '' } }
 
         expect(response).to have_http_status(:ok)
-        expect(page.text).to include('is not a number')
+        expect(page.at_css('.housing_attribute_definition_sort_order').text).to include("can't be blank")
+        expect(page.text).not_to include('is not a number')
         expect(HousingAttributeDefinition.find_by(name: 'Rent')).to be_nil
       end
 
@@ -533,6 +542,53 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
       expect(page.at_css("td.jName a[href='#{vacancy_submission_path(own)}']").text).to eq("Vacancy submission ##{own.id}")
       expect(cells('td.jName')).to include("Vacancy submission ##{other.id}")
       expect(page.at_css("a[href='#{vacancy_submission_path(other)}']")).to be_nil
+    end
+
+    describe 'building cell of a vacancy submission row' do
+      let(:elm) { create(:building, name: 'Elm House') }
+
+      def submission_cell
+        page.css('table.jUsage tbody tr').find { _1.at_css('td.jType').text == 'Vacancy submission' }.at_css('td.jBuilding')
+      end
+
+      def holding_units_in(*buildings)
+        pair = { 'definition_id' => definition.id, 'definition_value_id' => one.id }
+        create(:vacancy_submission, user: user).tap do |vs|
+          units = buildings.map { |b| { 'building_id' => b.id, 'housing_attributes' => [pair] } }
+          vs.update_column(:draft_data, vs.draft_data.merge('units' => units))
+        end
+      end
+
+      it 'links each distinct building when the user may view buildings' do
+        sign_in_with(can_view_buildings: true)
+        holding_units_in(building, elm, building)
+
+        get usage_admin_housing_attribute_definition_path(definition)
+
+        expect(submission_cell.css('a').map { [_1.text, _1['href']] }).to eq([['Elm House', building_path(elm)], ['Maple Court', building_path(building)]])
+      end
+
+      it 'shows building names without links when the user may not view buildings' do
+        sign_in_with
+        holding_units_in(building, elm)
+
+        get usage_admin_housing_attribute_definition_path(definition)
+
+        expect(submission_cell.text.strip).to eq('Elm House, Maple Court')
+        expect(submission_cell.css('a')).to be_empty
+      end
+
+      it 'shows a dash when the holding units have no building' do
+        sign_in_with(can_view_buildings: true)
+        create(:vacancy_submission, user: user).tap do |vs|
+          units = [{ 'housing_attributes' => [{ 'definition_id' => definition.id, 'definition_value_id' => one.id }] }]
+          vs.update_column(:draft_data, vs.draft_data.merge('units' => units))
+        end
+
+        get usage_admin_housing_attribute_definition_path(definition)
+
+        expect(submission_cell.text.strip).to eq('—')
+      end
     end
 
     it 'links an agency colleague submission for a user who can review vacancies' do

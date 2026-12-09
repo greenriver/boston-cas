@@ -58,7 +58,7 @@
 
     .form_actions.text-right
       = link_to 'Cancel', admin_housing_attribute_definitions_path, class: 'btn btn-secondary'
-      = f.button :submit, class: 'btn btn-primary', value: (@definition.persisted? ? 'Save' : 'Create Housing Attribute')
+      = f.button :submit, (@definition.persisted? ? 'Save' : 'Create Housing Attribute'), class: 'btn btn-primary'
 
 :javascript
   (function () {

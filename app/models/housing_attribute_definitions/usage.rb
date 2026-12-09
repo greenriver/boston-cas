@@ -10,7 +10,7 @@ module HousingAttributeDefinitions
   # The buildings, units and vacancy submissions using one housing attribute.
   # A record holding several values of the attribute is one record.
   class Usage
-    Entry = Struct.new(:type, :record, :values, :texts, keyword_init: true)
+    Entry = Struct.new(:type, :record, :values, :texts, :buildings, keyword_init: true)
 
     TYPES = ['Building', 'Unit', 'VacancySubmission'].freeze
     MODELS = { 'Building' => Building, 'Unit' => Unit }.freeze
@@ -62,6 +62,7 @@ module HousingAttributeDefinitions
         'Unit' => attribute_values('Unit', ids_by_type['Unit']),
         'VacancySubmission' => submission_values(records['VacancySubmission'].values),
       }
+      submission_buildings = buildings_by_submission(records['VacancySubmission'].values)
       page_stubs.map do |type, id, _|
         held_here = held[type].fetch(id, [])
         Entry.new(
@@ -69,6 +70,7 @@ module HousingAttributeDefinitions
           record: records[type].fetch(id),
           values: @definition.free_text? ? [] : held_here,
           texts: @definition.free_text? ? held_here : [],
+          buildings: type == 'VacancySubmission' ? submission_buildings.fetch(id, []) : [],
         )
       end
     end
@@ -106,13 +108,28 @@ module HousingAttributeDefinitions
     end
 
     def held_pairs(submission)
+      holding_units(submission).flat_map { |unit| unit_pairs(unit) }
+    end
+
+    def unit_pairs(unit)
+      pairs = unit['housing_attributes']
+      pairs.is_a?(Array) ? pairs.select { |pair| pair.is_a?(Hash) && pair['definition_id'].to_i == @definition.id } : []
+    end
+
+    def holding_units(submission)
       units = submission.draft_data['units']
       return [] unless units.is_a?(Array)
 
-      units.flat_map do |unit|
-        pairs = unit.is_a?(Hash) ? unit['housing_attributes'] : nil
-        pairs.is_a?(Array) ? pairs.select { |pair| pair.is_a?(Hash) && pair['definition_id'].to_i == @definition.id } : []
-      end
+      units.select { |unit| unit.is_a?(Hash) && unit_pairs(unit).any? }
+    end
+
+    def buildings_by_submission(submissions)
+      ids_by_submission = submissions.to_h { |submission| [submission.id, holding_units(submission).filter_map { |unit| unit['building_id'].presence&.to_i }.uniq] }
+      all_ids = ids_by_submission.values.flatten.uniq
+      return {} if all_ids.empty?
+
+      by_id = Building.where(id: all_ids).index_by(&:id)
+      ids_by_submission.transform_values { |ids| ids.filter_map { |id| by_id[id] }.sort_by { |building| [building.name.to_s.downcase, building.id] } }
     end
 
     def sort_texts(texts)

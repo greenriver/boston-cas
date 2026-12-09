@@ -23,7 +23,8 @@ class HousingAttributeDefinition < ApplicationRecord
 
   validates :name, presence: true
   validates :name, uniqueness: { case_sensitive: false, conditions: -> { where(deleted_at: nil) } }
-  validates :sort_order, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 1_000_000 }
+  validates :sort_order, presence: true
+  validates :sort_order, numericality: { allow_nil: true, only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 1_000_000 }
   validates :value_type, inclusion: { in: VALUE_TYPES.keys }
   validate :group_is_live, if: :group_id_changed?
   validate :value_type_unchanged, on: :update

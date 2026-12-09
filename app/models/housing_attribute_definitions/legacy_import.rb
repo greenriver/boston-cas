@@ -201,7 +201,7 @@ module HousingAttributeDefinitions
         draft = submission.draft_data
         next unless draft.is_a?(Hash) && draft['units'].is_a?(Array)
 
-        units = draft['units'].map { |unit| unit.is_a?(Hash) ? rewrite_unit(unit) : unit }
+        units = draft['units'].map { |unit| unit.is_a?(Hash) ? rewrite_unit(unit, voucher: ActiveModel::Type::Boolean.new.cast(draft['is_voucher']) == true) : unit }
         next if units == draft['units']
 
         submission.update_column(:draft_data, draft.merge('units' => units))
@@ -209,8 +209,9 @@ module HousingAttributeDefinitions
       end
     end
 
-    def rewrite_unit(unit)
+    def rewrite_unit(unit, voucher:)
       return unit unless unit.keys.intersect?(LEGACY_UNIT_KEYS)
+      return unit.except(*LEGACY_UNIT_KEYS) if voucher
 
       pairs = Array(unit['housing_attributes'])
       (Array(unit['shared_spaces']) + Array(unit['amenities'])).each do |name|

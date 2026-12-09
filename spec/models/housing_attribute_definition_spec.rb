@@ -148,7 +148,8 @@ RSpec.describe HousingAttributeDefinition, type: :model do
 
   describe 'sort order' do
     it 'requires an integer' do
-      expect(build(:housing_attribute_definition, sort_order: nil).tap(&:valid?).errors[:sort_order]).to include('is not a number')
+      expect(build(:housing_attribute_definition, sort_order: nil).tap(&:valid?).errors[:sort_order]).to eq(["can't be blank"])
+      expect(build(:housing_attribute_definition, sort_order: 'abc').tap(&:valid?).errors[:sort_order]).to eq(['is not a number'])
     end
 
     it 'rejects a value outside 0..1,000,000 instead of raising a range error on save' do

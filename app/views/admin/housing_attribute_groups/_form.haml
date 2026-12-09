@@ -8,4 +8,4 @@
 
     .form_actions.text-right
       = link_to 'Cancel', admin_housing_attribute_groups_path, class: 'btn btn-secondary'
-      = f.button :submit, class: 'btn btn-primary', value: (@group.persisted? ? 'Save' : 'Create Group')
+      = f.button :submit, (@group.persisted? ? 'Save' : 'Create Group'), class: 'btn btn-primary'

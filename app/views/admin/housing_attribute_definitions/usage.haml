@@ -48,7 +48,11 @@
                   - else
                     %td.jType Vacancy submission
                     %td.jName.text-break= link_to_if (can_add_vacancies? || can_review_vacancies?) && @visible_submission_ids.include?(record.id), "Vacancy submission ##{record.id}", vacancy_submission_path(record)
-                    %td.jBuilding.text-break —
+                    %td.jBuilding.text-break
+                      - if entry.buildings.empty?
+                        —
+                      - else
+                        = safe_join(entry.buildings.map { |building| link_to_if can_view_buildings?, building.name, building_path(building) }, ', ')
                   %td.jValues.text-break
                     - if entry.texts.any?
                       = entry.texts.join(', ')

@@ -17,7 +17,7 @@ Attributes are shown under group headings, such as "Funding" or "Amenities". Use
 
 ## Where an Attribute Applies
 
-By default an attribute is offered everywhere. To limit it, choose one or more **Match routes** and/or **Program types**. On vacancy submissions, the attribute is then offered only when the match route and program type both fit. Building and unit screens ignore these limits.
+By default an attribute is offered everywhere. To limit it, choose one or more **Match routes** and/or **Program types**. On vacancy submissions, the attribute is then offered only when the match route and program type both fit. Building and unit screens ignore these limits. Voucher submissions do not take housing attributes.
 
 ## Retiring an Attribute or Value
 

@@ -17,7 +17,8 @@ class HousingAttributeGroup < ApplicationRecord
   normalizes :name, with: lambda(&:strip)
 
   validates :name, presence: true, uniqueness: { case_sensitive: false, conditions: -> { where(deleted_at: nil) } }
-  validates :sort_order, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: MAX_SORT_ORDER }
+  validates :sort_order, presence: true
+  validates :sort_order, numericality: { allow_nil: true, only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: MAX_SORT_ORDER }
 
   scope :ordered, -> { order(:sort_order, Arel.sql('lower(housing_attribute_groups.name)'), :id) }
 

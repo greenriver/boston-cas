@@ -360,6 +360,39 @@ RSpec.describe VacancySubmission, type: :model do
       )
     end
 
+    describe 'housing attributes on voucher submissions' do
+      let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
+      let(:pairs) { [{ 'definition_id' => laundry.id, 'definition_value_id' => nil }] }
+
+      def submission_with(is_voucher:)
+        described_class.new(
+          status: 'awaiting_approval',
+          draft_data: {
+            'program_id' => program.id,
+            'sub_program_id' => (is_voucher ? tenant_based_sub_program : sub_program).id,
+            'is_voucher' => is_voucher,
+            'units' => [{ **unit_details, 'name' => 'V-1', 'building_id' => building.id, 'unit_number' => '1A', 'housing_attributes' => pairs }],
+          },
+        )
+      end
+
+      it 'drops the housing_attributes key from a voucher unit on validation' do
+        vs = submission_with(is_voucher: true)
+
+        vs.valid?
+
+        expect(vs.units.first).not_to have_key('housing_attributes')
+      end
+
+      it 'keeps the pairs on a non-voucher unit' do
+        vs = submission_with(is_voucher: false)
+
+        vs.valid?
+
+        expect(vs.units.first['housing_attributes']).to eq(pairs)
+      end
+    end
+
     describe 'unit housing attributes' do
       let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
       let(:voucher_only) { create(:housing_attribute_definition, name: 'Voucher Only') }
