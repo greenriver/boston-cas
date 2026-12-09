@@ -99,6 +99,21 @@ RSpec.describe HousingAttributeDefinition, type: :model do
         expect(anywhere.building_ids_for_vacancy).to eq([])
       end
     end
+
+    describe '#sync_applicabilities!' do
+      it 'loads the building ids once however many buildings are synced' do
+        buildings = create_list(:building, 3)
+        building_selects = 0
+        counter = ->(*, payload) { building_selects += 1 if payload[:sql].match?(/SELECT "buildings"\."id" FROM "buildings"/) }
+
+        ActiveSupport::Notifications.subscribed(counter, 'sql.active_record') do
+          anywhere.sync_applicabilities!('building_id' => buildings.map { |building| building.id.to_s })
+        end
+
+        expect(anywhere.applicabilities.where(field: 'building_id').pluck(:value)).to match_array(buildings.map { |building| building.id.to_s })
+        expect(building_selects).to eq(1)
+      end
+    end
   end
 
   describe '#vacancy_checkable?' do

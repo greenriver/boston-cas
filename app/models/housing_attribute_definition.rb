@@ -136,14 +136,16 @@ class HousingAttributeDefinition < ApplicationRecord
   # blank values are dropped. Removed rows are destroyed through callbacks so
   # paper_trail records them.
   def sync_applicabilities!(selections)
-    transaction do
-      HousingAttributeApplicability::FIELDS.each do |field|
-        next unless selections.key?(field)
+    HousingAttributeApplicability.memoizing_allowed_values do
+      transaction do
+        HousingAttributeApplicability::FIELDS.each do |field|
+          next unless selections.key?(field)
 
-        wanted = Array(selections[field]).map(&:to_s).compact_blank.uniq
-        existing = applicabilities.where(field: field).to_a
-        existing.reject { |row| wanted.include?(row.value) }.each(&:destroy!)
-        (wanted - existing.map(&:value)).each { |value| applicabilities.create!(field: field, value: value) }
+          wanted = Array(selections[field]).map(&:to_s).compact_blank.uniq
+          existing = applicabilities.where(field: field).to_a
+          existing.reject { |row| wanted.include?(row.value) }.each(&:destroy!)
+          (wanted - existing.map(&:value)).each { |value| applicabilities.create!(field: field, value: value) }
+        end
       end
     end
   end
