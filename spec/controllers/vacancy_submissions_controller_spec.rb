@@ -1162,8 +1162,6 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     end
 
     context 'when approval fails' do
-      render_views
-
       it 'surfaces a RecordInvalid as a flash alert and rolls back the status' do
         # Drive a real approval failure (no stubbing): a unit whose building can't
         # be found makes Approval raise RecordInvalid, so this exercises the real
@@ -1188,20 +1186,24 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         expect(submission.reload.status).to eq('awaiting_approval')
       end
 
-      it 'shows an unparsable ready date in the alert, escaped once on the page' do
-        submission.units = [submission.units.first.merge('date_ready' => '<b>soon</b>')]
-        submission.save!
+      context 'with an unparsable ready date' do
+        render_views
 
-        post :approve, params: { id: submission.id }
+        it 'shows an unparsable ready date in the alert, escaped once on the page' do
+          submission.units = [submission.units.first.merge('date_ready' => '<b>soon</b>')]
+          submission.save!
 
-        expect(flash[:alert]).to include('is not a valid ready date')
-        expect(flash[:alert]).to include('<b>soon</b>')
-        expect(submission.reload.status).to eq('awaiting_approval')
+          post :approve, params: { id: submission.id }
 
-        get :show, params: { id: submission.id }
+          expect(flash[:alert]).to include('is not a valid ready date')
+          expect(flash[:alert]).to include('<b>soon</b>')
+          expect(submission.reload.status).to eq('awaiting_approval')
 
-        expect(response.body).to include('&lt;b&gt;soon&lt;/b&gt;')
-        expect(response.body).not_to include('&amp;lt;')
+          get :show, params: { id: submission.id }
+
+          expect(response.body).to include("'&lt;b&gt;soon&lt;/b&gt;' is not a valid ready date")
+          expect(response.body).not_to include('&amp;lt;')
+        end
       end
 
       it 'names the attribute when a housing attribute is invalid' do
