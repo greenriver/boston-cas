@@ -17,7 +17,7 @@
     - unless readonly
       %input{type: 'hidden', name: "vacancy_submission[units][#{index}][uid]", value: unit['uid']}
     = render 'vacancy_submissions/unit_address', unit: unit, index: index, readonly: readonly, default_building_id: default_building_id, confidential: confidential
-    - housing_attribute_locals = { unit: unit, index: index, readonly: readonly, definitions: (readonly ? [] : vacancy_unit_housing_definitions(applicable_definitions, held_pairs)), unit_context: unit_context, held_pairs: held_pairs }
+    - housing_attribute_locals = { unit: unit, index: index, readonly: readonly, definitions: (readonly ? [] : vacancy_unit_housing_definitions(applicable_definitions, held_pairs)), unit_context: unit_context, held_pairs: held_pairs, readonly_pairs: (readonly ? vacancy_housing_attribute_pairs(unit) : []) }
     = render 'vacancy_submissions/unit_housing_attributes', **housing_attribute_locals, placement: 'above_details'
     = render 'vacancy_submissions/unit_details', unit: unit, index: index, readonly: readonly
     = render 'vacancy_submissions/unit_accessibility', unit: unit, index: index, readonly: readonly

@@ -577,14 +577,13 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       end
 
       it 'tags each field with its buildings and rules' do
-        restrict = create(:housing_attribute_applicability, definition: rent, field: 'building_id', value: building_one.id.to_s)
+        create(:housing_attribute_applicability, definition: rent, field: 'building_id', value: building_one.id.to_s)
         rent_rule
         post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
 
-        expect(restrict).to be_persisted
         expect(JSON.parse(field(rent)['data-building-ids'])).to eq([building_one.id.to_s])
         expect(JSON.parse(field(rent)['data-required-rules'])).to eq(
-          [{ 'building_ids' => [], 'trigger_definition_id' => subsidy.id.to_s, 'trigger_value_id' => none_value.id.to_s }],
+          [{ 'building_ids' => [building_one.id.to_s], 'trigger_definition_id' => subsidy.id.to_s, 'trigger_value_id' => none_value.id.to_s }],
         )
         expect(JSON.parse(field(below_attribute)['data-building-ids'])).to eq([])
         expect(JSON.parse(field(below_attribute)['data-required-rules'])).to eq([])
@@ -597,6 +596,46 @@ RSpec.describe VacancySubmissionsController, type: :controller do
 
         expect(JSON.parse(field(below_attribute)['data-building-ids'])).to eq([])
         expect(page.at_css("label[for='unit_0_housing_attribute_#{below_attribute.id}']").text.strip).to end_with('(not applicable)')
+      end
+
+      it 'sends the attribute building restriction with a rule that names no building, for a held attribute' do
+        hold([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1' }], building_id: building_two.id)
+        create(:housing_attribute_applicability, definition: rent, field: 'building_id', value: building_one.id.to_s)
+        create(:housing_attribute_required_rule, definition: rent, trigger_definition: subsidy, trigger_value: none_value)
+        render_stored_section
+
+        expect(JSON.parse(field(rent)['data-building-ids'])).to eq([])
+        expect(JSON.parse(field(rent)['data-required-rules']).map { |rule| rule['building_ids'] }).to eq([[building_one.id.to_s]])
+      end
+
+      it 'drops a rule whose buildings are all outside the attribute building restriction' do
+        hold([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1' }], building_id: building_two.id)
+        create(:housing_attribute_applicability, definition: rent, field: 'building_id', value: building_one.id.to_s)
+        create(:housing_attribute_required_rule, definition: rent, building_ids: [building_two.id.to_s])
+        render_stored_section
+
+        expect(JSON.parse(field(rent)['data-required-rules'])).to eq([])
+      end
+
+      it 'sends only a rule that fits the submission route' do
+        other_route = create(:route_four)
+        rent_rule
+        create(:housing_attribute_required_rule, definition: rent, match_route_ids: [other_route.id.to_s])
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+
+        rules = JSON.parse(field(rent)['data-required-rules'])
+        expect(rules.map { |rule| rule['trigger_definition_id'] }).to eq([subsidy.id.to_s])
+      end
+
+      it 'sends no rules for a held attribute that no longer fits the route' do
+        other_route = create(:route_four)
+        hold([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1' }])
+        create(:housing_attribute_applicability, definition: rent, field: 'match_route_id', value: other_route.id.to_s)
+        rent_rule
+        render_stored_section
+
+        expect(field(rent)).to be_present
+        expect(JSON.parse(field(rent)['data-required-rules'])).to eq([])
       end
 
       it 'sends no rules for a retired attribute' do
@@ -1308,7 +1347,10 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       submission.units = [submission.units.first.merge('housing_attributes' => [{ 'definition_id' => subsidy.id, 'definition_value_id' => none_value.id }])]
       submission.save!
 
-      expect(submission.reload).to be_valid
+      post :approve, params: { id: submission.id }
+
+      expect(flash[:alert]).to be_nil
+      expect(submission.reload.status).to eq('active')
     end
 
     it 'orders read-only groups by placement around Unit Details' do

@@ -58,13 +58,30 @@ module VacancySubmissionsHelper
   end
 
   # Required-when rules the browser evaluates for one field. Building is left to the browser, which
-  # knows the unit's selected building. Attributes that are retired, not applicable or a list with
-  # no active value are never required, so they send none.
+  # knows the unit's selected building, so the definition's own building restriction travels with each
+  # rule as its building_ids. Attributes that are retired, not applicable or a list with no active
+  # value are never required, so they send none.
   def vacancy_required_rules(definition, context)
-    return [] unless definition.active? && definition.applies_to?(context, ignore: ['building_id'])
-    return [] if definition.list? && definition.definition_values.none?(&:active?)
+    return [] unless definition.vacancy_checkable?(context, ignore: ['building_id'])
 
-    definition.required_when_rules.select { |rule| rule.fits_context?(context, ignore: ['building_id']) }.map(&:client_rule)
+    own = definition.building_ids_for_vacancy
+    definition.required_when_rules.filter_map do |rule|
+      next unless rule.fits_context?(context, ignore: ['building_id'])
+
+      ids = rule.building_ids
+      effective = vacancy_effective_building_ids(own, ids)
+      next if own.any? && ids.any? && effective.empty?
+
+      rule.client_rule.merge('building_ids' => effective)
+    end
+  end
+
+  # An empty list means no restriction on either side.
+  def vacancy_effective_building_ids(own, ids)
+    return ids if own.empty?
+    return own if ids.empty?
+
+    ids & own
   end
 
   # Context for one unit card: the unit's own building, else the sub-program default.
@@ -77,7 +94,7 @@ module VacancySubmissionsHelper
   # definition or value no longer exists are skipped.
   def vacancy_housing_attribute_pairs(unit)
     pairs = Array(unit['housing_attributes'])
-    definitions = HousingAttributeDefinition.where(id: pairs.map { |pair| pair['definition_id'] }).index_by(&:id)
+    definitions = HousingAttributeDefinition.where(id: pairs.map { |pair| pair['definition_id'] }).includes(:group).index_by(&:id)
     values = HousingAttributeDefinitionValue.where(id: pairs.filter_map { |pair| pair['definition_value_id'] }).index_by(&:id)
     pairs.filter_map do |pair|
       definition = definitions[pair['definition_id']]

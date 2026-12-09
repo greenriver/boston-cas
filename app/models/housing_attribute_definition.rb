@@ -100,8 +100,8 @@ class HousingAttributeDefinition < ApplicationRecord
 
   # Whether a vacancy form shows this attribute for the unit and can ask for a
   # value: active, applicable, and a list has at least one active value.
-  def vacancy_checkable?(context)
-    active? && applies_to?(context) && (!list? || definition_values.any?(&:active?))
+  def vacancy_checkable?(context, ignore: [])
+    active? && applies_to?(context, ignore: ignore) && (!list? || definition_values.any?(&:active?))
   end
 
   # Callers should includes(:required_when_rules) first.

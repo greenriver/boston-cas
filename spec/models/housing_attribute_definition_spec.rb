@@ -234,6 +234,45 @@ RSpec.describe HousingAttributeDefinition, type: :model do
         expect(amount.required_when_rules.reload.map(&:id)).to match_array(stored.map(&:id))
       end
 
+      it 'replaces a rule whose only change is its trigger value' do
+        rule = create(:housing_attribute_required_rule, definition: amount, trigger_definition: subsidy, trigger_value: none_value)
+
+        amount.sync_required_when_rules!([row('trigger_definition_id' => subsidy.id.to_s, 'trigger_value_id' => section_eight.id.to_s)])
+
+        rules = amount.required_when_rules.reload
+        expect(rules.map(&:id)).not_to include(rule.id)
+        expect(rules.map(&:trigger_value_id)).to eq([section_eight.id])
+      end
+
+      it 'replaces a rule whose only change is its trigger attribute' do
+        other_trigger = create(:housing_attribute_definition, :free_text, name: 'Other Trigger')
+        rule = create(:housing_attribute_required_rule, definition: amount, trigger_definition: subsidy)
+
+        amount.sync_required_when_rules!([row('trigger_definition_id' => other_trigger.id.to_s)])
+
+        rules = amount.required_when_rules.reload
+        expect(rules.map(&:id)).not_to include(rule.id)
+        expect(rules.map(&:trigger_definition_id)).to eq([other_trigger.id])
+      end
+
+      it 'accepts a building created after an earlier sync on the same thread' do
+        first = create(:building)
+        amount.sync_required_when_rules!([row('building_ids' => [first.id.to_s])])
+        second = create(:building)
+
+        amount.sync_required_when_rules!([row('building_ids' => [second.id.to_s])])
+
+        expect(amount.required_when_rules.reload.map(&:building_ids)).to eq([[second.id.to_s]])
+      end
+
+      it 'names the program type label when a rule reaches outside Applies to' do
+        create(:housing_attribute_applicability, definition: amount, field: 'program_type', value: 'Project-Based')
+
+        expect { amount.sync_required_when_rules!([row('program_types' => ['Sponsor-Based'])]) }.to raise_error(ActiveRecord::RecordInvalid)
+
+        expect(amount.errors[:base]).to eq(['Required when rule 1: Sponsor-Based (mobile) is not in Applies to'])
+      end
+
       it 'rejects rules on a value-less attribute' do
         plain = create(:housing_attribute_definition)
 

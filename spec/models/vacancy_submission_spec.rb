@@ -739,6 +739,57 @@ RSpec.describe VacancySubmission, type: :model do
         )
       end
 
+      it 'accepts a required list attribute once an active value is chosen' do
+        parking = create(:housing_attribute_definition, :with_values, name: 'Parking Type')
+        rule_for(parking, match_route_ids: [program.match_route_id.to_s])
+        set_unit(submission, pairs: [
+                   { 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1' },
+                   { 'definition_id' => parking.id, 'definition_value_id' => parking.definition_values.first.id },
+                 ])
+
+        expect(enforce(submission)).to be_valid
+      end
+
+      it 'does not take text in another attribute for the required one' do
+        notes = create(:housing_attribute_definition, :free_text, name: 'Notes')
+        set_unit(submission, pairs: [
+                   { 'definition_id' => subsidy.id, 'definition_value_id' => subsidy_none.id },
+                   { 'definition_id' => notes.id, 'definition_value_id' => nil, 'text_value' => 'something' },
+                 ])
+
+        expect(enforce(submission)).not_to be_valid
+        expect(messages(submission)).to contain_exactly('Unit 1 Rental Amount is required')
+      end
+
+      it 'does not take whitespace-only text for a required free-text attribute' do
+        set_unit(submission, pairs: [
+                   { 'definition_id' => subsidy.id, 'definition_value_id' => subsidy_none.id },
+                   { 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '   ' },
+                 ])
+
+        expect(enforce(submission)).not_to be_valid
+        expect(messages(submission)).to include('Unit 1 Rental Amount is required')
+      end
+
+      context 'with a rule limited to a building' do
+        let(:building_rent) { create(:housing_attribute_definition, :free_text, name: 'Building Rent') }
+
+        before { rule_for(building_rent, building_ids: [building_one.id.to_s]) }
+
+        it 'requires the attribute on a unit in that building' do
+          set_unit(submission, building_id: building_one.id)
+
+          expect(enforce(submission)).not_to be_valid
+          expect(messages(submission)).to contain_exactly('Unit 1 Building Rent is required')
+        end
+
+        it 'does not require the attribute on a unit in another building' do
+          set_unit(submission, building_id: building_two.id)
+
+          expect(enforce(submission)).to be_valid
+        end
+      end
+
       context 'with a rule that only names a route' do
         let(:route_only) { create(:housing_attribute_definition, :free_text, name: 'Route Only') }
 

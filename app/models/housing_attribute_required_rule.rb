@@ -118,10 +118,16 @@ class HousingAttributeRequiredRule < ApplicationRecord
     errors.add(:base, 'choose at least one match route, program type, building or attribute')
   end
 
+  def id_like?(raw)
+    raw.is_a?(Integer) || raw.to_s.match?(/\A\d+\z/)
+  end
+
   def trigger_definition_is_valid
     return if trigger_definition_id.nil?
 
-    if trigger_definition_id == definition_id
+    if !id_like?(trigger_definition_id_before_type_cast)
+      errors.add(:trigger_definition, 'must be an existing attribute')
+    elsif trigger_definition_id == definition_id
       errors.add(:trigger_definition, 'must be a different attribute')
     elsif trigger_definition.nil? || trigger_definition.deleted?
       errors.add(:trigger_definition, 'must be an existing attribute')
@@ -131,7 +137,7 @@ class HousingAttributeRequiredRule < ApplicationRecord
   def trigger_value_is_valid
     return if trigger_value_id.nil?
 
-    return if trigger_value && trigger_definition&.list? && trigger_value.definition_id == trigger_definition_id
+    return if id_like?(trigger_value_id_before_type_cast) && trigger_value && trigger_definition&.list? && trigger_value.definition_id == trigger_definition_id
 
     errors.add(:trigger_value, 'must be a value of the chosen attribute')
   end

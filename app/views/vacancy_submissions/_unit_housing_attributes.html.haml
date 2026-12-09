@@ -1,7 +1,8 @@
 - readonly = local_assigns.fetch(:readonly, false)
+- readonly_pairs = local_assigns.fetch(:readonly_pairs, [])
 - unit_context = local_assigns.fetch(:unit_context, {})
 - if readonly
-  - pairs = vacancy_housing_attribute_pairs(unit).select { |definition, _, _| definition.group.vacancy_placement == placement }
+  - pairs = readonly_pairs.select { |definition, _, _| definition.group.vacancy_placement == placement }
   - if pairs.any?
     = render 'housing_attributes/grouped', pairs: pairs
 - elsif (placed_definitions = definitions.select { |group, _| group.vacancy_placement == placement }).any?

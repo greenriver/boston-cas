@@ -132,7 +132,7 @@ RSpec.describe HousingAttributeRequiredRule, type: :model do
       expect(rule.errors[:trigger_value]).to eq(['must be a value of the chosen attribute'])
     end
 
-    it 'rejects a trigger that is missing, deleted or not an id' do
+    it 'rejects a trigger that is missing or deleted' do
       deleted = create(:housing_attribute_definition)
       deleted.destroy!
 
@@ -141,11 +141,25 @@ RSpec.describe HousingAttributeRequiredRule, type: :model do
         expect(rule).not_to be_valid
         expect(rule.errors[:trigger_definition]).to eq(['must be an existing attribute'])
       end
+    end
 
-      rule = build(:housing_attribute_required_rule, definition: amount, match_route_ids: [route.id.to_s])
-      rule.trigger_definition_id = 'abc'
-      expect(rule).not_to be_valid
-      expect(rule.errors[:trigger_definition]).to eq(['must be an existing attribute'])
+    it 'rejects a trigger definition id that is not all digits' do
+      ['abc', "#{subsidy.id}abc"].each do |raw|
+        rule = build(:housing_attribute_required_rule, definition: amount, trigger_definition_id: raw)
+
+        expect(rule).not_to be_valid, "expected #{raw.inspect} to be rejected"
+        expect(rule.errors[:trigger_definition]).to eq(['must be an existing attribute'])
+      end
+    end
+
+    it 'rejects a trigger value id that is not all digits' do
+      value = create(:housing_attribute_definition_value, definition: subsidy)
+      ["#{value.id}abc", " #{value.id}"].each do |raw|
+        rule = build(:housing_attribute_required_rule, definition: amount, trigger_definition: subsidy, trigger_value_id: raw)
+
+        expect(rule).not_to be_valid, "expected #{raw.inspect} to be rejected"
+        expect(rule.errors[:trigger_value]).to eq(['must be a value of the chosen attribute'])
+      end
     end
 
     it 'rejects a trigger value id that does not exist' do
