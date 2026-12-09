@@ -1,6 +1,6 @@
 # Managing Housing Attributes
 
-## The Attribute Bank
+## The Attribute Catalog
 
 Go to **Admin > Configuration > Housing Attributes** in the sidebar menu (`/admin/housing_attribute_definitions`). This page lists every attribute that can be applied to a building or unit. Users pick from this list.
 

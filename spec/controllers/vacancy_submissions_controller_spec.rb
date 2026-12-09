@@ -819,7 +819,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     context 'when a unit has housing attributes' do
       render_views
 
-      it 'lists them under their group from the current bank names' do
+      it 'lists them under their group from the current catalog names' do
         flag = create(:housing_attribute_definition, name: 'Laundry', group: create(:housing_attribute_group, name: 'Shared Spaces'))
         utilities = create(:housing_attribute_definition, :with_values, name: 'Utilities', group: create(:housing_attribute_group, name: 'Amenities'))
         pairs = [

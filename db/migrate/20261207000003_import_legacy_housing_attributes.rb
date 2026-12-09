@@ -12,6 +12,6 @@ class ImportLegacyHousingAttributes < ActiveRecord::Migration[8.1]
   end
 
   def down
-    # The imported bank and backfilled ids stay in place.
+    # The imported catalog and backfilled ids stay in place.
   end
 end

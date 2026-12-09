@@ -16,7 +16,7 @@ module OpportunityDetails
     end
 
     def unit_attributes
-      voucher.unit.try(:housing_attributes)&.with_bank
+      voucher.unit.try(:housing_attributes)&.with_catalog
     end
 
     def unit_media_links

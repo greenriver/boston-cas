@@ -1,4 +1,4 @@
--# Partial: presents housing attributes grouped by their bank group
+-# Partial: presents housing attributes grouped by their catalog group
 -#   Arguments (one of):
 -#     housing_object: a building or unit
 -#     pairs: Array of [definition, definition_value or nil, text_value or nil]
@@ -11,7 +11,7 @@
   subheading ||= nil
   pairs ||= nil
   edit = mode == 'edit' && housing_object.present?
-  rows = pairs || housing_object.housing_attributes.with_bank.map { |a| [a.definition, a.definition_value, a.text_value] }
+  rows = pairs || housing_object.housing_attributes.with_catalog.map { |a| [a.definition, a.definition_value, a.text_value] }
   by_definition = rows.group_by(&:first).transform_values { |r| r.map(&:second).compact }
   texts = rows.group_by(&:first).transform_values { |r| r.filter_map(&:third).first }
   groups = HousingAttributeDefinition.grouped(HousingAttributeDefinition.where(id: by_definition.keys.map(&:id)))

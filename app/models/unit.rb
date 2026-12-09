@@ -59,7 +59,7 @@ class Unit < ApplicationRecord
 
   def apply_default_housing_attributes
     transaction do
-      building.housing_attributes.with_bank.group_by(&:definition).each do |definition, rows|
+      building.housing_attributes.with_catalog.group_by(&:definition).each do |definition, rows|
         HousingAttributes::Apply.new(
           housingable: self,
           definition: definition,

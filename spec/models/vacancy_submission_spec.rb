@@ -1631,7 +1631,7 @@ RSpec.describe VacancySubmission, type: :model do
             physical_submission.approve!(user: user)
 
             unit = Unit.last
-            expect(unit.housing_attributes.with_bank.map { |r| [r.display_name, r.display_value] }).to contain_exactly(
+            expect(unit.housing_attributes.with_catalog.map { |r| [r.display_name, r.display_value] }).to contain_exactly(
               ['Laundry', nil], ['Utilities', 'Heat'], ['Utilities', 'Electric'], ['Sauna', nil]
             )
           end
@@ -1653,7 +1653,7 @@ RSpec.describe VacancySubmission, type: :model do
             allow(physical_submission).to receive(:save!).and_return(true)
             VacancySubmissions::Approval.new(physical_submission, user: user).call!
 
-            expect(Unit.last.housing_attributes.with_bank.map { |r| [r.display_name, r.display_value] }).to contain_exactly(
+            expect(Unit.last.housing_attributes.with_catalog.map { |r| [r.display_name, r.display_value] }).to contain_exactly(
               ['Laundry', nil], ['Utilities', 'Heat']
             )
           end

@@ -7,7 +7,7 @@
 # frozen_string_literal: true
 
 module HousingAttributeDefinitions
-  # Moves free-text housing attributes into the bank: creates definitions and values,
+  # Moves free-text housing attributes into the catalog: creates definitions and values,
   # backfills housing_attributes, and rewrites vacancy draft units. Safe to rerun.
   #
   # Reads the legacy name, value and include_value columns directly so it keeps
@@ -153,7 +153,7 @@ module HousingAttributeDefinitions
     end
 
     # Rows that would land on the same (definition, value) for one housingable are
-    # collapsed to the lowest-id live row before writing, because the bank identity
+    # collapsed to the lowest-id live row before writing, because the catalog identity
     # index is unique over live rows.
     def backfill(rows, targets)
       duplicate_ids = duplicate_live_row_ids(rows, targets)

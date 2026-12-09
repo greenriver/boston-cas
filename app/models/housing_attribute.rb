@@ -17,7 +17,7 @@ class HousingAttribute < ApplicationRecord
   belongs_to :definition, -> { with_deleted }, class_name: 'HousingAttributeDefinition', optional: true
   belongs_to :definition_value, class_name: 'HousingAttributeDefinitionValue', optional: true
 
-  scope :with_bank, -> { includes(:definition, :definition_value) }
+  scope :with_catalog, -> { includes(:definition, :definition_value) }
 
   normalizes :text_value, with: ->(text) { text.strip.presence }
 

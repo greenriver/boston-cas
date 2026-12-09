@@ -15,7 +15,7 @@ RSpec.describe HousingAttribute, type: :model do
   let(:other) { create(:housing_attribute_definition, :with_values, name: 'Parking') }
   let(:flag) { create(:housing_attribute_definition, name: 'Laundry') }
 
-  describe 'bank links' do
+  describe 'catalog links' do
     it 'requires a definition on create' do
       row = build(:housing_attribute, housingable: unit, definition: nil, name: nil)
       expect(row).not_to be_valid
@@ -46,7 +46,7 @@ RSpec.describe HousingAttribute, type: :model do
       expect(second).to be_valid
     end
 
-    it 'displays the current bank name and value after a rename' do
+    it 'displays the current catalog name and value after a rename' do
       row = create(:housing_attribute, housingable: unit, definition: valued, definition_value: valued.definition_values.first)
       valued.update!(name: 'Utility Billing')
       valued.definition_values.first.update!(value: 'Owner pays')
@@ -74,7 +74,7 @@ RSpec.describe HousingAttribute, type: :model do
       expect(build(:housing_attribute, housingable: unit, definition: rent, text_value: 'a' * 256)).not_to be_valid
     end
 
-    it 'rejects a bank value on a free-text attribute and text on other types' do
+    it 'rejects a catalog value on a free-text attribute and text on other types' do
       other_value = create(:housing_attribute_definition, :with_values).definition_values.first
       expect(build(:housing_attribute, housingable: unit, definition: rent, text_value: 'x', definition_value: other_value).tap(&:valid?).errors[:definition_value]).to include('must be blank')
       laundry = create(:housing_attribute_definition, name: 'Laundry')

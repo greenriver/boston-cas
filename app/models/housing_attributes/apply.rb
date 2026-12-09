@@ -7,7 +7,7 @@
 # frozen_string_literal: true
 
 module HousingAttributes
-  # Syncs the housing attribute rows a unit or building holds for one bank definition.
+  # Syncs the housing attribute rows a unit or building holds for one catalog definition.
   class Apply
     class Invalid < StandardError; end
 
