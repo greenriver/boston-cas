@@ -3,6 +3,20 @@
 require 'rails_helper'
 
 RSpec.describe HousingAttributeGroup do
+  it 'defaults to below Unit Details' do
+    group = create(:housing_attribute_group).reload
+
+    expect([group.vacancy_placement, group.vacancy_placement_label]).to eq(['below_details', 'Below Unit Details'])
+    expect(create(:housing_attribute_group, vacancy_placement: 'above_details').vacancy_placement_label).to eq('Above Unit Details')
+  end
+
+  it 'rejects an unknown placement' do
+    group = build(:housing_attribute_group, vacancy_placement: 'sideways')
+
+    expect(group).not_to be_valid
+    expect(group.errors[:vacancy_placement]).to include('is not included in the list')
+  end
+
   it 'rejects a live duplicate name ignoring case and spaces, and allows the name of a deleted group' do
     old = create(:housing_attribute_group, name: 'Amenities')
     duplicate = build(:housing_attribute_group, name: ' amenities ')

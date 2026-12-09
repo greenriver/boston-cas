@@ -27,18 +27,253 @@ RSpec.describe HousingAttributeDefinition, type: :model do
     end
 
     it 'returns unrestricted definitions plus those matching every restricted field' do
-      result = described_class.applicable_to('match_route_id' => route_four.id.to_s, 'program_type' => 'Tenant-Based')
+      result = described_class.applicable_to({ 'match_route_id' => route_four.id.to_s, 'program_type' => 'Tenant-Based' })
       expect(result).to contain_exactly(everywhere, route_three_or_four_tenant)
     end
 
     it 'excludes a definition when only one of its restricted fields matches' do
-      result = described_class.applicable_to('match_route_id' => route_three.id.to_s, 'program_type' => 'Project-Based')
+      result = described_class.applicable_to({ 'match_route_id' => route_three.id.to_s, 'program_type' => 'Project-Based' })
       expect(result).to contain_exactly(everywhere, only_route_three, project_based)
     end
 
     it 'treats a missing context value as not matching a restricted field' do
-      result = described_class.applicable_to('match_route_id' => nil, 'program_type' => 'Project-Based')
+      result = described_class.applicable_to({ 'match_route_id' => nil, 'program_type' => 'Project-Based' })
       expect(result).to contain_exactly(everywhere, project_based)
+    end
+  end
+
+  describe 'building applicability' do
+    let!(:route) { create(:default_route) }
+    let!(:building_one) { create(:building) }
+    let!(:building_two) { create(:building) }
+    let!(:one_building) { create(:housing_attribute_definition, name: 'Only b1') }
+    let!(:anywhere) { create(:housing_attribute_definition, name: 'Anywhere') }
+    let(:context) { { 'match_route_id' => route.id.to_s, 'program_type' => 'Project-Based' } }
+
+    before do
+      create(:housing_attribute_applicability, definition: one_building, field: 'building_id', value: building_one.id.to_s)
+    end
+
+    describe '.applicable_to' do
+      it 'excludes a building-restricted definition when the context has no building' do
+        expect(described_class.applicable_to(context)).to contain_exactly(anywhere)
+      end
+
+      it 'keeps it when building_id is ignored' do
+        expect(described_class.applicable_to(context, ignore: ['building_id'])).to contain_exactly(one_building, anywhere)
+      end
+
+      it 'keeps it for its building and drops it for another' do
+        expect(described_class.applicable_to(context.merge('building_id' => building_one.id.to_s))).to contain_exactly(one_building, anywhere)
+        expect(described_class.applicable_to(context.merge('building_id' => building_two.id.to_s))).to contain_exactly(anywhere)
+      end
+
+      it 'still filters the fields that are not ignored' do
+        create(:housing_attribute_applicability, definition: anywhere, field: 'program_type', value: 'Tenant-Based')
+
+        expect(described_class.applicable_to(context, ignore: ['building_id'])).to contain_exactly(one_building)
+      end
+    end
+
+    describe '#applies_to?' do
+      it 'checks the building in memory' do
+        definition = described_class.includes(:applicabilities).find(one_building.id)
+
+        expect(definition.applies_to?(context.merge('building_id' => building_one.id))).to be(true)
+        expect(definition.applies_to?(context.merge('building_id' => building_two.id))).to be(false)
+        expect(definition.applies_to?(context.merge('building_id' => building_two.id), ignore: ['building_id'])).to be(true)
+        expect(described_class.includes(:applicabilities).find(anywhere.id).applies_to?(context.merge('building_id' => building_two.id))).to be(true)
+      end
+
+      it 'fails a restricted field when the context value is missing' do
+        expect(one_building.applies_to?(context)).to be(false)
+      end
+    end
+
+    describe '#building_ids_for_vacancy' do
+      it 'lists the building restriction values, empty for any building' do
+        create(:housing_attribute_applicability, definition: one_building, field: 'building_id', value: building_two.id.to_s)
+        create(:housing_attribute_applicability, definition: one_building, field: 'program_type', value: 'Project-Based')
+
+        expect(one_building.reload.building_ids_for_vacancy).to contain_exactly(building_one.id.to_s, building_two.id.to_s)
+        expect(anywhere.building_ids_for_vacancy).to eq([])
+      end
+    end
+  end
+
+  describe '#vacancy_checkable?' do
+    let(:context) { { 'match_route_id' => '1', 'program_type' => 'Project-Based' } }
+
+    it 'is false for a retired definition' do
+      expect(create(:housing_attribute_definition, :inactive).vacancy_checkable?(context)).to be(false)
+    end
+
+    it 'is false for a list whose values are all retired' do
+      list = create(:housing_attribute_definition, :with_values)
+      list.definition_values.update_all(active: false)
+
+      expect(list.reload.vacancy_checkable?(context)).to be(false)
+    end
+
+    it 'is true for an active list with one active value' do
+      list = create(:housing_attribute_definition, :with_values)
+      list.definition_values.where(value: 'Two').update_all(active: false)
+
+      expect(list.reload.vacancy_checkable?(context)).to be(true)
+    end
+
+    it 'is true for an active free-text or value-less definition' do
+      expect(create(:housing_attribute_definition, :free_text).vacancy_checkable?(context)).to be(true)
+      expect(create(:housing_attribute_definition).vacancy_checkable?(context)).to be(true)
+    end
+
+    it 'is false when the context does not fit' do
+      definition = create(:housing_attribute_definition)
+      create(:housing_attribute_applicability, definition: definition, field: 'program_type', value: 'Tenant-Based')
+
+      expect(definition.reload.vacancy_checkable?(context)).to be(false)
+    end
+  end
+
+  describe 'required-when rules' do
+    let!(:hsa) { create(:default_route) }
+    let!(:other_route) { create(:route_four) }
+    let!(:subsidy) { create(:housing_attribute_definition, name: 'Rental Subsidy Type', value_type: 'list') }
+    let!(:none_value) { create(:housing_attribute_definition_value, definition: subsidy, value: 'None') }
+    let!(:section_eight) { create(:housing_attribute_definition_value, definition: subsidy, value: 'Section 8') }
+    let!(:amount) { create(:housing_attribute_definition, :free_text, name: 'Rental Amount') }
+    let(:context) { { 'match_route_id' => hsa.id.to_s, 'program_type' => 'Project-Based', 'building_id' => '1' } }
+
+    def pair(definition, value: nil, text: nil)
+      { 'definition_id' => definition.id, 'definition_value_id' => value&.id, 'text_value' => text }
+    end
+
+    describe '#required_for?' do
+      before { create(:housing_attribute_required_rule, definition: amount, trigger_definition: subsidy, trigger_value: none_value) }
+
+      it 'is true when the trigger value is chosen and false for another value or no pairs' do
+        expect(amount.reload.required_for?(context, [pair(subsidy, value: none_value)])).to be(true)
+        expect(amount.required_for?(context, [pair(subsidy, value: section_eight)])).to be(false)
+        expect(amount.required_for?(context, [])).to be(false)
+      end
+
+      it 'still triggers on a retired trigger value the unit holds' do
+        none_value.update!(active: false)
+
+        expect(amount.reload.required_for?(context, [pair(subsidy, value: none_value)])).to be(true)
+      end
+
+      it 'is true for a route-only rule on that route and false on another' do
+        create(:housing_attribute_required_rule, definition: amount, match_route_ids: [hsa.id.to_s])
+        other_context = context.merge('match_route_id' => other_route.id.to_s)
+
+        expect(amount.reload.required_for?(context, [])).to be(true)
+        expect(amount.required_for?(other_context, [])).to be(false)
+      end
+    end
+
+    describe '#sync_required_when_rules!' do
+      let(:stored) do
+        [
+          create(:housing_attribute_required_rule, definition: amount, match_route_ids: [hsa.id.to_s]),
+          create(:housing_attribute_required_rule, definition: amount, program_types: ['Project-Based']),
+        ]
+      end
+
+      def row(overrides = {})
+        { 'match_route_ids' => [], 'program_types' => [], 'building_ids' => [], 'trigger_definition_id' => '', 'trigger_value_id' => '' }.merge(overrides)
+      end
+
+      it 'keeps a matching rule, destroys the dropped one and creates the new one, recording versions' do
+        first, second = stored
+        PaperTrail.enabled = true
+        PaperTrail.request(enabled: true) do
+          expect do
+            amount.sync_required_when_rules!([row('match_route_ids' => [hsa.id.to_s, '']), row('program_types' => ['Tenant-Based'])])
+          end.to change { PaperTrail::Version.where(item_type: 'HousingAttributeRequiredRule', event: 'destroy').count }.by(1)
+            .and change { PaperTrail::Version.where(item_type: 'HousingAttributeRequiredRule', event: 'create').count }.by(1)
+        end
+
+        rules = amount.required_when_rules.reload
+        expect(rules.map(&:id)).to include(first.id)
+        expect(rules.map(&:id)).not_to include(second.id)
+        expect(rules.map(&:program_types)).to contain_exactly([], ['Tenant-Based'])
+      ensure
+        PaperTrail.enabled = false
+      end
+
+      it 'matches by content regardless of array order' do
+        rule = create(:housing_attribute_required_rule, definition: amount, match_route_ids: [hsa.id.to_s, other_route.id.to_s])
+
+        amount.sync_required_when_rules!([row('match_route_ids' => [other_route.id.to_s, hsa.id.to_s])])
+
+        expect(amount.required_when_rules.pluck(:id)).to eq([rule.id])
+      end
+
+      it 'stores the trigger ids as integers' do
+        amount.sync_required_when_rules!([row('trigger_definition_id' => subsidy.id.to_s, 'trigger_value_id' => none_value.id.to_s)])
+
+        rule = amount.required_when_rules.reload.first
+        expect([rule.trigger_definition_id, rule.trigger_value_id]).to eq([subsidy.id, none_value.id])
+      end
+
+      it 'treats a non-array value for an array key as empty and ignores other keys' do
+        amount.sync_required_when_rules!([row('match_route_ids' => { 'x' => '1' }, 'program_types' => ['Tenant-Based'], 'definition_id' => '999')])
+
+        rule = amount.required_when_rules.reload.first
+        expect([rule.match_route_ids, rule.program_types, rule.definition_id]).to eq([[], ['Tenant-Based'], amount.id])
+      end
+
+      it 'rejects a rule that reaches outside Applies to and leaves the rows unchanged' do
+        create(:housing_attribute_applicability, definition: amount, field: 'match_route_id', value: hsa.id.to_s)
+        stored
+
+        expect { amount.sync_required_when_rules!([row('match_route_ids' => [other_route.id.to_s])]) }.to raise_error(ActiveRecord::RecordInvalid)
+
+        expect(amount.errors[:base]).to eq(["Required when rule 1: #{other_route.title} is not in Applies to"])
+        expect(amount.required_when_rules.reload.map(&:id)).to match_array(stored.map(&:id))
+      end
+
+      it 'rejects rules on a value-less attribute' do
+        plain = create(:housing_attribute_definition)
+
+        expect { plain.sync_required_when_rules!([row('program_types' => ['Project-Based'])]) }.to raise_error(ActiveRecord::RecordInvalid)
+
+        expect(plain.errors[:base]).to eq(['Required when rules need an attribute with a list of values or free text'])
+        expect(plain.required_when_rules).to be_empty
+      end
+
+      it 'rejects a rule with every part empty and numbers it by position' do
+        expect { amount.sync_required_when_rules!([row('program_types' => ['Project-Based']), row]) }.to raise_error(ActiveRecord::RecordInvalid)
+
+        expect(amount.errors[:base]).to eq(['Required when rule 2: choose at least one match route, program type, building or attribute'])
+        expect(amount.required_when_rules.reload).to be_empty
+      end
+
+      it 'allows a rule inside Applies to' do
+        create(:housing_attribute_applicability, definition: amount, field: 'match_route_id', value: hsa.id.to_s)
+
+        amount.sync_required_when_rules!([row('match_route_ids' => [hsa.id.to_s])])
+
+        expect(amount.required_when_rules.reload.map(&:match_route_ids)).to eq([[hsa.id.to_s]])
+      end
+    end
+
+    describe '#destroy' do
+      it 'refuses while a rule uses the attribute as its trigger' do
+        rule = create(:housing_attribute_required_rule, definition: amount, trigger_definition: subsidy)
+
+        expect(subsidy.destroy).to be(false)
+        expect(subsidy.errors[:base]).to eq(['This attribute is used in a Required when rule on Rental Amount, so it cannot be deleted.'])
+        expect(HousingAttributeRequiredRule.find_by(id: rule.id)).to eq(rule)
+        expect(described_class.find_by(id: subsidy.id)).to eq(subsidy)
+      end
+
+      it 'destroys its own rules' do
+        create(:housing_attribute_required_rule, definition: amount, program_types: ['Project-Based'])
+
+        expect { amount.destroy }.to change(HousingAttributeRequiredRule, :count).by(-1)
+      end
     end
   end
 

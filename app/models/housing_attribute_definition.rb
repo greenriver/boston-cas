@@ -17,6 +17,9 @@ class HousingAttributeDefinition < ApplicationRecord
   has_many :definition_values, class_name: 'HousingAttributeDefinitionValue', foreign_key: :definition_id, inverse_of: :definition, dependent: :destroy
   has_many :applicabilities, class_name: 'HousingAttributeApplicability', foreign_key: :definition_id, inverse_of: :definition, dependent: :destroy
 
+  has_many :required_when_rules, class_name: 'HousingAttributeRequiredRule', foreign_key: :definition_id, inverse_of: :definition, dependent: :destroy
+  has_many :triggering_required_rules, class_name: 'HousingAttributeRequiredRule', foreign_key: :trigger_definition_id, inverse_of: :trigger_definition, dependent: :restrict_with_error
+
   has_many :housing_attributes, foreign_key: :definition_id, inverse_of: :definition, dependent: :restrict_with_error
 
   accepts_nested_attributes_for :definition_values, reject_if: ->(attrs) { attrs['id'].blank? && attrs['value'].blank? }
@@ -37,9 +40,9 @@ class HousingAttributeDefinition < ApplicationRecord
   scope :ordered, -> { order(:sort_order, Arel.sql('lower(housing_attribute_definitions.name)')) }
 
   # Keeps definitions with no rule for a field, or with a rule matching the
-  # context value for that field. Every field must pass.
-  def self.applicable_to(context)
-    HousingAttributeApplicability::FIELDS.reduce(all) do |relation, field|
+  # context value for that field. Every field not in ignore must pass.
+  def self.applicable_to(context, ignore: [])
+    (HousingAttributeApplicability::FIELDS - ignore).reduce(all) do |relation, field|
       rules = HousingAttributeApplicability.where(field: field)
       passing = unscoped.where.not(id: rules.select(:definition_id))
       passing = passing.or(unscoped.where(id: rules.where(value: context[field].to_s).select(:definition_id))) unless context[field].nil?
@@ -82,6 +85,48 @@ class HousingAttributeDefinition < ApplicationRecord
     definition_values.select { |value| value.active? || held_ids.include?(value.id) }.sort_by { |value| [value.sort_order.to_i, value.value.to_s.downcase] }
   end
 
+  # In-memory version of applicable_to for one definition; callers should
+  # includes(:applicabilities) first.
+  def applies_to?(context, ignore: [])
+    (HousingAttributeApplicability::FIELDS - ignore).all? do |field|
+      values = applicabilities.select { |row| row.field == field }.map(&:value)
+      values.empty? || values.include?(context[field].to_s)
+    end
+  end
+
+  def building_ids_for_vacancy
+    applicabilities.select { |row| row.field == 'building_id' }.map(&:value)
+  end
+
+  # Whether a vacancy form shows this attribute for the unit and can ask for a
+  # value: active, applicable, and a list has at least one active value.
+  def vacancy_checkable?(context)
+    active? && applies_to?(context) && (!list? || definition_values.any?(&:active?))
+  end
+
+  # Callers should includes(:required_when_rules) first.
+  def required_for?(context, pairs)
+    required_when_rules.any? { |rule| rule.fits_context?(context) && rule.triggered_by?(pairs) }
+  end
+
+  # Syncs the Required when rules to the posted rows (hashes with string keys).
+  # A posted rule equal to a stored one keeps that row; other stored rules are
+  # destroyed through callbacks and new ones created. Raises RecordInvalid with
+  # the reason on :base. Read after sync_applicabilities!.
+  def sync_required_when_rules!(rules)
+    HousingAttributeApplicability.memoizing_allowed_values do
+      candidates = build_required_when_rules(rules)
+      transaction do
+        stored = required_when_rules.reload.to_a
+        wanted = candidates.uniq(&:content_key)
+        stored.reject { |rule| wanted.any? { |candidate| candidate.content_key == rule.content_key } }.each(&:destroy!)
+        kept_keys = stored.map(&:content_key)
+        wanted.reject { |candidate| kept_keys.include?(candidate.content_key) }.each(&:save!)
+        required_when_rules.reset
+      end
+    end
+  end
+
   def in_use?
     housing_attributes.exists? || in_vacancy_drafts?
   end
@@ -105,6 +150,29 @@ class HousingAttributeDefinition < ApplicationRecord
 
   private
 
+  def build_required_when_rules(rows)
+    return [] if rows.blank?
+
+    unless list? || free_text?
+      errors.add(:base, HousingAttributeRequiredRule::NEEDS_VALUE_TYPE_MESSAGE)
+      raise ActiveRecord::RecordInvalid.new(self)
+    end
+
+    rows.each_with_index.map do |row, index|
+      rule = HousingAttributeRequiredRule.from_posted(self, row)
+      unless rule.valid?
+        errors.add(:base, "Required when rule #{index + 1}: #{rule.errors.full_messages.to_sentence}")
+        raise ActiveRecord::RecordInvalid.new(self)
+      end
+      outside = rule.outside_applicability_label
+      if outside
+        errors.add(:base, "Required when rule #{index + 1}: #{outside} is not in Applies to")
+        raise ActiveRecord::RecordInvalid.new(self)
+      end
+      rule
+    end
+  end
+
   def in_vacancy_drafts?
     VacancySubmission.holding_housing_attribute_definition(id).exists?
   end
@@ -124,9 +192,14 @@ class HousingAttributeDefinition < ApplicationRecord
   end
 
   def refuse_when_in_use
-    return unless in_use?
+    if in_use?
+      errors.add(:base, IN_USE_MESSAGE)
+      throw :abort
+    end
+    return unless triggering_required_rules.exists?
 
-    errors.add(:base, IN_USE_MESSAGE)
+    names = triggering_required_rules.includes(:definition).map { |rule| rule.definition.name }.uniq.join(', ')
+    errors.add(:base, "This attribute is used in a Required when rule on #{names}, so it cannot be deleted.")
     throw :abort
   end
 end

@@ -6,22 +6,12 @@
 
 # frozen_string_literal: true
 
-# Runs the legacy import after the groups and value types exist. The import is
-# not idempotent (it regroups and recreates Shared Spaces definitions), so it
-# runs only on a database with no definitions. It uses the model classes as they
-# are when it runs: before a later change to groups, definitions, housing
-# attributes or vacancy submissions ships, make this a no-op or independent of
-# the models.
 class RunLegacyHousingAttributeImport < ActiveRecord::Migration[8.1]
   def up
-    [HousingAttributeGroup, HousingAttributeDefinition, HousingAttribute].each(&:reset_column_information)
-
-    HousingAttributeDefinitions::LegacyImport.new(logger: Logger.new($stdout)).call unless select_value('SELECT EXISTS (SELECT 1 FROM housing_attribute_definitions)')
-
-    change_column_null :housing_attributes, :definition_id, false
+    # The import runs in 20261209000002, after the placement column exists.
   end
 
   def down
-    change_column_null :housing_attributes, :definition_id, true
+    # Reversed by 20261209000002.
   end
 end
