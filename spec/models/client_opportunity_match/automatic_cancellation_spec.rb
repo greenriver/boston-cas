@@ -40,6 +40,7 @@ RSpec.describe ClientOpportunityMatch, type: :model do
       other_match.activate!(user: user)
       decision = other_match.current_decision
       reason = require_explanation_for(MatchDecisionReasons::Base::VACANCY_FILLED_NAME, decision)
+      expect(decision.cancel_reasons_not_other_requiring_explanation).to include(reason.name)
 
       successful_match.succeeded!(user: user)
 
@@ -55,6 +56,7 @@ RSpec.describe ClientOpportunityMatch, type: :model do
       other_match.activate!(user: user)
       decision = other_match.current_decision
       reason = require_explanation_for(MatchDecisionReasons::Base::CLIENT_HOUSED_ELSEWHERE_NAME, decision)
+      expect(decision.cancel_reasons_not_other_requiring_explanation).to include(reason.name)
 
       successful_match.succeeded!(user: user)
 
