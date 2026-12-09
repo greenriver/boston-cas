@@ -53,8 +53,24 @@ module VacancySubmissionsHelper
     @_vacancy_housing_definitions[[ids, held_value_ids]] ||= begin
       loaded = HousingAttributeDefinition.where(id: ids).includes(:definition_values)
       kept_ids = loaded.reject { |definition| definition.list? && definition.offerable_values(held_value_ids).empty? }.map(&:id)
-      HousingAttributeDefinition.grouped(HousingAttributeDefinition.where(id: kept_ids).includes(:definition_values))
+      HousingAttributeDefinition.grouped(HousingAttributeDefinition.where(id: kept_ids).includes(:definition_values, :applicabilities, :required_when_rules))
     end
+  end
+
+  # Required-when rules the browser evaluates for one field. Building is left to the browser, which
+  # knows the unit's selected building. Attributes that are retired, not applicable or a list with
+  # no active value are never required, so they send none.
+  def vacancy_required_rules(definition, context)
+    return [] unless definition.active? && definition.applies_to?(context, ignore: ['building_id'])
+    return [] if definition.list? && definition.definition_values.none?(&:active?)
+
+    definition.required_when_rules.select { |rule| rule.fits_context?(context, ignore: ['building_id']) }.map(&:client_rule)
+  end
+
+  # Context for one unit card: the unit's own building, else the sub-program default.
+  def vacancy_unit_context(applicability_context, unit, default_building_id)
+    building_id = unit['building_id'].presence || default_building_id
+    applicability_context.merge('building_id' => building_id&.to_s)
   end
 
   # [definition, value or nil, text or nil] for each stored pair, using current bank names. Pairs whose

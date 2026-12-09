@@ -596,15 +596,230 @@ RSpec.describe VacancySubmission, type: :model do
     end
   end
 
-  describe '.applicability_context' do
-    it 'uses the route of the sub-program program and its type' do
-      expect(described_class.applicability_context(sub_program)).to eq(
-        'match_route_id' => program.match_route_id.to_s, 'program_type' => 'Project-Based',
+  describe 'building applicability and required housing attributes' do
+    let!(:other_route) { create(:route_four) }
+    let(:building_one) { create(:building) }
+    let(:building_two) { create(:building) }
+    let(:sp) { create(:sub_program, program: program, program_type: 'Project-Based', building: building_one) }
+    let(:submission) { create(:vacancy_submission, the_program: program, the_sub_program: sp) }
+    let(:subsidy) { create(:housing_attribute_definition, :with_values, name: 'Rental Subsidy Type') }
+    let(:subsidy_none) { subsidy.definition_values.find_by!(value: 'One') }
+    let(:subsidy_voucher) { subsidy.definition_values.find_by!(value: 'Two') }
+    let(:rent) { create(:housing_attribute_definition, :free_text, name: 'Rental Amount') }
+    let(:rent_field) { "housing_attribute_texts[#{rent.id}]" }
+
+    def set_unit(record, pairs: [], building_id: building_one.id)
+      record.draft_data = record.draft_data.merge(
+        'units' => [record.units.first.merge('uid' => 'u1', 'building_id' => building_id, 'housing_attributes' => pairs)],
       )
     end
 
+    def messages(record)
+      record.errors.where(:units).map(&:full_message)
+    end
+
+    def unit_error_options(record)
+      record.errors.where(:units).map { |error| error.options.slice(:unit_index, :field, :field_message) }
+    end
+
+    def restrict_to(definition, field, value)
+      create(:housing_attribute_applicability, definition: definition, field: field, value: value.to_s)
+    end
+
+    def rule_for(definition, **attributes)
+      create(:housing_attribute_required_rule, definition: definition, **attributes)
+    end
+
+    def rent_trigger_rule
+      rule_for(rent, trigger_definition: subsidy, trigger_value: subsidy_none)
+    end
+
+    describe 'building applicability' do
+      let(:parking) { create(:housing_attribute_definition, name: 'Parking') }
+
+      before { restrict_to(parking, 'building_id', building_one.id) }
+
+      it 'rejects an attribute that does not apply to the unit building' do
+        set_unit(submission, pairs: [{ 'definition_id' => parking.id }], building_id: building_two.id)
+
+        expect(submission).not_to be_valid
+        expect(messages(submission)).to contain_exactly('Unit 1 Parking does not apply to this building')
+      end
+
+      it 'keeps the sub-program message for a route mismatch' do
+        restrict_to(parking, 'match_route_id', other_route.id)
+        set_unit(submission, pairs: [{ 'definition_id' => parking.id }], building_id: building_one.id)
+
+        expect(submission).not_to be_valid
+        expect(messages(submission)).to contain_exactly('Unit 1 Parking does not apply to this sub-program')
+      end
+
+      it 'accepts the attribute on its building' do
+        set_unit(submission, pairs: [{ 'definition_id' => parking.id }], building_id: building_one.id)
+
+        expect(submission).to be_valid
+      end
+
+      it 'keeps a held attribute after its building rule changes' do
+        parking.applicabilities.destroy_all
+        set_unit(submission, pairs: [{ 'definition_id' => parking.id }], building_id: building_two.id)
+        submission.save!
+        restrict_to(parking, 'building_id', building_one.id)
+
+        submission.reload
+        submission.draft_data = submission.draft_data.merge('units' => [submission.units.first.merge('notes' => 'edited')])
+        expect(submission).to be_valid
+      end
+    end
+
+    describe 'building id format' do
+      it 'rejects a building id that is not a plain integer' do
+        ['5abc', ' 5', '05'].each do |bad|
+          set_unit(submission, building_id: bad)
+          submission.valid?
+          expect(messages(submission)).to include('Unit 1 needs a building'), "expected #{bad.inspect} to be rejected"
+        end
+      end
+
+      it 'accepts a plain integer building id' do
+        set_unit(submission, building_id: '5')
+        submission.valid?
+
+        expect(messages(submission)).not_to include('Unit 1 needs a building')
+      end
+    end
+
+    describe 'required attributes' do
+      before { rent_trigger_rule }
+
+      def enforce(record)
+        record.enforce_required_housing_attributes = true
+        record
+      end
+
+      it 'requires the attribute when the trigger value is chosen' do
+        set_unit(submission, pairs: [{ 'definition_id' => subsidy.id, 'definition_value_id' => subsidy_none.id }])
+
+        expect(enforce(submission)).not_to be_valid
+        expect(unit_error_options(submission)).to contain_exactly(
+          { unit_index: 0, field: rent_field, field_message: 'Rental Amount is required' },
+        )
+        expect(messages(submission)).to contain_exactly('Unit 1 Rental Amount is required')
+      end
+
+      it 'accepts the attribute with text when the trigger value is chosen' do
+        set_unit(submission, pairs: [
+                   { 'definition_id' => subsidy.id, 'definition_value_id' => subsidy_none.id },
+                   { 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$900' },
+                 ])
+
+        expect(enforce(submission)).to be_valid
+      end
+
+      it 'does not require the attribute for another trigger value' do
+        set_unit(submission, pairs: [{ 'definition_id' => subsidy.id, 'definition_value_id' => subsidy_voucher.id }])
+
+        expect(enforce(submission)).to be_valid
+      end
+
+      it 'does not require attributes when not enforced' do
+        set_unit(submission, pairs: [{ 'definition_id' => subsidy.id, 'definition_value_id' => subsidy_none.id }])
+
+        expect(submission).to be_valid
+      end
+
+      it 'requires a list attribute with a list-style error and no input field' do
+        parking = create(:housing_attribute_definition, :with_values, name: 'Parking Type')
+        rule_for(parking, match_route_ids: [program.match_route_id.to_s])
+        set_unit(submission, pairs: [{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1' }])
+
+        expect(enforce(submission)).not_to be_valid
+        expect(unit_error_options(submission)).to contain_exactly(
+          { unit_index: 0, field: nil, field_message: 'Parking Type is required' },
+        )
+      end
+
+      context 'with a rule that only names a route' do
+        let(:route_only) { create(:housing_attribute_definition, :free_text, name: 'Route Only') }
+
+        it 'requires the attribute on that route for a unit with no pairs' do
+          rule_for(route_only, match_route_ids: [program.match_route_id.to_s])
+          set_unit(submission)
+
+          expect(enforce(submission)).not_to be_valid
+          expect(messages(submission)).to contain_exactly('Unit 1 Route Only is required')
+        end
+
+        it 'does not require the attribute on another route' do
+          rule_for(route_only, match_route_ids: [other_route.id.to_s])
+          set_unit(submission)
+
+          expect(enforce(submission)).to be_valid
+        end
+      end
+
+      it 'does not require an attribute restricted to another building' do
+        rent.applicabilities.create!(field: 'building_id', value: building_one.id.to_s)
+        set_unit(submission, pairs: [{ 'definition_id' => subsidy.id, 'definition_value_id' => subsidy_none.id }], building_id: building_two.id)
+
+        expect(enforce(submission)).to be_valid
+      end
+
+      it 'does not require a retired attribute' do
+        rent.update!(active: false)
+        set_unit(submission, pairs: [{ 'definition_id' => subsidy.id, 'definition_value_id' => subsidy_none.id }])
+
+        expect(enforce(submission)).to be_valid
+      end
+
+      it 'does not require a list whose values are all retired' do
+        retired_list = create(:housing_attribute_definition, :with_values, name: 'Retired List')
+        retired_list.definition_values.update_all(active: false)
+        rule_for(retired_list, match_route_ids: [program.match_route_id.to_s])
+        set_unit(submission, pairs: [{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1' }])
+
+        expect(enforce(submission)).to be_valid
+      end
+
+      it 'does not require attributes on a voucher submission' do
+        rule_for(create(:housing_attribute_definition, :free_text, name: 'Voucher Rule'), match_route_ids: [program.match_route_id.to_s])
+        voucher = create(:vacancy_submission, :voucher, the_program: program)
+
+        expect(enforce(voucher)).to be_valid
+      end
+
+      it 'loads required-rule definitions once for all units' do
+        def definition_selects(record)
+          count = 0
+          counter = ->(*, payload) { count += 1 if payload[:sql].match?(/FROM "housing_attribute_definitions"/) }
+          ActiveSupport::Notifications.subscribed(counter, 'sql.active_record') { record.valid? }
+          count
+        end
+
+        unit = submission.units.first.merge('building_id' => building_one.id, 'housing_attributes' => [])
+        single = create(:vacancy_submission, the_program: program, the_sub_program: sp)
+        single.units = [unit]
+        triple = create(:vacancy_submission, the_program: program, the_sub_program: sp)
+        triple.units = [unit.merge('uid' => 'a'), unit.merge('uid' => 'b'), unit.merge('uid' => 'c')]
+
+        expect(definition_selects(enforce(triple))).to eq(definition_selects(enforce(single)))
+      end
+    end
+  end
+
+  describe '.applicability_context' do
+    it 'uses the route of the sub-program program and its type' do
+      expect(described_class.applicability_context(sub_program)).to eq(
+        'match_route_id' => program.match_route_id.to_s, 'program_type' => 'Project-Based', 'building_id' => nil,
+      )
+    end
+
+    it 'adds the building id as a string' do
+      expect(described_class.applicability_context(sub_program, building_id: 5)).to include('building_id' => '5')
+    end
+
     it 'is all nil without a sub-program' do
-      expect(described_class.applicability_context(nil)).to eq('match_route_id' => nil, 'program_type' => nil)
+      expect(described_class.applicability_context(nil)).to eq('match_route_id' => nil, 'program_type' => nil, 'building_id' => nil)
     end
   end
 
@@ -1109,7 +1324,7 @@ RSpec.describe VacancySubmission, type: :model do
         end
 
         it 'raises RecordInvalid and rolls back when the submitted building cannot be found' do
-          physical_submission.units = [{ **unit_details, 'building_id' => 0, 'unit_number' => '1A' }]
+          physical_submission.units = [{ **unit_details, 'building_id' => Building.maximum(:id).to_i + 1000, 'unit_number' => '1A' }]
           physical_submission.save!
 
           expect { physical_submission.approve!(user: user) }.to raise_error(ActiveRecord::RecordInvalid)

@@ -1,4 +1,4 @@
-- applicable_definitions = HousingAttributeDefinition.active.applicable_to(applicability_context).to_a
+- applicable_definitions = HousingAttributeDefinition.active.applicable_to(applicability_context, ignore: ['building_id']).to_a
 - held_pairs_by_uid = local_assigns.fetch(:held_pairs_by_uid, {})
 - all_rules = Rule.order(:name).to_a
 - default_building_id = local_assigns.fetch(:default_building_id, nil)
@@ -6,9 +6,9 @@
 .mb-4{data: { controller: 'vacancy-units', 'vacancy-units-is-voucher-value': false }}
   %div{data: { 'vacancy-units-target': 'list' }}
     - unit_list.each_with_index do |unit, i|
-      = render 'vacancy_submissions/unit_row', unit: unit, index: i, number: i + 1, applicable_definitions: applicable_definitions, held_pairs_by_uid: held_pairs_by_uid, all_rules: all_rules, default_building_id: default_building_id, confidential: confidential
+      = render 'vacancy_submissions/unit_row', unit: unit, index: i, number: i + 1, applicable_definitions: applicable_definitions, applicability_context: applicability_context, held_pairs_by_uid: held_pairs_by_uid, all_rules: all_rules, default_building_id: default_building_id, confidential: confidential
   %template{data: { 'unit-template': '' }}
-    = render 'vacancy_submissions/unit_row', unit: {}, index: '__INDEX__', number: '__NUMBER__', applicable_definitions: applicable_definitions, held_pairs_by_uid: held_pairs_by_uid, all_rules: all_rules, default_building_id: default_building_id, confidential: confidential
+    = render 'vacancy_submissions/unit_row', unit: {}, index: '__INDEX__', number: '__NUMBER__', applicable_definitions: applicable_definitions, applicability_context: applicability_context, held_pairs_by_uid: held_pairs_by_uid, all_rules: all_rules, default_building_id: default_building_id, confidential: confidential
   .d-flex.justify-content-end.mt-2.pe-4
     %button.btn.btn-outline-secondary{type: 'button', data: { action: 'vacancy-units#addUnit' }}
       + Add another unit

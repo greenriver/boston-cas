@@ -4,7 +4,8 @@
 - all_rules = local_assigns.fetch(:all_rules, [])
 - default_building_id = local_assigns.fetch(:default_building_id, nil)
 - confidential = local_assigns.fetch(:confidential, false)
-.c-card.mb-2{data: (readonly ? {} : { 'unit-entry': '' })}
+- unit_context = readonly ? {} : vacancy_unit_context(local_assigns.fetch(:applicability_context, {}), unit, default_building_id)
+.c-card.mb-2{data: (readonly ? {} : { 'unit-entry': '', controller: 'vacancy-unit-housing-attributes' })}
   .c-card__header
     - if readonly && unit['unit_id'].present? && can_edit_units?
       .d-flex.justify-content-between.align-items-center
@@ -16,9 +17,11 @@
     - unless readonly
       %input{type: 'hidden', name: "vacancy_submission[units][#{index}][uid]", value: unit['uid']}
     = render 'vacancy_submissions/unit_address', unit: unit, index: index, readonly: readonly, default_building_id: default_building_id, confidential: confidential
+    - housing_attribute_locals = { unit: unit, index: index, readonly: readonly, definitions: (readonly ? [] : vacancy_unit_housing_definitions(applicable_definitions, held_pairs)), unit_context: unit_context, held_pairs: held_pairs }
+    = render 'vacancy_submissions/unit_housing_attributes', **housing_attribute_locals, placement: 'above_details'
     = render 'vacancy_submissions/unit_details', unit: unit, index: index, readonly: readonly
     = render 'vacancy_submissions/unit_accessibility', unit: unit, index: index, readonly: readonly
-    = render 'vacancy_submissions/unit_housing_attributes', unit: unit, index: index, readonly: readonly, definitions: (readonly ? [] : vacancy_unit_housing_definitions(applicable_definitions, held_pairs)), applicable_ids: applicable_definitions.map(&:id), held_pairs: held_pairs
+    = render 'vacancy_submissions/unit_housing_attributes', **housing_attribute_locals, placement: 'below_details'
     = render 'vacancy_submissions/unit_media_links', unit: unit, index: index, readonly: readonly
     = render 'vacancy_submissions/unit_requirements', unit: unit, index: index, on_unit: true, all_rules: all_rules, readonly: readonly
     - if readonly

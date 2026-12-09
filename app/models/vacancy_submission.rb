@@ -53,6 +53,9 @@ class VacancySubmission < ApplicationRecord
   STATUSES = ['awaiting_approval', 'return_changes_requested', 'active'].freeze
   REVIEW_QUEUE_STATUSES = ['awaiting_approval', 'return_changes_requested'].freeze
 
+  # Set by the controller on submitter saves; approval and return-for-changes leave it unset.
+  attr_accessor :enforce_required_housing_attributes
+
   before_validation :drop_voucher_housing_attributes
 
   validates :status, inclusion: { in: STATUSES }
@@ -111,8 +114,12 @@ class VacancySubmission < ApplicationRecord
     sub_program&.program_type == 'Tenant-Based'
   end
 
-  def self.applicability_context(sub_program)
-    { 'match_route_id' => sub_program&.program&.match_route_id&.to_s, 'program_type' => sub_program&.program_type }
+  def self.applicability_context(sub_program, building_id: nil)
+    {
+      'match_route_id' => sub_program&.program&.match_route_id&.to_s,
+      'program_type' => sub_program&.program_type,
+      'building_id' => building_id&.to_s,
+    }
   end
 
   # Builds housing attribute pairs from the ids posted by the form. A value id
@@ -356,12 +363,15 @@ class VacancySubmission < ApplicationRecord
       return
     end
     held_pairs = held_housing_pairs_by_uid(sub_program_id)
-    applicable_ids = HousingAttributeDefinition.active.applicable_to(self.class.applicability_context(SubProgram.find_by(id: sub_program_id))).pluck(:id)
+    sub_program = SubProgram.find_by(id: sub_program_id)
+    route_context = self.class.applicability_context(sub_program)
+    applicable = voucher? ? {} : HousingAttributeDefinition.active.applicable_to(route_context, ignore: ['building_id']).includes(:applicabilities, :required_when_rules, :definition_values).index_by(&:id)
     unit_list.each_with_index do |unit, index|
+      building_valid = unit['building_id'].to_s.match?(/\A[1-9]\d*\z/)
       if voucher?
         add_unit_error(index, 'name', 'needs a name', 'Enter a name') if unit['name'].blank?
       else
-        add_unit_error(index, 'building_id', 'needs a building', 'Select a building') if unit['building_id'].blank?
+        add_unit_error(index, 'building_id', 'needs a building', 'Select a building') unless building_valid
         add_unit_error(index, 'unit_number', 'needs a unit number', 'Enter a unit number') if unit['unit_number'].blank?
         add_unit_error(index, 'date_ready', 'needs a ready date', 'Enter the date the unit will be ready') if unit['date_ready'].blank?
         add_unit_error(index, 'age_limit', 'needs an age limit', 'Select an age limit') if unit['age_limit'].blank?
@@ -369,14 +379,40 @@ class VacancySubmission < ApplicationRecord
       end
       validate_requirement_variables(unit, index)
       validate_media_link_urls(unit, index)
-      validate_unit_housing_attributes(unit, index, held_pairs, applicable_ids) unless voucher?
+      next if voucher?
+
+      context = self.class.applicability_context(sub_program, building_id: (unit['building_id'] if building_valid))
+      validate_unit_housing_attributes(unit, index, held_pairs, applicable, context)
+      validate_required_housing_attributes(unit, index, applicable, context) if enforce_required_housing_attributes
+    end
+  end
+
+  # Checks only attributes shown for the unit (see HousingAttributeDefinition#vacancy_checkable?).
+  def validate_required_housing_attributes(unit, unit_index, applicable, context)
+    pairs = Array(unit['housing_attributes'])
+    applicable.each_value do |definition|
+      next unless definition.vacancy_checkable?(context) && definition.required_for?(context, pairs)
+      next if required_value_given?(definition, pairs)
+
+      message = "#{definition.name} is required"
+      field = definition.free_text? ? "housing_attribute_texts[#{definition.id}]" : nil
+      add_unit_error(unit_index, field, message, message)
+    end
+  end
+
+  def required_value_given?(definition, pairs)
+    own = pairs.select { |pair| pair['definition_id'].to_i == definition.id }
+    if definition.list?
+      own.any? { |pair| pair['definition_value_id'].present? }
+    else
+      own.any? { |pair| pair['text_value'].to_s.strip.present? }
     end
   end
 
   # Pairs the draft already held are exempt from the retired and applicability checks, so an
   # admin retiring or restricting an attribute does not block saving other changes. A held pair
   # still has to match its definition.
-  def validate_unit_housing_attributes(unit, unit_index, held_pairs, applicable_ids)
+  def validate_unit_housing_attributes(unit, unit_index, held_pairs, applicable, context)
     pairs = Array(unit['housing_attributes'])
     return if pairs.empty?
 
@@ -394,7 +430,7 @@ class VacancySubmission < ApplicationRecord
         next
       end
 
-      message = housing_attribute_error(definition, value, pair, held.include?(pair_key(pair)), applicable_ids)
+      message = housing_attribute_error(definition, value, pair, held.include?(pair_key(pair)), applicable, context)
       add_unit_error(unit_index, 'housing_attribute_definition_ids', message, message) if message
     end
   end
@@ -403,7 +439,7 @@ class VacancySubmission < ApplicationRecord
     [pair['definition_id'], pair['definition_value_id']]
   end
 
-  def housing_attribute_error(definition, value, pair, held, applicable_ids)
+  def housing_attribute_error(definition, value, pair, held, applicable, context)
     return "value does not belong to #{definition.name}" if pair['definition_value_id'].present? && (value.nil? || value.definition_id != definition.id || !definition.list?)
     return "#{definition.name} needs a value" if definition.list? && value.nil?
     return if held
@@ -411,7 +447,10 @@ class VacancySubmission < ApplicationRecord
     return "#{definition.name} is retired" unless definition.active?
     return "#{definition.name}: #{value.value} is retired" if value && !value.active?
 
-    "#{definition.name} does not apply to this sub-program" unless applicable_ids.include?(definition.id)
+    route_fit = applicable[definition.id]
+    return "#{definition.name} does not apply to this sub-program" unless route_fit
+
+    "#{definition.name} does not apply to this building" unless route_fit.applies_to?(context)
   end
 
   # unit_index and field locate the form input that the form marks with field_message. field is a

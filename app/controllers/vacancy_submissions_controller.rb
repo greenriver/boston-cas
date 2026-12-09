@@ -82,6 +82,7 @@ class VacancySubmissionsController < ApplicationController
       draft_data: build_draft_data(program: program, sub_program: sub_program),
     )
 
+    @vacancy_submission.enforce_required_housing_attributes = true
     if @vacancy_submission.save
       @vacancy_submission.vacancy_submission_notes.create!(
         user: current_user,
@@ -119,6 +120,7 @@ class VacancySubmissionsController < ApplicationController
 
     changed_sections = detect_changed_sections(@submission.draft_data, draft_data)
 
+    @submission.enforce_required_housing_attributes = true
     if @submission.update(draft_data: draft_data)
       if changed_sections.any?
         @submission.vacancy_submission_notes.create!(
@@ -181,6 +183,7 @@ class VacancySubmissionsController < ApplicationController
   def resubmit
     return redirect_to vacancy_submission_path(@submission), alert: 'This submission cannot be resubmitted in its current state.' unless @submission.resubmittable?
 
+    @submission.enforce_required_housing_attributes = true
     @submission.resubmit!(user: current_user)
     VacancySubmissions::Notifier.new(@submission).notify_resubmitted!
     redirect_to vacancy_submission_path(@submission), notice: 'Submission resubmitted for review.'
