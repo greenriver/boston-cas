@@ -419,6 +419,35 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         expect(response.body).to include('Leave blank if it does not apply. Do not enter client information.')
       end
 
+      it 'shows a hint under each attribute type, escaped and tied to its field' do
+        text_def = create(:housing_attribute_definition, :free_text, name: 'Other', hint: '<b>Other</b> details')
+        list_def = create(:housing_attribute_definition, :with_values, name: 'Heating', hint: 'Primary heat source')
+        flag_def = create(:housing_attribute_definition, name: 'Elevator', hint: 'Passenger elevator only')
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+
+        [text_def, list_def, flag_def].each do |definition|
+          field_id = "unit_0_housing_attribute_#{definition.id}"
+          field = page.at_css("select##{field_id}, input##{field_id}")
+          expect(page.at_css("##{field_id}_hint").text).to eq(definition.hint)
+          expect(field['aria-describedby'].split).to include("#{field_id}_hint")
+        end
+
+        text_field_id = "unit_0_housing_attribute_#{text_def.id}"
+        hint = page.at_css("##{text_field_id}_hint")
+        expect(hint.at_css('b')).to be_nil
+        expect(hint.next_element.text).to include('Leave blank if it does not apply')
+        expect(page.at_css("input##{text_field_id}")['aria-describedby']).to eq("#{text_field_id}_hint #{text_field_id}_note")
+      end
+
+      it 'renders no hint element for an attribute without a hint' do
+        rent = create(:housing_attribute_definition, :free_text, name: 'Rent', hint: nil)
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+
+        field_id = "unit_0_housing_attribute_#{rent.id}"
+        expect(page.at_css("##{field_id}_hint")).to be_nil
+        expect(page.at_css("input##{field_id}")['aria-describedby']).to eq("#{field_id}_note")
+      end
+
       it 'renders the section from POST body data, including free text and unit notes' do
         rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
         post :sub_program_section, params: {
