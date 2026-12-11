@@ -529,8 +529,8 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         expect(response.body).to include('&lt;b&gt;bold&lt;/b&gt;')
         expect(response.body).not_to include('<b>bold</b>')
         input = page.at_css("input[name=\"#{hint_param}\"]")
-        expect([input['maxlength'], input['value']]).to eq(['500', '<b>bold</b>'])
-        expect(response.body).to include('One line, up to 500 characters. Shown under the field on vacancy submissions. Do not enter client information.')
+        expect([input['maxlength'], input['value']]).to eq([HousingAttributeDefinition::HINT_MAX_LENGTH.to_s, '<b>bold</b>'])
+        expect(response.body).to include("One line, up to #{HousingAttributeDefinition::HINT_MAX_LENGTH} characters. Shown under the field on vacancy submissions. Do not enter client information.")
       end
     end
 
