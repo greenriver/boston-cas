@@ -27,7 +27,7 @@
           - field_data = { 'vacancy-unit-housing-attributes-target' => 'field', definition_id: definition.id, building_ids: (held ? [] : own_building_ids).to_json, required_rules: vacancy_required_rules(definition, unit_context).to_json }.merge(held_data)
           - field_id = "unit_#{index}_housing_attribute_#{definition.id}"
           - hint_id = "#{field_id}_hint"
-          - hint = definition.hint.presence
+          - hint = definition.hint
           - if definition.list?
             - selected_value_ids = selected_pairs.select { |definition_id, _| definition_id == definition.id }.map(&:last)
             .w-100{ data: field_data }

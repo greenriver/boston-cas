@@ -436,6 +436,10 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         hint = page.at_css("##{text_field_id}_hint")
         expect(hint.at_css('b')).to be_nil
         expect(hint.next_element.text).to include('Leave blank if it does not apply')
+
+        template_hint = page.at_css("template[data-unit-template] #unit___INDEX___housing_attribute_#{text_def.id}_hint")
+        expect(template_hint.text).to eq(text_def.hint)
+        expect(template_hint.at_css('b')).to be_nil
         expect(page.at_css("input##{text_field_id}")['aria-describedby']).to eq("#{text_field_id}_hint #{text_field_id}_note")
       end
 

@@ -498,6 +498,19 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         expect(created.reload.hint).to be_nil
       end
 
+      it 'records a version holding the previous hint' do
+        PaperTrail.enabled = true
+        definition = create(:housing_attribute_definition, group: unit_group, hint: 'Old hint')
+
+        patch admin_housing_attribute_definition_path(definition), params: { housing_attribute_definition: { hint: 'New hint' } }
+
+        version = PaperTrail::Version.where(item_type: 'HousingAttributeDefinition', item_id: definition.id, event: 'update').last
+        expect(version.whodunnit).to eq(admin.id.to_s)
+        expect([version.reify.hint, definition.reload.hint]).to eq(['Old hint', 'New hint'])
+      ensure
+        PaperTrail.enabled = false
+      end
+
       it 're-renders the form with the error when the hint is too long' do
         definition = create(:housing_attribute_definition, group: unit_group, hint: 'Keep me')
 
@@ -515,8 +528,9 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
 
         expect(response.body).to include('&lt;b&gt;bold&lt;/b&gt;')
         expect(response.body).not_to include('<b>bold</b>')
-        expect(page.at_css("textarea[name=\"#{hint_param}\"]")).not_to be_nil
-        expect(response.body).to include('Shown under the field on vacancy submissions. Do not enter client information.')
+        input = page.at_css("input[name=\"#{hint_param}\"]")
+        expect([input['maxlength'], input['value']]).to eq(['500', '<b>bold</b>'])
+        expect(response.body).to include('One line, up to 500 characters. Shown under the field on vacancy submissions. Do not enter client information.')
       end
     end
 
