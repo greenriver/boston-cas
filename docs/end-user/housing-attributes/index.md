@@ -9,8 +9,6 @@ Each row shows:
 - **Type** — No value (for example, "Dishwasher"), List of values (for example, "Bedrooms: One, Two"), or Free text (for example, "Monthly Rent: $1,200"). Free text is typed on each building, unit or vacancy submission, as a single line of up to 255 characters. Do not enter client information.
 - **Usage** — the number of buildings, units and vacancy submissions using the attribute; click it to see them. Records you cannot open are listed without a link.
 
-When adding or editing an attribute, you can enter an optional **Hint**: one line, up to 500 characters, shown under the field on vacancy submissions. Do not enter client information in it.
-
 Renaming an attribute or value changes it everywhere it is used.
 
 ## Groups
