@@ -484,6 +484,42 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
       end
     end
 
+    describe 'hint' do
+      let(:hint_param) { 'housing_attribute_definition[hint]' }
+
+      it 'saves a hint on create and update' do
+        post admin_housing_attribute_definitions_path, params: { housing_attribute_definition: { name: 'Other', group_id: unit_group.id, value_type: 'text', hint: 'Describe the other feature' } }
+        created = HousingAttributeDefinition.find_by!(name: 'Other')
+
+        expect(created.hint).to eq('Describe the other feature')
+
+        patch admin_housing_attribute_definition_path(created), params: { housing_attribute_definition: { hint: '' } }
+
+        expect(created.reload.hint).to be_nil
+      end
+
+      it 're-renders the form with the error when the hint is too long' do
+        definition = create(:housing_attribute_definition, group: unit_group, hint: 'Keep me')
+
+        patch admin_housing_attribute_definition_path(definition), params: { housing_attribute_definition: { hint: 'a' * 501 } }
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include('is too long')
+        expect(definition.reload.hint).to eq('Keep me')
+      end
+
+      it 'renders the hint field with its help text and escapes a stored hint' do
+        definition = create(:housing_attribute_definition, group: unit_group, hint: '<b>bold</b>')
+
+        get edit_admin_housing_attribute_definition_path(definition)
+
+        expect(response.body).to include('&lt;b&gt;bold&lt;/b&gt;')
+        expect(response.body).not_to include('<b>bold</b>')
+        expect(page.at_css("textarea[name=\"#{hint_param}\"]")).not_to be_nil
+        expect(response.body).to include('Shown under the field on vacancy submissions. Do not enter client information.')
+      end
+    end
+
     describe 'POST create' do
       it 'saves values sent under a large integer key, as the Add value button generates' do
         expect do

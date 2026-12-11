@@ -15,6 +15,7 @@
     = f.error :base
     .form-inputs
       = f.input :name
+      = f.input :hint, as: :text, input_html: { rows: 2 }, hint: 'Shown under the field on vacancy submissions. Do not enter client information.'
       = f.association :group, as: :select2, collection: HousingAttributeGroup.ordered, label_method: :name, include_blank: 'Please choose', hint: link_to('Manage groups', admin_housing_attribute_groups_path)
       = f.input :sort_order, hint: 'Lower numbers appear first.'
       - if @definition.new_record?

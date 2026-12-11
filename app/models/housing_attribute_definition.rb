@@ -11,6 +11,7 @@ class HousingAttributeDefinition < ApplicationRecord
   has_paper_trail
 
   IN_USE_MESSAGE = 'This attribute is still held by a building, unit (including deleted units) or vacancy submission, so it cannot be deleted.'
+  HINT_MAX_LENGTH = 500
   VALUE_TYPES = { 'none' => 'No value', 'list' => 'List of values', 'text' => 'Free text' }.freeze
 
   belongs_to :group, -> { with_deleted }, class_name: 'HousingAttributeGroup', inverse_of: :definitions, optional: false
@@ -24,8 +25,11 @@ class HousingAttributeDefinition < ApplicationRecord
 
   accepts_nested_attributes_for :definition_values, reject_if: ->(attrs) { attrs['id'].blank? && attrs['value'].blank? }
 
+  normalizes :hint, with: ->(hint) { hint.squish.presence }
+
   validates :name, presence: true
   validates :name, uniqueness: { case_sensitive: false, conditions: -> { where(deleted_at: nil) } }
+  validates :hint, length: { maximum: HINT_MAX_LENGTH }
   validates :sort_order, presence: true
   validates :sort_order, numericality: { allow_nil: true, only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 1_000_000 }
   validates :value_type, inclusion: { in: VALUE_TYPES.keys }

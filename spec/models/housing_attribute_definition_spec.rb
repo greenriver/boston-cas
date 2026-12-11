@@ -565,4 +565,22 @@ RSpec.describe HousingAttributeDefinition, type: :model do
       expect(empty.offerable_values).to eq([])
     end
   end
+
+  describe '#hint' do
+    it 'stores a whitespace-only hint as nil' do
+      expect(create(:housing_attribute_definition, hint: "  \n ").reload.hint).to be_nil
+    end
+
+    it 'squishes whitespace to a single line' do
+      expect(create(:housing_attribute_definition, hint: "  Describe\r\n it  ").reload.hint).to eq('Describe it')
+    end
+
+    it 'rejects a hint over 500 characters and accepts one of exactly 500' do
+      too_long = build(:housing_attribute_definition, hint: 'a' * 501)
+
+      expect(too_long).not_to be_valid
+      expect(too_long.errors[:hint]).to eq(['is too long (maximum is 500 characters)'])
+      expect(build(:housing_attribute_definition, hint: 'a' * 500)).to be_valid
+    end
+  end
 end
