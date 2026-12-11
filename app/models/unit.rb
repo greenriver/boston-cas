@@ -58,12 +58,31 @@ class Unit < ApplicationRecord
   end
 
   def apply_default_housing_attributes
-    building.housing_attributes&.each do |a|
-      housing_attributes.create(
-        name: a.name,
-        value: a.value,
-      )
+    transaction do
+      building.housing_attributes.with_catalog.group_by(&:definition).each do |definition, rows|
+        HousingAttributes::Apply.new(
+          housingable: self,
+          definition: definition,
+          value_ids: rows.map(&:definition_value_id).compact,
+          text_value: rows.first.text_value,
+          enforce_active: false,
+        ).call!
+      end
     end
+  end
+
+  # Saves the unit and copies the building's attributes in one transaction.
+  # Returns false, with errors set, if either step fails; neither is kept.
+  def save_with_default_housing_attributes
+    transaction do
+      save! && apply_default_housing_attributes
+    end
+    true
+  rescue ActiveRecord::RecordInvalid
+    false
+  rescue HousingAttributes::Apply::Invalid => e
+    errors.add(:base, e.message)
+    false
   end
 
   def self.text_search(text)

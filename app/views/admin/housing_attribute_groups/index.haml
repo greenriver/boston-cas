@@ -1,0 +1,40 @@
+- title = 'Housing Attribute Groups'
+- content_for :title, title
+= content_for :crumbs do
+  = link_to admin_housing_attribute_definitions_path do
+    &laquo; Manage Housing Attributes
+
+.o-page
+  .o-page__title
+    %h1= content_for :title
+    .o-page__action.o-page__action--stacked
+      = link_to new_admin_housing_attribute_group_path, class: 'btn btn-primary pull-right margin-bottom-02' do
+        %span.icon-plus
+        Add a Group
+
+  .c-card.c-card--flush.mb-4
+    .c-card__content.p-0
+      %table.table.table-striped.mb-0
+        %thead
+          %tr
+            %th Name
+            %th Sort order
+            %th Attributes
+            %th Placement
+            %th Actions
+        %tbody
+          - @groups.each do |group|
+            - count = @definition_counts.fetch(group.id, 0)
+            %tr
+              %td.text-break= link_to group.name, edit_admin_housing_attribute_group_path(group)
+              %td= group.sort_order
+              %td= count
+              %td= group.vacancy_placement_label
+              %td
+                = link_to edit_admin_housing_attribute_group_path(group), class: ['btn', 'btn-sm', 'btn-secondary'] do
+                  %span.icon-pencil
+                  Edit
+                - if count.zero?
+                  = button_to admin_housing_attribute_group_path(group), method: :delete, class: 'btn btn-sm btn-danger', form: { class: 'd-inline-block', data: { confirm: "Delete #{group.name}?" } } do
+                    %span.icon-cross
+                    Delete

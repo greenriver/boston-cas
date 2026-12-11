@@ -41,4 +41,67 @@ module VacancySubmissionsHelper
     end
     options_for_select(@_vacancy_building_options, selected_id&.to_i)
   end
+
+  # Definitions offered for one unit, grouped: the applicable active ones plus any the unit's
+  # draft already held. A definition with values but none to offer is left out, so no empty
+  # select or group heading renders. Memoized per id set and held values so rows with no held
+  # pairs share one query.
+  def vacancy_unit_housing_definitions(applicable_definitions, held_pairs)
+    ids = (applicable_definitions.map(&:id) + held_pairs.map { |pair| pair['definition_id'] }).uniq.sort
+    held_value_ids = held_pairs.filter_map { |pair| pair['definition_value_id'] }.sort
+    @_vacancy_housing_definitions ||= {}
+    @_vacancy_housing_definitions[[ids, held_value_ids]] ||= begin
+      loaded = HousingAttributeDefinition.where(id: ids).includes(:definition_values)
+      kept_ids = loaded.reject { |definition| definition.list? && definition.offerable_values(held_value_ids).empty? }.map(&:id)
+      HousingAttributeDefinition.grouped(HousingAttributeDefinition.where(id: kept_ids).includes(:definition_values, :applicabilities, :required_when_rules))
+    end
+  end
+
+  # Required-when rules the browser evaluates for one field. Building is left to the browser, which
+  # knows the unit's selected building, so the definition's own building restriction travels with each
+  # rule as its building_ids. Attributes that are retired, not applicable or a list with no active
+  # value are never required, so they send none.
+  def vacancy_required_rules(definition, context)
+    return [] unless definition.vacancy_checkable?(context, ignore: ['building_id'])
+
+    own = definition.building_ids_for_vacancy
+    definition.required_when_rules.filter_map do |rule|
+      next unless rule.fits_context?(context, ignore: ['building_id'])
+
+      ids = rule.building_ids
+      effective = vacancy_effective_building_ids(own, ids)
+      next if own.any? && ids.any? && effective.empty?
+
+      rule.client_rule.merge('building_ids' => effective)
+    end
+  end
+
+  # An empty list means no restriction on either side.
+  def vacancy_effective_building_ids(own, ids)
+    return ids if own.empty?
+    return own if ids.empty?
+
+    ids & own
+  end
+
+  # Context for one unit card: the unit's own building, else the sub-program default.
+  def vacancy_unit_context(applicability_context, unit, default_building_id)
+    building_id = unit['building_id'].presence || default_building_id
+    applicability_context.merge('building_id' => building_id&.to_s)
+  end
+
+  # [definition, value or nil, text or nil] for each stored pair, using current catalog names. Pairs whose
+  # definition or value no longer exists are skipped.
+  def vacancy_housing_attribute_pairs(unit)
+    pairs = Array(unit['housing_attributes'])
+    definitions = HousingAttributeDefinition.where(id: pairs.map { |pair| pair['definition_id'] }).includes(:group).index_by(&:id)
+    values = HousingAttributeDefinitionValue.where(id: pairs.filter_map { |pair| pair['definition_value_id'] }).index_by(&:id)
+    pairs.filter_map do |pair|
+      definition = definitions[pair['definition_id']]
+      value = values[pair['definition_value_id']]
+      next if definition.nil? || (pair['definition_value_id'].present? && value.nil?)
+
+      [definition, value, pair['text_value']]
+    end
+  end
 end

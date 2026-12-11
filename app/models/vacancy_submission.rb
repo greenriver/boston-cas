@@ -50,10 +50,13 @@ class VacancySubmission < ApplicationRecord
     '60+' => Rules::AgeGreaterThanSixty,
   }.freeze
 
-  SHARED_SPACE_OPTIONS = ['Kitchen', 'Living Room', 'Bathroom'].freeze
-
   STATUSES = ['awaiting_approval', 'return_changes_requested', 'active'].freeze
   REVIEW_QUEUE_STATUSES = ['awaiting_approval', 'return_changes_requested'].freeze
+
+  # Set by the controller on submitter saves; approval and return-for-changes leave it unset.
+  attr_accessor :enforce_required_housing_attributes
+
+  before_validation :drop_voucher_housing_attributes
 
   validates :status, inclusion: { in: STATUSES }
   validate :required_draft_fields
@@ -66,6 +69,24 @@ class VacancySubmission < ApplicationRecord
     submitter_ids = user.can_review_vacancies? ? User.where(agency_id: user.agency_id).select(:id) : [user.id]
     where("(draft_data ->> 'program_id')::integer IN (?)", Program.visible_or_editable_by(user).select(:id)).
       or(where(user_id: submitter_ids))
+  end
+
+  scope :holding_housing_attribute_definition, ->(definition_id) do
+    where(<<~SQL.squish, definition_id)
+      EXISTS (
+        SELECT 1
+        FROM jsonb_array_elements(CASE WHEN jsonb_typeof(draft_data -> 'units') = 'array' THEN draft_data -> 'units' ELSE '[]'::jsonb END) AS unit,
+             jsonb_array_elements(CASE WHEN jsonb_typeof(unit -> 'housing_attributes') = 'array' THEN unit -> 'housing_attributes' ELSE '[]'::jsonb END) AS pair
+        WHERE (pair ->> 'definition_id')::bigint = ?
+      )
+    SQL
+  end
+
+  def self.housing_attribute_definition_counts
+    joins(<<~SQL.squish).group(Arel.sql("(pair ->> 'definition_id')::bigint")).distinct.count('vacancy_submissions.id')
+      CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(draft_data -> 'units') = 'array' THEN draft_data -> 'units' ELSE '[]'::jsonb END) AS unit
+      CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(unit -> 'housing_attributes') = 'array' THEN unit -> 'housing_attributes' ELSE '[]'::jsonb END) AS pair
+    SQL
   end
 
   def self.filtered(program_id:, status_filter:)
@@ -93,6 +114,92 @@ class VacancySubmission < ApplicationRecord
     sub_program&.program_type == 'Tenant-Based'
   end
 
+  def self.applicability_context(sub_program, building_id: nil)
+    {
+      'match_route_id' => sub_program&.program&.match_route_id&.to_s,
+      'program_type' => sub_program&.program_type,
+      'building_id' => building_id&.to_s,
+    }
+  end
+
+  # Builds housing attribute pairs from the ids posted by the form. A value id
+  # carries its own definition. Ids that no longer match a record are dropped.
+  def self.normalize_housing_attributes(definition_ids:, value_ids:, texts: {})
+    value_ids = integer_ids(value_ids)
+    definition_ids = integer_ids(definition_ids)
+    values = HousingAttributeDefinitionValue.where(id: value_ids).index_by(&:id)
+    pairs = definition_ids.map { |id| { 'definition_id' => id, 'definition_value_id' => nil } }
+    pairs += value_ids.filter_map do |id|
+      values[id] && { 'definition_id' => values[id].definition_id, 'definition_value_id' => id }
+    end
+    pairs += text_pairs(texts)
+    existing_housing_attribute_pairs(pairs)
+  end
+
+  # Blank text means the attribute is not on the unit. Entries that are not a String keyed by an
+  # integer id are dropped.
+  def self.text_pairs(texts)
+    return [] unless texts.is_a?(Hash)
+
+    texts.filter_map do |key, text|
+      id = Integer(key, exception: false)
+      next unless id && text.is_a?(String) && text.strip.present?
+
+      { 'definition_id' => id, 'definition_value_id' => nil, 'text_value' => text.strip }
+    end
+  end
+  private_class_method :text_pairs
+
+  # Cleans pairs that were forwarded back to the server: integer ids, no duplicates, and nothing
+  # that points at a definition or value that no longer exists.
+  def self.existing_housing_attribute_pairs(pairs)
+    pairs = pairs.filter_map do |pair|
+      definition_id = Integer(pair['definition_id'], exception: false)
+      next unless definition_id
+
+      value_id = Integer(pair['definition_value_id'], exception: false) if pair['definition_value_id'].present?
+      next if pair['definition_value_id'].present? && value_id.nil?
+
+      text = pair['text_value']
+      next if pair.key?('text_value') && !text.is_a?(String)
+
+      cleaned = { 'definition_id' => definition_id, 'definition_value_id' => value_id }
+      cleaned['text_value'] = text.strip if text.present?
+      cleaned
+    end.uniq
+    pairs = single_text_pairs(pairs)
+    definition_ids = HousingAttributeDefinition.where(id: pairs.map { |pair| pair['definition_id'] }).pluck(:id)
+    value_ids = HousingAttributeDefinitionValue.where(id: pairs.filter_map { |pair| pair['definition_value_id'] }).pluck(:id)
+    pairs.select do |pair|
+      definition_ids.include?(pair['definition_id']) && (pair['definition_value_id'].nil? || value_ids.include?(pair['definition_value_id']))
+    end
+  end
+
+  # One text pair per definition, and no bare pair beside it.
+  def self.single_text_pairs(pairs)
+    text_definition_ids = pairs.select { |pair| pair['text_value'] }.map { |pair| pair['definition_id'] }
+    seen = []
+    pairs.select do |pair|
+      id = pair['definition_id']
+      next true unless text_definition_ids.include?(id)
+      next false if pair['definition_value_id'].nil? && !pair['text_value']
+
+      seen.exclude?(id) && seen << id
+    end
+  end
+  private_class_method :single_text_pairs
+
+  def self.integer_ids(ids)
+    Array(ids).filter_map { |id| Integer(id, exception: false) }.uniq
+  end
+  private_class_method :integer_ids
+
+  def self.units_with_uids(units)
+    Array(units).each_with_index.map do |unit, index|
+      unit['uid'].present? ? unit : unit.merge('uid' => "position-#{index}")
+    end
+  end
+
   # Approval saves each media link as a HousingMediaLink, so a URL is valid here only if it is valid there.
   def self.media_link_url?(value)
     link = HousingMediaLink.new(url: value)
@@ -116,9 +223,18 @@ class VacancySubmission < ApplicationRecord
   # find the stored unit it came from. A unit saved without a uid gets one from its
   # stored position, which holds until the next successful save.
   def units_with_uids
-    Array(units).each_with_index.map do |unit, index|
-      unit['uid'].present? ? unit : unit.merge('uid' => "position-#{index}")
-    end
+    self.class.units_with_uids(units)
+  end
+
+  # Housing attribute pairs already saved on each unit, keyed by unit uid. Pairs are only held
+  # while the sub-program is the one the draft was saved with.
+  def held_housing_pairs_by_uid(posted_sub_program_id)
+    return {} unless persisted?
+
+    stored = draft_data_in_database || {}
+    return {} unless stored['sub_program_id'].to_i == posted_sub_program_id.to_i
+
+    self.class.units_with_uids(stored['units']).to_h { |unit| [unit['uid'], Array(unit['housing_attributes'])] }
   end
 
   def requirements_by_unit_uid
@@ -228,6 +344,12 @@ class VacancySubmission < ApplicationRecord
 
   private
 
+  def drop_voucher_housing_attributes
+    return unless voucher?
+
+    self.units = Array(units).map { |unit| unit.except('housing_attributes') }
+  end
+
   def required_draft_fields
     errors.add(:program_id, :blank) if program_id.blank?
     errors.add(:sub_program_id, :blank) if sub_program_id.blank?
@@ -240,11 +362,16 @@ class VacancySubmission < ApplicationRecord
       errors.add(:units, voucher? ? 'Add at least one voucher' : 'Add at least one unit')
       return
     end
+    held_pairs = held_housing_pairs_by_uid(sub_program_id)
+    sub_program = SubProgram.find_by(id: sub_program_id)
+    route_context = self.class.applicability_context(sub_program)
+    applicable = voucher? ? {} : HousingAttributeDefinition.active.applicable_to(route_context, ignore: ['building_id']).includes(:applicabilities, :required_when_rules, :definition_values).index_by(&:id)
     unit_list.each_with_index do |unit, index|
+      building_valid = unit['building_id'].to_s.match?(/\A[1-9]\d*\z/)
       if voucher?
         add_unit_error(index, 'name', 'needs a name', 'Enter a name') if unit['name'].blank?
       else
-        add_unit_error(index, 'building_id', 'needs a building', 'Select a building') if unit['building_id'].blank?
+        add_unit_error(index, 'building_id', 'needs a building', 'Select a building') unless building_valid
         add_unit_error(index, 'unit_number', 'needs a unit number', 'Enter a unit number') if unit['unit_number'].blank?
         add_unit_error(index, 'date_ready', 'needs a ready date', 'Enter the date the unit will be ready') if unit['date_ready'].blank?
         add_unit_error(index, 'age_limit', 'needs an age limit', 'Select an age limit') if unit['age_limit'].blank?
@@ -252,7 +379,78 @@ class VacancySubmission < ApplicationRecord
       end
       validate_requirement_variables(unit, index)
       validate_media_link_urls(unit, index)
+      next if voucher?
+
+      context = self.class.applicability_context(sub_program, building_id: (unit['building_id'] if building_valid))
+      validate_unit_housing_attributes(unit, index, held_pairs, applicable, context)
+      validate_required_housing_attributes(unit, index, applicable, context) if enforce_required_housing_attributes
     end
+  end
+
+  # Checks only attributes shown for the unit (see HousingAttributeDefinition#vacancy_checkable?).
+  def validate_required_housing_attributes(unit, unit_index, applicable, context)
+    pairs = Array(unit['housing_attributes'])
+    applicable.each_value do |definition|
+      next unless definition.vacancy_checkable?(context) && definition.required_for?(context, pairs)
+      next if required_value_given?(definition, pairs)
+
+      message = "#{definition.name} is required"
+      field = definition.free_text? ? "housing_attribute_texts[#{definition.id}]" : nil
+      add_unit_error(unit_index, field, message, message)
+    end
+  end
+
+  def required_value_given?(definition, pairs)
+    own = pairs.select { |pair| pair['definition_id'].to_i == definition.id }
+    if definition.list?
+      own.any? { |pair| pair['definition_value_id'].present? }
+    else
+      own.any? { |pair| pair['text_value'].to_s.strip.present? }
+    end
+  end
+
+  # Pairs the draft already held are exempt from the retired and applicability checks, so an
+  # admin retiring or restricting an attribute does not block saving other changes. A held pair
+  # still has to match its definition.
+  def validate_unit_housing_attributes(unit, unit_index, held_pairs, applicable, context)
+    pairs = Array(unit['housing_attributes'])
+    return if pairs.empty?
+
+    definitions = HousingAttributeDefinition.where(id: pairs.map { |pair| pair['definition_id'] }).index_by(&:id)
+    values = HousingAttributeDefinitionValue.where(id: pairs.filter_map { |pair| pair['definition_value_id'] }).index_by(&:id)
+    held = held_pairs.fetch(unit['uid'].presence || "position-#{unit_index}", []).map { |pair| pair_key(pair) }
+    pairs.each do |pair|
+      definition = definitions[pair['definition_id']]
+      next unless definition
+
+      value = values[pair['definition_value_id']]
+      text_message = definition.text_error(pair['text_value'])
+      if text_message
+        add_unit_error(unit_index, "housing_attribute_texts[#{definition.id}]", text_message, text_message)
+        next
+      end
+
+      message = housing_attribute_error(definition, value, pair, held.include?(pair_key(pair)), applicable, context)
+      add_unit_error(unit_index, 'housing_attribute_definition_ids', message, message) if message
+    end
+  end
+
+  def pair_key(pair)
+    [pair['definition_id'], pair['definition_value_id']]
+  end
+
+  def housing_attribute_error(definition, value, pair, held, applicable, context)
+    return "value does not belong to #{definition.name}" if pair['definition_value_id'].present? && (value.nil? || value.definition_id != definition.id || !definition.list?)
+    return "#{definition.name} needs a value" if definition.list? && value.nil?
+    return if held
+
+    return "#{definition.name} is retired" unless definition.active?
+    return "#{definition.name}: #{value.value} is retired" if value && !value.active?
+
+    route_fit = applicable[definition.id]
+    return "#{definition.name} does not apply to this sub-program" unless route_fit
+
+    "#{definition.name} does not apply to this building" unless route_fit.applies_to?(context)
   end
 
   # unit_index and field locate the form input that the form marks with field_message. field is a

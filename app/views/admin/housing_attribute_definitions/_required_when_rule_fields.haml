@@ -1,0 +1,22 @@
+- prefix = 'housing_attribute_definition[required_when_rules][' + index.to_s + ']'
+- id_prefix = 'required_when_rule_' + index.to_s
+.border.rounded.p-3.mb-3.jRuleRow
+  .form-group
+    %label.control-label{ for: "#{id_prefix}_match_route_ids" } Match routes
+    = hidden_field_tag "#{prefix}[match_route_ids][]", '', id: nil
+    = select_tag "#{prefix}[match_route_ids][]", options_for_select(route_options, row['match_route_ids']), multiple: true, id: "#{id_prefix}_match_route_ids", class: 'select2 form-control', style: 'width: 100%;'
+  .form-group
+    %label.control-label{ for: "#{id_prefix}_program_types" } Program types
+    = hidden_field_tag "#{prefix}[program_types][]", '', id: nil
+    = select_tag "#{prefix}[program_types][]", options_for_select(type_options, row['program_types']), multiple: true, id: "#{id_prefix}_program_types", class: 'select2 form-control', style: 'width: 100%;'
+  .form-group
+    %label.control-label{ for: "#{id_prefix}_building_ids" } Buildings
+    = hidden_field_tag "#{prefix}[building_ids][]", '', id: nil
+    = select_tag "#{prefix}[building_ids][]", options_for_select(building_options, row['building_ids']), multiple: true, id: "#{id_prefix}_building_ids", class: 'select2 form-control', style: 'width: 100%;'
+  .form-group
+    %label.control-label{ for: "#{id_prefix}_trigger_definition_id" } When attribute
+    = select_tag "#{prefix}[trigger_definition_id]", options_for_select([['Any time', '']] + trigger_options, row['trigger_definition_id'].to_s), id: "#{id_prefix}_trigger_definition_id", class: 'select2 form-control jRuleTrigger', style: 'width: 100%;'
+  .form-group
+    %label.control-label{ for: "#{id_prefix}_trigger_value_id" } Has value
+    = select_tag "#{prefix}[trigger_value_id]", options_for_select([['Any value', '']] + trigger_value_options, row['trigger_value_id'].to_s), id: "#{id_prefix}_trigger_value_id", class: 'select2 form-control jRuleValue', style: 'width: 100%;'
+  %button.btn.btn-sm.btn-link.text-danger.jRemoveRule{ type: 'button' } Remove rule

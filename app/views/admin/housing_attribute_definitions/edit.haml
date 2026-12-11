@@ -1,0 +1,16 @@
+- title = "Edit #{@definition.name}"
+- content_for :title, title
+= content_for :crumbs do
+  = link_to action: :index do
+    &laquo; Manage Housing Attributes
+
+%h1= content_for :title
+
+.mb-3
+  = link_to "Where it's used", usage_admin_housing_attribute_definition_path(@definition), class: 'btn btn-sm btn-secondary'
+  - if @definition.in_use?
+    %p.text-muted.mt-2= HousingAttributeDefinition::IN_USE_MESSAGE
+  - else
+    = button_to 'Delete', admin_housing_attribute_definition_path(@definition), method: :delete, class: 'btn btn-sm btn-danger', form: { class: 'd-inline-block', data: { confirm: "Delete #{@definition.name}? This cannot be undone." } }
+
+= render 'form'

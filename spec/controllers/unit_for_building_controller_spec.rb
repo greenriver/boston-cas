@@ -116,16 +116,50 @@ RSpec.describe UnitForBuildingController, type: :controller do
 
     context 'when the building has default housing attributes' do
       let(:building) { create(:building, elevator_accessible_default: false) }
+      let(:valued) { create(:housing_attribute_definition, :with_values, name: 'Furniture') }
+      let(:flag) { create(:housing_attribute_definition, name: 'Dishwasher') }
 
       before do
-        create(:housing_attribute, :with_value, housingable: building)
+        create(:housing_attribute, housingable: building, definition: valued, definition_value: valued.definition_values.find_by!(value: 'One'))
+        create(:housing_attribute, housingable: building, definition: flag)
       end
 
-      it 'copies the building default housing attributes onto the new unit' do
+      it 'copies valued and value-less building attributes to a new unit' do
         post :create, params: valid_params
 
         created_unit = Unit.last
-        expect(created_unit.housing_attributes.pluck(:name, :value)).to include(['Furniture', 'Furnished'])
+        expect(created_unit.housing_attributes.map { |a| [a.display_name, a.display_value] }).to contain_exactly(['Furniture', 'One'], ['Dishwasher', nil])
+      end
+
+      it 'copies the building free text to a new unit' do
+        rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+        create(:housing_attribute, housingable: building, definition: rent, text_value: '$1,200')
+
+        post :create, params: valid_params
+
+        expect(Unit.last.housing_attributes.map { |a| [a.display_name, a.display_value] }).to contain_exactly(['Furniture', 'One'], ['Dishwasher', nil], ['Rent', '$1,200'])
+      end
+
+      it 'still copies an attribute whose definition and value are retired' do
+        valued.definition_values.find_by!(value: 'One').update!(active: false)
+        valued.update!(active: false)
+
+        post :create, params: valid_params
+
+        created_unit = Unit.last
+        expect(created_unit.housing_attributes.map { |a| [a.display_name, a.display_value] }).to contain_exactly(['Furniture', 'One'], ['Dishwasher', nil])
+      end
+
+      it 'creates no unit and no attributes when a building attribute cannot be copied' do
+        other_value = create(:housing_attribute_definition, :with_values, name: 'Parking').definition_values.first
+        building.housing_attributes.find_by!(definition: valued).update_column(:definition_value_id, other_value.id)
+
+        expect do
+          post :create, params: valid_params
+        end.not_to change(Unit, :count)
+
+        expect(HousingAttribute.with_deleted.where(housingable_type: 'Unit')).to be_empty
+        expect(flash[:error]).to match(/Furniture/)
       end
     end
 
@@ -151,7 +185,7 @@ RSpec.describe UnitForBuildingController, type: :controller do
       it 'sets error flash message' do
         post :create, params: invalid_params
 
-        expect(flash[:error]).to eq('Unable to add unit')
+        expect(flash[:error]).to eq("Name can't be blank")
       end
     end
   end

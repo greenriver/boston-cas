@@ -8,16 +8,16 @@
 
 FactoryBot.define do
   factory :housing_attribute do
-    trait :with_value do
-      name { 'Furniture' }
-      value { 'Furnished' }
-      include_value { true }
+    association :definition, factory: :housing_attribute_definition
+
+    trait :free_text do
+      association :definition, factory: [:housing_attribute_definition, :free_text]
+      text_value { 'Monthly Rent' }
     end
 
-    trait :without_value do
-      name { 'Dishwasher' }
-      value { nil }
-      include_value { false }
+    trait :valued do
+      association :definition, factory: [:housing_attribute_definition, :with_values]
+      definition_value { definition.definition_values.first }
     end
   end
 end

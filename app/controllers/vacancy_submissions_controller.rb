@@ -25,7 +25,9 @@ class VacancySubmissionsController < ApplicationController
       { partial: 'vacancy_submissions/vacancy',
         sub_program: sp,
         vacancy_submission: vs,
-        is_voucher: VacancySubmission.derive_is_voucher(sp) }
+        is_voucher: VacancySubmission.derive_is_voucher(sp),
+        applicability_context: VacancySubmission.applicability_context(sp),
+        held_pairs_by_uid: vs.held_housing_pairs_by_uid(sp.id) }
     },
   }.freeze
   before_action :authenticate_user!
@@ -80,6 +82,7 @@ class VacancySubmissionsController < ApplicationController
       draft_data: build_draft_data(program: program, sub_program: sub_program),
     )
 
+    @vacancy_submission.enforce_required_housing_attributes = true
     if @vacancy_submission.save
       @vacancy_submission.vacancy_submission_notes.create!(
         user: current_user,
@@ -117,6 +120,7 @@ class VacancySubmissionsController < ApplicationController
 
     changed_sections = detect_changed_sections(@submission.draft_data, draft_data)
 
+    @submission.enforce_required_housing_attributes = true
     if @submission.update(draft_data: draft_data)
       if changed_sections.any?
         @submission.vacancy_submission_notes.create!(
@@ -157,7 +161,9 @@ class VacancySubmissionsController < ApplicationController
     @submission.approve!(user: current_user)
     redirect_to vacancy_submission_path(@submission), notice: 'Submission approved.'
   rescue ActiveRecord::RecordInvalid => e
-    redirect_to vacancy_submission_path(@submission), alert: "Could not approve: #{ERB::Util.html_escape(e.message)}"
+    redirect_to vacancy_submission_path(@submission), alert: "Could not approve: #{e.record.errors.full_messages.to_sentence}"
+  rescue HousingAttributes::Apply::Invalid => e
+    redirect_to vacancy_submission_path(@submission), alert: "Could not approve: #{e.message}"
   rescue StandardError => e
     Rails.logger.error("VacancySubmission ##{@submission.id} approval failed: #{e.class}: #{e.message}")
     redirect_to vacancy_submission_path(@submission),
@@ -173,17 +179,18 @@ class VacancySubmissionsController < ApplicationController
     VacancySubmissions::Notifier.new(@submission).notify_changes_requested!
     redirect_to vacancy_submission_path(@submission), notice: 'Submission returned for changes.'
   rescue ActiveRecord::RecordInvalid => e
-    redirect_to vacancy_submission_path(@submission), alert: "Could not return submission: #{e.message}"
+    redirect_to vacancy_submission_path(@submission), alert: "Could not return submission: #{e.record.errors.full_messages.to_sentence}"
   end
 
   def resubmit
     return redirect_to vacancy_submission_path(@submission), alert: 'This submission cannot be resubmitted in its current state.' unless @submission.resubmittable?
 
+    @submission.enforce_required_housing_attributes = true
     @submission.resubmit!(user: current_user)
     VacancySubmissions::Notifier.new(@submission).notify_resubmitted!
     redirect_to vacancy_submission_path(@submission), notice: 'Submission resubmitted for review.'
   rescue ActiveRecord::RecordInvalid => e
-    redirect_to vacancy_submission_path(@submission), alert: "Could not resubmit: #{e.message}"
+    redirect_to vacancy_submission_path(@submission), alert: "Could not resubmit: #{e.record.errors.full_messages.to_sentence}"
   end
 
   private
@@ -250,10 +257,10 @@ class VacancySubmissionsController < ApplicationController
       units: [
         :uid, :name, :building_id, :unit_number,
         :date_ready, :age_limit, :bedrooms, :notes,
-        shared_spaces: [],
-        amenities: [],
+        housing_attribute_definition_ids: [],
+        housing_attribute_value_ids: [],
+        housing_attribute_texts: {},
         accessibility: [],
-        attributes: [:name, :value],
         media_links: [:url, :label],
         requirements_attributes: [:id, :rule_id, :positive, :variable, :_destroy]
       ],
@@ -269,7 +276,7 @@ class VacancySubmissionsController < ApplicationController
     stored_requirements = stored_submission&.persisted? ? stored_submission.requirements_by_unit_uid : {}
     units_params.values.map do |unit|
       h = unit.respond_to?(:to_unsafe_h) ? unit.to_unsafe_h : unit.to_h
-      h['attributes'] = Array(h['attributes']&.values)
+      h['housing_attributes'] = posted_housing_attributes(h)
       h['media_links'] = Array(h['media_links']&.values).reject { |l| l['url'].blank? && l['label'].blank? }
       h['uid'] = h['uid'].presence || SecureRandom.uuid
       posted_requirements = posted_unit_requirements(h)
@@ -277,6 +284,21 @@ class VacancySubmissionsController < ApplicationController
       h['requirements'] = can_assign_requirements? ? posted_requirements : stored_requirements.delete(h['uid']) || []
       h
     end
+  end
+
+  # The form posts definition and value ids; units forwarded back after a failed save or on edit
+  # carry housing_attributes as a numeric-keyed hash of pairs. Both end up as cleaned pairs.
+  def posted_housing_attributes(unit_hash)
+    definition_ids = unit_hash.delete('housing_attribute_definition_ids')
+    value_ids = unit_hash.delete('housing_attribute_value_ids')
+    texts = unit_hash.delete('housing_attribute_texts')
+    forwarded = unit_hash['housing_attributes']
+    if forwarded.present? && definition_ids.nil? && value_ids.nil? && texts.nil?
+      pairs = (forwarded.is_a?(Hash) ? forwarded.values : Array(forwarded)).select { |pair| pair.respond_to?(:key?) }
+      return VacancySubmission.existing_housing_attribute_pairs(pairs)
+    end
+
+    VacancySubmission.normalize_housing_attributes(definition_ids: definition_ids, value_ids: value_ids, texts: texts || {})
   end
 
   # requirements_attributes comes from the form submit; requirements (as a

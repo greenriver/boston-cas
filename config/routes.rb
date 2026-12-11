@@ -56,7 +56,7 @@ Rails.application.routes.draw do
     end
   end
   resources :vacancy_submissions, only: [:index, :new, :create, :show, :edit, :update] do
-    get :sub_program_section, on: :collection
+    post :sub_program_section, on: :collection
     member do
       post :approve
       post :return_submission
@@ -222,7 +222,12 @@ Rails.application.routes.draw do
       resources :match_decision_steps, only: [:edit, :update]
     end
     resources :match_decision_reasons, except: [:show, :destroy]
-    resources :housing_attribute_names, only: [:index, :edit, :update]
+    resources :housing_attribute_groups, except: [:show]
+    resources :housing_attribute_definitions, except: [:show] do
+      member do
+        get :usage
+      end
+    end
     resources :sessions, only: [:index, :destroy]
   end
 

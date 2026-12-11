@@ -1,0 +1,63 @@
+- title = "Where #{@definition.name} is used"
+- content_for :title, title
+= content_for :crumbs do
+  = link_to admin_housing_attribute_definitions_path do
+    &laquo; Manage Housing Attributes
+
+.o-page
+  .o-page__title
+    %h1= content_for :title
+
+  %p.text-muted= pluralize(@entries.total_count, 'record')
+
+  - if @entries.empty?
+    %p None.
+  - else
+    .table-responsive
+      .c-card.c-card--flush.mb-4{ style: 'min-width: 640px' }
+        .c-card__content.p-0
+          %table.table.table-striped.mb-0.jUsage{ style: 'table-layout: fixed' }
+            %colgroup
+              %col{ style: 'width: 15%' }
+              %col{ style: 'width: 40%' }
+              %col{ style: 'width: 20%' }
+              %col{ style: 'width: 25%' }
+            %thead
+              %tr
+                %th Type
+                %th Name
+                %th Building
+                %th Values
+            %tbody
+              - @entries.each do |entry|
+                - record = entry.record
+                %tr
+                  - case entry.type
+                  - when 'Building'
+                    %td.jType Building
+                    %td.jName.text-break= link_to_if can_view_buildings?, record.name, building_path(record)
+                    %td.jBuilding.text-break —
+                  - when 'Unit'
+                    %td.jType Unit
+                    %td.jName.text-break= link_to_if can_view_units?, record.name, edit_unit_path(record)
+                    %td.jBuilding.text-break
+                      - if record.building
+                        = link_to_if can_view_buildings?, record.building.name, building_path(record.building)
+                      - else
+                        —
+                  - else
+                    %td.jType Vacancy submission
+                    %td.jName.text-break= link_to_if (can_add_vacancies? || can_review_vacancies?) && @visible_submission_ids.include?(record.id), "Vacancy submission ##{record.id}", vacancy_submission_path(record)
+                    %td.jBuilding.text-break
+                      - if entry.buildings.empty?
+                        —
+                      - else
+                        = safe_join(entry.buildings.map { |building| link_to_if can_view_buildings?, building.name, building_path(building) }, ', ')
+                  %td.jValues.text-break
+                    - if entry.texts.any?
+                      = entry.texts.join(', ')
+                    - elsif entry.values.empty?
+                      —
+                    - else
+                      = entry.values.map { |value| value.active? ? value.value : "#{value.value} (retired)" }.join(', ')
+    = paginate @entries

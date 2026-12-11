@@ -1,0 +1,178 @@
+- url = @definition.persisted? ? admin_housing_attribute_definition_path(@definition) : admin_housing_attribute_definitions_path
+- applicable = @definition.applicabilities.group_by(&:field).transform_values { |rows| rows.map(&:value) }
+- route_options = MatchRoutes::Base.order(:weight).map { |route| [route.title, route.id.to_s] }
+- type_options = SubProgram.types.map { |type| [type[:label], type[:value]] }
+- building_options = Building.order(:name).map { |building| [building.name, building.id.to_s] }
+- takes_rules = @definition.new_record? || !@definition.no_value?
+- rule_rows = @posted_required_when_rules || @definition.required_when_rules.sort_by(&:id).map { |rule| { 'match_route_ids' => rule.match_route_ids, 'program_types' => rule.program_types, 'building_ids' => rule.building_ids, 'trigger_definition_id' => rule.trigger_definition_id.to_s, 'trigger_value_id' => rule.trigger_value_id.to_s } }
+- trigger_ids = rule_rows.map { |row| row['trigger_definition_id'].to_s.to_i }.select(&:positive?)
+- trigger_definitions = HousingAttributeDefinition.where(active: true).or(HousingAttributeDefinition.where(id: trigger_ids)).where.not(id: @definition.id).ordered.includes(:definition_values).to_a
+- trigger_options = trigger_definitions.map { |definition| [definition.active? ? definition.name : "#{definition.name} (retired)", definition.id.to_s] }
+- trigger_value_options = trigger_definitions.select(&:list?).flat_map { |definition| definition.definition_values.sort_by { |value| [value.sort_order.to_i, value.value.to_s.downcase] }.map { |value| [value.active? ? value.value : "#{value.value} (retired)", value.id.to_s, { 'data-definition-id' => definition.id.to_s }] } }
+.col-8
+  = simple_form_for @definition, as: :housing_attribute_definition, url: url do |f|
+    = f.error_notification
+    = f.error :base
+    .form-inputs
+      = f.input :name
+      = f.input :hint, as: :string, input_html: { maxlength: HousingAttributeDefinition::HINT_MAX_LENGTH }, hint: "One line, up to #{HousingAttributeDefinition::HINT_MAX_LENGTH} characters. Shown under the field on vacancy submissions. Do not enter client information."
+      = f.association :group, as: :select2, collection: HousingAttributeGroup.ordered, label_method: :name, include_blank: 'Please choose', hint: link_to('Manage groups', admin_housing_attribute_groups_path)
+      = f.input :sort_order, hint: 'Lower numbers appear first.'
+      - if @definition.new_record?
+        = f.input :value_type, label: 'Type', as: :select2, collection: HousingAttributeDefinition::VALUE_TYPES.invert, include_blank: false, hint: 'Cannot be changed after the attribute is created.'
+      - else
+        .form-group
+          %label.control-label Type
+          %div= @definition.value_type_label
+          %small.form-text.text-muted To change the type, delete the attribute and create a new one. An attribute can be deleted only while nothing uses it.
+      = f.input :active, as: :pretty_boolean
+
+      %h2.h5.mt-4 Vacancy Submissions
+      %h3.h6 Applies to
+      %p.text-muted Leave a field empty to apply everywhere. Building and unit pages ignore these limits.
+      .form-group
+        .form--label-hint-wrapper
+          .form--label-hint
+            %label.control-label{ for: 'applicabilities_match_route_id' } Match routes
+        = hidden_field_tag 'housing_attribute_definition[applicabilities][match_route_id][]', '', id: nil
+        = select_tag 'housing_attribute_definition[applicabilities][match_route_id][]', options_for_select(route_options, applicable['match_route_id']), multiple: true, id: 'applicabilities_match_route_id', class: 'select2 form-control', style: 'width: 100%;'
+        :javascript
+          new App.Form.Select2Input('applicabilities_match_route_id')
+      .form-group
+        .form--label-hint-wrapper
+          .form--label-hint
+            %label.control-label{ for: 'applicabilities_program_type' } Program types
+        = hidden_field_tag 'housing_attribute_definition[applicabilities][program_type][]', '', id: nil
+        = select_tag 'housing_attribute_definition[applicabilities][program_type][]', options_for_select(type_options, applicable['program_type']), multiple: true, id: 'applicabilities_program_type', class: 'select2 form-control', style: 'width: 100%;'
+        :javascript
+          new App.Form.Select2Input('applicabilities_program_type')
+      .form-group
+        .form--label-hint-wrapper
+          .form--label-hint
+            %label.control-label{ for: 'applicabilities_building_id' } Buildings
+        = hidden_field_tag 'housing_attribute_definition[applicabilities][building_id][]', '', id: nil
+        = select_tag 'housing_attribute_definition[applicabilities][building_id][]', options_for_select(building_options, applicable['building_id']), multiple: true, id: 'applicabilities_building_id', class: 'select2 form-control', style: 'width: 100%;'
+        :javascript
+          new App.Form.Select2Input('applicabilities_building_id')
+
+      - if takes_rules
+        #housing-attribute-rules-section{ class: ('d-none' if @definition.new_record? && !@definition.free_text? && !@definition.list?) }
+          %h3.h6.mt-4 Required when
+          %p.text-muted The attribute is required on the vacancy submission form when every part of any rule fits. Leave a part empty to match everything.
+          = hidden_field_tag 'housing_attribute_definition[required_when_rules_posted]', '1', id: nil
+          #housing-attribute-rules
+            - rule_rows.each_with_index do |row, index|
+              = render 'required_when_rule_fields', row: row, index: index, route_options: route_options, type_options: type_options, building_options: building_options, trigger_options: trigger_options, trigger_value_options: trigger_value_options
+          %template#housing-attribute-rule-template
+            = render 'required_when_rule_fields', row: {}, index: '__RULE_INDEX__', route_options: route_options, type_options: type_options, building_options: building_options, trigger_options: trigger_options, trigger_value_options: trigger_value_options
+          %button.btn.btn-sm.btn-secondary#add-housing-attribute-rule{ type: 'button' }
+            %span.icon-plus
+            Add rule
+
+      - if @definition.new_record? || @definition.list?
+        #housing-attribute-values-section{ class: ('d-none' if @definition.new_record? && !@definition.list?) }
+          %h2.h5.mt-4 Values
+          %p.text-muted Deactivate a value to stop offering it.
+          .row.g-2.small.text-muted.fw-bold
+            .col-7 Value
+            .col-3 Sort order
+            .col-2 Active
+          #housing-attribute-values
+            = f.simple_fields_for :definition_values, @definition.definition_values.sort_by { |value| [value.sort_order.to_i, value.value.to_s.downcase] } do |vf|
+              = render 'value_fields', f: vf
+          %template#housing-attribute-value-template
+            = f.simple_fields_for :definition_values, HousingAttributeDefinitionValue.new(sort_order: 0, active: true), child_index: 'NEW_INDEX' do |vf|
+              = render 'value_fields', f: vf
+          %button.btn.btn-sm.btn-secondary#add-housing-attribute-value{ type: 'button' }
+            %span.icon-plus
+            Add value
+
+    .form_actions.text-right
+      = link_to 'Cancel', admin_housing_attribute_definitions_path, class: 'btn btn-secondary'
+      = f.button :submit, (@definition.persisted? ? 'Save' : 'Create Housing Attribute'), class: 'btn btn-primary'
+
+:javascript
+  (function () {
+    var section = document.getElementById('housing-attribute-values-section')
+    if (!section) return
+
+    var button = document.getElementById('add-housing-attribute-value')
+    var template = document.getElementById('housing-attribute-value-template')
+    var container = document.getElementById('housing-attribute-values')
+    // PrettyBooleanInput lower-cases the placeholder in ids, so the match is case-insensitive.
+    // Keys must stay all-digit: strong params drops non-numeric keys in definition_values_attributes.
+    var nextIndex = Date.now()
+    button.addEventListener('click', function () {
+      var html = template.innerHTML.replace(/NEW_INDEX/gi, String(nextIndex++))
+      container.insertAdjacentHTML('beforeend', html)
+    })
+
+    // Inputs in a hidden section are disabled so they are not posted.
+    var typeSelect = $('#housing_attribute_definition_value_type')
+    if (typeSelect.length) {
+      var toggle = function () {
+        var show = typeSelect.val() === 'list'
+        section.classList.toggle('d-none', !show)
+        $(section).find('input, select, textarea').prop('disabled', !show)
+      }
+      typeSelect.on('change', toggle)
+      toggle()
+    }
+  })()
+
+:javascript
+  (function () {
+    var section = document.getElementById('housing-attribute-rules-section')
+    if (!section) return
+
+    var container = document.getElementById('housing-attribute-rules')
+    var template = document.getElementById('housing-attribute-rule-template')
+    // Keys must stay all-digit and sort after the existing rows; the server reads them as integers.
+    var nextIndex = Date.now()
+
+    // Has value offers only the chosen attribute's values.
+    var setUpRow = function (row) {
+      var valueSelect = row.querySelector('.jRuleValue')
+      var triggerSelect = row.querySelector('.jRuleTrigger')
+      var allOptions = Array.prototype.slice.call(valueSelect.options).map(function (option) { return option.cloneNode(true) })
+      var filter = function (keep) {
+        var definitionId = triggerSelect.value
+        var $value = $(valueSelect)
+        $value.empty()
+        allOptions.forEach(function (option) {
+          var tag = option.getAttribute('data-definition-id')
+          if (!tag || (definitionId && tag === definitionId)) $value.append(option.cloneNode(true))
+        })
+        $value.val(keep || '').trigger('change')
+      }
+      filter(valueSelect.value)
+      $(triggerSelect).on('change', function () { filter('') })
+      if (window.App && App.Form && App.Form.Select2Input) {
+        row.querySelectorAll('select').forEach(function (select) { new App.Form.Select2Input(select) })
+      }
+    }
+
+    container.querySelectorAll('.jRuleRow').forEach(setUpRow)
+
+    document.getElementById('add-housing-attribute-rule').addEventListener('click', function () {
+      container.insertAdjacentHTML('beforeend', template.innerHTML.replace(/__RULE_INDEX__/g, String(nextIndex++)))
+      setUpRow(container.lastElementChild)
+    })
+
+    container.addEventListener('click', function (event) {
+      var remove = event.target.closest('.jRemoveRule')
+      if (remove) remove.closest('.jRuleRow').remove()
+    })
+
+    // Inputs in a hidden section are disabled so they are not posted.
+    var typeSelect = $('#housing_attribute_definition_value_type')
+    if (typeSelect.length) {
+      var toggle = function () {
+        var show = typeSelect.val() !== 'none'
+        section.classList.toggle('d-none', !show)
+        $(section).find('input, select, textarea, button').prop('disabled', !show)
+      }
+      typeSelect.on('change', toggle)
+      toggle()
+    }
+  })()

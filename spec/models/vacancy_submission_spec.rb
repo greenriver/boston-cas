@@ -359,6 +359,225 @@ RSpec.describe VacancySubmission, type: :model do
         unit_index: 0, field: 'name', field_message: 'Enter a name', full_message: 'Voucher 1 needs a name',
       )
     end
+
+    describe 'housing attributes on voucher submissions' do
+      let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
+      let(:pairs) { [{ 'definition_id' => laundry.id, 'definition_value_id' => nil }] }
+
+      def submission_with(is_voucher:)
+        described_class.new(
+          status: 'awaiting_approval',
+          draft_data: {
+            'program_id' => program.id,
+            'sub_program_id' => (is_voucher ? tenant_based_sub_program : sub_program).id,
+            'is_voucher' => is_voucher,
+            'units' => [{ **unit_details, 'name' => 'V-1', 'building_id' => building.id, 'unit_number' => '1A', 'housing_attributes' => pairs }],
+          },
+        )
+      end
+
+      it 'drops the housing_attributes key from a voucher unit on validation' do
+        vs = submission_with(is_voucher: true)
+
+        vs.valid?
+
+        expect(vs.units.first).not_to have_key('housing_attributes')
+      end
+
+      it 'keeps the pairs on a non-voucher unit' do
+        vs = submission_with(is_voucher: false)
+
+        vs.valid?
+
+        expect(vs.units.first['housing_attributes']).to eq(pairs)
+      end
+    end
+
+    describe 'unit housing attributes' do
+      let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
+      let(:voucher_only) { create(:housing_attribute_definition, name: 'Voucher Only') }
+      let(:utilities) { create(:housing_attribute_definition, :with_values, name: 'Utilities') }
+      let(:submission) { create(:vacancy_submission, the_program: program, the_sub_program: sub_program) }
+
+      let(:rent) { create(:housing_attribute_definition, :free_text, name: 'Rent') }
+
+      before { create(:housing_attribute_applicability, definition: voucher_only, field: 'program_type', value: 'Tenant-Based') }
+
+      def text_error_for(definition, message)
+        { unit_index: 0, field: "housing_attribute_texts[#{definition.id}]", field_message: message, full_message: "Unit 1 #{message}" }
+      end
+
+      def set_pairs(record, pairs, sub_program_id: record.sub_program_id)
+        record.draft_data = record.draft_data.merge(
+          'sub_program_id' => sub_program_id,
+          'units' => [record.units.first.merge('uid' => 'u1', 'housing_attributes' => pairs)],
+        )
+      end
+
+      def error_for(message)
+        { unit_index: 0, field: 'housing_attribute_definition_ids', field_message: message, full_message: "Unit 1 #{message}" }
+      end
+
+      it 'rejects a newly added attribute that does not apply to the sub-program' do
+        set_pairs(submission, [{ 'definition_id' => voucher_only.id }])
+        expect(submission).not_to be_valid
+        expect(unit_errors(submission)).to contain_exactly(error_for('Voucher Only does not apply to this sub-program'))
+      end
+
+      it 'accepts an applicable attribute' do
+        set_pairs(submission, [{ 'definition_id' => laundry.id }])
+        expect(submission).to be_valid
+      end
+
+      it 'rejects a newly added retired attribute' do
+        laundry.update!(active: false)
+        set_pairs(submission, [{ 'definition_id' => laundry.id }])
+        expect(submission).not_to be_valid
+        expect(unit_errors(submission)).to contain_exactly(error_for('Laundry is retired'))
+      end
+
+      it 'rejects a newly added retired value' do
+        utilities.definition_values.first.update!(active: false)
+        set_pairs(submission, [{ 'definition_id' => utilities.id, 'definition_value_id' => utilities.definition_values.first.id }])
+        expect(submission).not_to be_valid
+        expect(unit_errors(submission)).to contain_exactly(error_for('Utilities: One is retired'))
+      end
+
+      it 'rejects a value that belongs to another definition' do
+        set_pairs(submission, [{ 'definition_id' => laundry.id, 'definition_value_id' => utilities.definition_values.first.id }])
+        expect(submission).not_to be_valid
+        expect(unit_errors(submission)).to contain_exactly(error_for('value does not belong to Laundry'))
+      end
+
+      it 'rejects a definition with values and no value' do
+        set_pairs(submission, [{ 'definition_id' => utilities.id }])
+        expect(submission).not_to be_valid
+        expect(unit_errors(submission)).to contain_exactly(error_for('Utilities needs a value'))
+      end
+
+      it 'rejects a free-text attribute with no text' do
+        set_pairs(submission, [{ 'definition_id' => rent.id, 'definition_value_id' => nil }])
+        expect(submission).not_to be_valid
+        expect(unit_errors(submission)).to contain_exactly(text_error_for(rent, 'Rent needs text'))
+      end
+
+      it 'rejects text over 255 characters and accepts exactly 255' do
+        set_pairs(submission, [{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => 'a' * 256 }])
+        expect(submission).not_to be_valid
+        expect(unit_errors(submission)).to contain_exactly(text_error_for(rent, 'Rent text is too long (maximum is 255 characters)'))
+
+        set_pairs(submission, [{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => 'a' * 255 }])
+        expect(submission).to be_valid
+      end
+
+      it 'rejects text on a value-less attribute' do
+        set_pairs(submission, [{ 'definition_id' => laundry.id, 'definition_value_id' => nil, 'text_value' => 'x' }])
+        expect(submission).not_to be_valid
+        expect(unit_errors(submission)).to contain_exactly(text_error_for(laundry, 'Laundry does not take text'))
+      end
+
+      context 'when the draft already holds the attribute' do
+        before do
+          set_pairs(submission, [{ 'definition_id' => laundry.id }, { 'definition_id' => utilities.id, 'definition_value_id' => utilities.definition_values.first.id }])
+          submission.save!
+        end
+
+        it 'accepts changed text on a held free-text attribute after it is retired' do
+          set_pairs(submission, [{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1,200' }])
+          submission.save!
+          rent.update!(active: false)
+
+          set_pairs(submission, [{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1,300' }])
+          expect(submission).to be_valid
+        end
+
+        it 'accepts it after the definition is retired' do
+          laundry.update!(active: false)
+          set_pairs(submission, submission.units.first['housing_attributes'])
+          expect(submission).to be_valid
+        end
+
+        it 'accepts it after an admin restricts it' do
+          create(:housing_attribute_applicability, definition: laundry, field: 'program_type', value: 'Tenant-Based')
+          set_pairs(submission, submission.units.first['housing_attributes'])
+          expect(submission).to be_valid
+        end
+
+        it 'rejects a held restricted attribute after the sub-program changes' do
+          create(:housing_attribute_applicability, definition: laundry, field: 'program_type', value: 'Tenant-Based')
+          other = create(:sub_program, program: program, program_type: 'Project-Based', building: building)
+          set_pairs(submission, [{ 'definition_id' => laundry.id }], sub_program_id: other.id)
+          expect(submission).not_to be_valid
+          expect(unit_errors(submission)).to contain_exactly(error_for('Laundry does not apply to this sub-program'))
+        end
+
+        it 'does not treat the attribute as held on a different unit uid' do
+          laundry.update!(active: false)
+          submission.draft_data = submission.draft_data.merge('units' => [submission.units.first.merge('uid' => 'other')])
+          expect(submission).not_to be_valid
+          expect(unit_errors(submission)).to contain_exactly(error_for('Laundry is retired'))
+        end
+
+        it 'does not treat a different value of a held definition as held' do
+          utilities.definition_values.second.update!(active: false)
+          set_pairs(submission, [{ 'definition_id' => utilities.id, 'definition_value_id' => utilities.definition_values.second.id }])
+          expect(submission).not_to be_valid
+          expect(unit_errors(submission)).to contain_exactly(error_for('Utilities: Two is retired'))
+        end
+
+        it 'still rejects a value that does not belong to a held definition' do
+          set_pairs(submission, [{ 'definition_id' => laundry.id, 'definition_value_id' => utilities.definition_values.first.id }])
+          expect(submission).not_to be_valid
+          expect(unit_errors(submission)).to contain_exactly(error_for('value does not belong to Laundry'))
+        end
+      end
+    end
+  end
+
+  describe '.normalize_housing_attributes with text' do
+    let(:rent) { create(:housing_attribute_definition, :free_text, name: 'Rent') }
+
+    it 'builds a stripped text pair and drops blank text' do
+      blank = create(:housing_attribute_definition, :free_text, name: 'Deposit')
+      pairs = described_class.normalize_housing_attributes(definition_ids: [], value_ids: [], texts: { rent.id.to_s => " $1,200 \n", blank.id.to_s => '   ' })
+
+      expect(pairs).to eq([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1,200' }])
+    end
+
+    it 'keeps forwarded text and only the first text pair per attribute' do
+      pairs = described_class.existing_housing_attribute_pairs(
+        [
+          { 'definition_id' => rent.id.to_s, 'definition_value_id' => '', 'text_value' => '$1,200' },
+          { 'definition_id' => rent.id.to_s, 'definition_value_id' => '', 'text_value' => '$9' },
+        ],
+      )
+
+      expect(pairs).to eq([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1,200' }])
+    end
+
+    it 'drops a bare pair for an attribute that also has a text pair' do
+      pairs = described_class.existing_housing_attribute_pairs(
+        [
+          { 'definition_id' => rent.id.to_s, 'definition_value_id' => '' },
+          { 'definition_id' => rent.id.to_s, 'definition_value_id' => '', 'text_value' => '$1,200' },
+        ],
+      )
+
+      expect(pairs).to eq([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1,200' }])
+    end
+
+    it 'drops non-string text and non-integer keys' do
+      deposit = create(:housing_attribute_definition, :free_text, name: 'Deposit')
+      pairs = described_class.normalize_housing_attributes(definition_ids: [], value_ids: [], texts: { rent.id.to_s => ['x'], deposit.id.to_s => { 'a' => 'b' }, "#{rent.id}abc" => 'y' })
+
+      expect(pairs).to eq([])
+    end
+
+    it 'drops a forwarded pair whose text is a hash' do
+      pairs = described_class.existing_housing_attribute_pairs([{ 'definition_id' => rent.id.to_s, 'definition_value_id' => '', 'text_value' => { 'a' => 'b' } }])
+
+      expect(pairs).to eq([])
+    end
   end
 
   describe '.derive_is_voucher' do
@@ -374,6 +593,348 @@ RSpec.describe VacancySubmission, type: :model do
   describe '.derive_route' do
     it 'returns a non-blank string for any program with a match_route' do
       expect(described_class.derive_route(sub_program)).to be_present
+    end
+  end
+
+  describe 'building applicability and required housing attributes' do
+    let!(:other_route) { create(:route_four) }
+    let(:building_one) { create(:building) }
+    let(:building_two) { create(:building) }
+    let(:sp) { create(:sub_program, program: program, program_type: 'Project-Based', building: building_one) }
+    let(:submission) { create(:vacancy_submission, the_program: program, the_sub_program: sp) }
+    let(:subsidy) { create(:housing_attribute_definition, :with_values, name: 'Rental Subsidy Type') }
+    let(:subsidy_none) { subsidy.definition_values.find_by!(value: 'One') }
+    let(:subsidy_voucher) { subsidy.definition_values.find_by!(value: 'Two') }
+    let(:rent) { create(:housing_attribute_definition, :free_text, name: 'Rental Amount') }
+    let(:rent_field) { "housing_attribute_texts[#{rent.id}]" }
+
+    def set_unit(record, pairs: [], building_id: building_one.id)
+      record.draft_data = record.draft_data.merge(
+        'units' => [record.units.first.merge('uid' => 'u1', 'building_id' => building_id, 'housing_attributes' => pairs)],
+      )
+    end
+
+    def messages(record)
+      record.errors.where(:units).map(&:full_message)
+    end
+
+    def unit_error_options(record)
+      record.errors.where(:units).map { |error| error.options.slice(:unit_index, :field, :field_message) }
+    end
+
+    def restrict_to(definition, field, value)
+      create(:housing_attribute_applicability, definition: definition, field: field, value: value.to_s)
+    end
+
+    def rule_for(definition, **attributes)
+      create(:housing_attribute_required_rule, definition: definition, **attributes)
+    end
+
+    def rent_trigger_rule
+      rule_for(rent, trigger_definition: subsidy, trigger_value: subsidy_none)
+    end
+
+    describe 'building applicability' do
+      let(:parking) { create(:housing_attribute_definition, name: 'Parking') }
+
+      before { restrict_to(parking, 'building_id', building_one.id) }
+
+      it 'rejects an attribute that does not apply to the unit building' do
+        set_unit(submission, pairs: [{ 'definition_id' => parking.id }], building_id: building_two.id)
+
+        expect(submission).not_to be_valid
+        expect(messages(submission)).to contain_exactly('Unit 1 Parking does not apply to this building')
+      end
+
+      it 'keeps the sub-program message for a route mismatch' do
+        restrict_to(parking, 'match_route_id', other_route.id)
+        set_unit(submission, pairs: [{ 'definition_id' => parking.id }], building_id: building_one.id)
+
+        expect(submission).not_to be_valid
+        expect(messages(submission)).to contain_exactly('Unit 1 Parking does not apply to this sub-program')
+      end
+
+      it 'accepts the attribute on its building' do
+        set_unit(submission, pairs: [{ 'definition_id' => parking.id }], building_id: building_one.id)
+
+        expect(submission).to be_valid
+      end
+
+      it 'keeps a held attribute after its building rule changes' do
+        parking.applicabilities.destroy_all
+        set_unit(submission, pairs: [{ 'definition_id' => parking.id }], building_id: building_two.id)
+        submission.save!
+        restrict_to(parking, 'building_id', building_one.id)
+
+        submission.reload
+        submission.draft_data = submission.draft_data.merge('units' => [submission.units.first.merge('notes' => 'edited')])
+        expect(submission).to be_valid
+      end
+    end
+
+    describe 'building id format' do
+      it 'rejects a building id that is not a plain integer' do
+        ['5abc', ' 5', '05'].each do |bad|
+          set_unit(submission, building_id: bad)
+          submission.valid?
+          expect(messages(submission)).to include('Unit 1 needs a building'), "expected #{bad.inspect} to be rejected"
+        end
+      end
+
+      it 'accepts a plain integer building id' do
+        set_unit(submission, building_id: '5')
+        submission.valid?
+
+        expect(messages(submission)).not_to include('Unit 1 needs a building')
+      end
+    end
+
+    describe 'required attributes' do
+      before { rent_trigger_rule }
+
+      def enforce(record)
+        record.enforce_required_housing_attributes = true
+        record
+      end
+
+      it 'requires the attribute when the trigger value is chosen' do
+        set_unit(submission, pairs: [{ 'definition_id' => subsidy.id, 'definition_value_id' => subsidy_none.id }])
+
+        expect(enforce(submission)).not_to be_valid
+        expect(unit_error_options(submission)).to contain_exactly(
+          { unit_index: 0, field: rent_field, field_message: 'Rental Amount is required' },
+        )
+        expect(messages(submission)).to contain_exactly('Unit 1 Rental Amount is required')
+      end
+
+      it 'accepts the attribute with text when the trigger value is chosen' do
+        set_unit(submission, pairs: [
+                   { 'definition_id' => subsidy.id, 'definition_value_id' => subsidy_none.id },
+                   { 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$900' },
+                 ])
+
+        expect(enforce(submission)).to be_valid
+      end
+
+      it 'does not require the attribute for another trigger value' do
+        set_unit(submission, pairs: [{ 'definition_id' => subsidy.id, 'definition_value_id' => subsidy_voucher.id }])
+
+        expect(enforce(submission)).to be_valid
+      end
+
+      it 'does not require attributes when not enforced' do
+        set_unit(submission, pairs: [{ 'definition_id' => subsidy.id, 'definition_value_id' => subsidy_none.id }])
+
+        expect(submission).to be_valid
+      end
+
+      it 'requires a list attribute with a list-style error and no input field' do
+        parking = create(:housing_attribute_definition, :with_values, name: 'Parking Type')
+        rule_for(parking, match_route_ids: [program.match_route_id.to_s])
+        set_unit(submission, pairs: [{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1' }])
+
+        expect(enforce(submission)).not_to be_valid
+        expect(unit_error_options(submission)).to contain_exactly(
+          { unit_index: 0, field: nil, field_message: 'Parking Type is required' },
+        )
+      end
+
+      it 'accepts a required list attribute once an active value is chosen' do
+        parking = create(:housing_attribute_definition, :with_values, name: 'Parking Type')
+        rule_for(parking, match_route_ids: [program.match_route_id.to_s])
+        set_unit(submission, pairs: [
+                   { 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1' },
+                   { 'definition_id' => parking.id, 'definition_value_id' => parking.definition_values.first.id },
+                 ])
+
+        expect(enforce(submission)).to be_valid
+      end
+
+      it 'does not take text in another attribute for the required one' do
+        notes = create(:housing_attribute_definition, :free_text, name: 'Notes')
+        set_unit(submission, pairs: [
+                   { 'definition_id' => subsidy.id, 'definition_value_id' => subsidy_none.id },
+                   { 'definition_id' => notes.id, 'definition_value_id' => nil, 'text_value' => 'something' },
+                 ])
+
+        expect(enforce(submission)).not_to be_valid
+        expect(messages(submission)).to contain_exactly('Unit 1 Rental Amount is required')
+      end
+
+      it 'does not take whitespace-only text for a required free-text attribute' do
+        set_unit(submission, pairs: [
+                   { 'definition_id' => subsidy.id, 'definition_value_id' => subsidy_none.id },
+                   { 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '   ' },
+                 ])
+
+        expect(enforce(submission)).not_to be_valid
+        expect(messages(submission)).to include('Unit 1 Rental Amount is required')
+      end
+
+      context 'with a rule limited to a building' do
+        let(:building_rent) { create(:housing_attribute_definition, :free_text, name: 'Building Rent') }
+
+        before { rule_for(building_rent, building_ids: [building_one.id.to_s]) }
+
+        it 'requires the attribute on a unit in that building' do
+          set_unit(submission, building_id: building_one.id)
+
+          expect(enforce(submission)).not_to be_valid
+          expect(messages(submission)).to contain_exactly('Unit 1 Building Rent is required')
+        end
+
+        it 'does not require the attribute on a unit in another building' do
+          set_unit(submission, building_id: building_two.id)
+
+          expect(enforce(submission)).to be_valid
+        end
+      end
+
+      context 'with a rule that only names a route' do
+        let(:route_only) { create(:housing_attribute_definition, :free_text, name: 'Route Only') }
+
+        it 'requires the attribute on that route for a unit with no pairs' do
+          rule_for(route_only, match_route_ids: [program.match_route_id.to_s])
+          set_unit(submission)
+
+          expect(enforce(submission)).not_to be_valid
+          expect(messages(submission)).to contain_exactly('Unit 1 Route Only is required')
+        end
+
+        it 'does not require the attribute on another route' do
+          rule_for(route_only, match_route_ids: [other_route.id.to_s])
+          set_unit(submission)
+
+          expect(enforce(submission)).to be_valid
+        end
+      end
+
+      it 'does not require an attribute restricted to another building' do
+        rent.applicabilities.create!(field: 'building_id', value: building_one.id.to_s)
+        set_unit(submission, pairs: [{ 'definition_id' => subsidy.id, 'definition_value_id' => subsidy_none.id }], building_id: building_two.id)
+
+        expect(enforce(submission)).to be_valid
+      end
+
+      it 'does not require a retired attribute' do
+        rent.update!(active: false)
+        set_unit(submission, pairs: [{ 'definition_id' => subsidy.id, 'definition_value_id' => subsidy_none.id }])
+
+        expect(enforce(submission)).to be_valid
+      end
+
+      it 'does not require a list whose values are all retired' do
+        retired_list = create(:housing_attribute_definition, :with_values, name: 'Retired List')
+        retired_list.definition_values.update_all(active: false)
+        rule_for(retired_list, match_route_ids: [program.match_route_id.to_s])
+        set_unit(submission, pairs: [{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1' }])
+
+        expect(enforce(submission)).to be_valid
+      end
+
+      it 'does not require attributes on a voucher submission' do
+        rule_for(create(:housing_attribute_definition, :free_text, name: 'Voucher Rule'), match_route_ids: [program.match_route_id.to_s])
+        voucher = create(:vacancy_submission, :voucher, the_program: program)
+
+        expect(enforce(voucher)).to be_valid
+      end
+
+      it 'loads required-rule definitions once for all units' do
+        def definition_selects(record)
+          count = 0
+          counter = ->(*, payload) { count += 1 if payload[:sql].match?(/FROM "housing_attribute_definitions"/) }
+          ActiveSupport::Notifications.subscribed(counter, 'sql.active_record') { record.valid? }
+          count
+        end
+
+        unit = submission.units.first.merge('building_id' => building_one.id, 'housing_attributes' => [])
+        single = create(:vacancy_submission, the_program: program, the_sub_program: sp)
+        single.units = [unit]
+        triple = create(:vacancy_submission, the_program: program, the_sub_program: sp)
+        triple.units = [unit.merge('uid' => 'a'), unit.merge('uid' => 'b'), unit.merge('uid' => 'c')]
+
+        expect(definition_selects(enforce(triple))).to eq(definition_selects(enforce(single)))
+      end
+    end
+  end
+
+  describe '.applicability_context' do
+    it 'uses the route of the sub-program program and its type' do
+      expect(described_class.applicability_context(sub_program)).to eq(
+        'match_route_id' => program.match_route_id.to_s, 'program_type' => 'Project-Based', 'building_id' => nil,
+      )
+    end
+
+    it 'adds the building id as a string' do
+      expect(described_class.applicability_context(sub_program, building_id: 5)).to include('building_id' => '5')
+    end
+
+    it 'is all nil without a sub-program' do
+      expect(described_class.applicability_context(nil)).to eq('match_route_id' => nil, 'program_type' => nil, 'building_id' => nil)
+    end
+  end
+
+  describe '.normalize_housing_attributes' do
+    let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
+    let(:utilities) { create(:housing_attribute_definition, :with_values, name: 'Utilities') }
+    let(:parking) { create(:housing_attribute_definition, :with_values, name: 'Parking') }
+
+    it 'builds pairs, resolving each value id to its own definition' do
+      one, two = utilities.definition_values.order(:sort_order)
+      pairs = described_class.normalize_housing_attributes(
+        definition_ids: [laundry.id.to_s, ''],
+        value_ids: [one.id.to_s, two.id.to_s, parking.definition_values.first.id.to_s],
+      )
+      expect(pairs).to contain_exactly(
+        { 'definition_id' => laundry.id, 'definition_value_id' => nil },
+        { 'definition_id' => utilities.id, 'definition_value_id' => one.id },
+        { 'definition_id' => utilities.id, 'definition_value_id' => two.id },
+        { 'definition_id' => parking.id, 'definition_value_id' => parking.definition_values.first.id },
+      )
+    end
+
+    it 'removes duplicate pairs' do
+      pairs = described_class.normalize_housing_attributes(definition_ids: [laundry.id, laundry.id], value_ids: [])
+      expect(pairs).to eq([{ 'definition_id' => laundry.id, 'definition_value_id' => nil }])
+    end
+
+    it 'drops ids that no longer exist, including those of deleted records' do
+      gone = create(:housing_attribute_definition, :with_values, name: 'Gone')
+      gone_value_id = gone.definition_values.first.id
+      deleted_value = utilities.definition_values.second
+      deleted_value.destroy!
+      gone.destroy!
+      pairs = described_class.normalize_housing_attributes(
+        definition_ids: [gone.id, laundry.id, 0],
+        value_ids: [gone_value_id, deleted_value.id, utilities.definition_values.first.id],
+      )
+      expect(pairs).to contain_exactly(
+        { 'definition_id' => laundry.id, 'definition_value_id' => nil },
+        { 'definition_id' => utilities.id, 'definition_value_id' => utilities.definition_values.first.id },
+      )
+    end
+  end
+
+  describe '#held_housing_pairs_by_uid' do
+    let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
+    let(:pair) { { 'definition_id' => laundry.id, 'definition_value_id' => nil } }
+    let(:submission) do
+      create(:vacancy_submission, the_program: program, the_sub_program: sub_program).tap do |vs|
+        vs.units = [vs.units.first.merge('uid' => 'u1', 'housing_attributes' => [pair]), vs.units.first.merge('housing_attributes' => [pair])]
+        vs.save!
+      end
+    end
+
+    it 'maps stored unit uids to their pairs, using position uids for legacy units' do
+      expect(submission.held_housing_pairs_by_uid(sub_program.id)).to eq('u1' => [pair], 'position-1' => [pair])
+    end
+
+    it 'is empty for a different sub-program' do
+      expect(submission.held_housing_pairs_by_uid(tenant_based_sub_program.id)).to eq({})
+    end
+
+    it 'is empty for a new submission' do
+      expect(described_class.new.held_housing_pairs_by_uid(sub_program.id)).to eq({})
     end
   end
 
@@ -814,7 +1375,7 @@ RSpec.describe VacancySubmission, type: :model do
         end
 
         it 'raises RecordInvalid and rolls back when the submitted building cannot be found' do
-          physical_submission.units = [{ **unit_details, 'building_id' => 0, 'unit_number' => '1A' }]
+          physical_submission.units = [{ **unit_details, 'building_id' => Building.maximum(:id).to_i + 1000, 'unit_number' => '1A' }]
           physical_submission.save!
 
           expect { physical_submission.approve!(user: user) }.to raise_error(ActiveRecord::RecordInvalid)
@@ -1032,85 +1593,88 @@ RSpec.describe VacancySubmission, type: :model do
           end
         end
 
-        context 'shared spaces, amenities, attributes, and media links' do
-          it 'creates a HousingAttribute with include_value: false for each shared space' do
+        context 'housing attributes and media links' do
+          let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
+          let(:sauna) { create(:housing_attribute_definition, name: 'Sauna') }
+          let(:utilities) { create(:housing_attribute_definition, :with_values, name: 'Utilities') }
+          let(:heat) { create(:housing_attribute_definition_value, definition: utilities, value: 'Heat') }
+          let(:electric) { create(:housing_attribute_definition_value, definition: utilities, value: 'Electric') }
+
+          def draft_unit_with(pairs)
             physical_submission.units = [
-              {
-                **unit_details,
-                'building_id' => building.id,
-                'unit_number' => '1A',
-                'shared_spaces' => ['Laundry room', 'Common kitchen'],
-              },
+              { **unit_details, 'building_id' => building.id, 'unit_number' => '1A', 'housing_attributes' => pairs },
             ]
             physical_submission.save!
-
-            physical_submission.approve!(user: user)
-            unit = Unit.last
-            attributes = unit.housing_attributes.without_value
-            expect(attributes.pluck(:name)).to contain_exactly('Laundry room', 'Common kitchen')
-            expect(attributes.pluck(:include_value)).to all(eq(false))
           end
 
-          it 'creates a HousingAttribute with include_value: false for each amenity' do
-            physical_submission.units = [
-              {
-                **unit_details,
-                'building_id' => building.id,
-                'unit_number' => '1A',
-                'amenities' => ['Dishwasher', 'Air conditioning'],
-              },
-            ]
-            physical_submission.save!
+          let(:rent) { create(:housing_attribute_definition, :free_text, name: 'Rent') }
+
+          it 'attaches free text to the created unit' do
+            draft_unit_with([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1,200' }])
 
             physical_submission.approve!(user: user)
-            unit = Unit.last
-            attributes = unit.housing_attributes.without_value
-            expect(attributes.pluck(:name)).to contain_exactly('Dishwasher', 'Air conditioning')
-            expect(attributes.pluck(:include_value)).to all(eq(false))
+
+            expect(Unit.last.housing_attributes.pluck(:definition_id, :definition_value_id, :text_value)).to eq([[rent.id, nil, '$1,200']])
           end
 
-          it 'creates a HousingAttribute with include_value: true for each name/value attribute, skipping blank names' do
-            physical_submission.units = [
-              {
-                **unit_details,
-                'building_id' => building.id,
-                'unit_number' => '1A',
-                'attributes' => [
-                  { 'name' => 'Heat', 'value' => 'Gas' },
-                  { 'name' => '', 'value' => 'Should be skipped' },
-                ],
-              },
-            ]
-            physical_submission.save!
+          it 'attaches every held pair, including a retired one, to the created unit' do
+            draft_unit_with(
+              [
+                { 'definition_id' => laundry.id, 'definition_value_id' => nil },
+                { 'definition_id' => utilities.id, 'definition_value_id' => heat.id },
+                { 'definition_id' => utilities.id, 'definition_value_id' => electric.id },
+                { 'definition_id' => sauna.id, 'definition_value_id' => nil },
+              ],
+            )
+            sauna.update!(active: false)
 
             physical_submission.approve!(user: user)
+
             unit = Unit.last
-            attributes = unit.housing_attributes.with_value
-            expect(attributes.count).to eq(1)
-            expect(attributes.first.name).to eq('Heat')
-            expect(attributes.first.value).to eq('Gas')
-            expect(attributes.first.include_value).to eq(true)
+            expect(unit.housing_attributes.with_catalog.map { |r| [r.display_name, r.display_value] }).to contain_exactly(
+              ['Laundry', nil], ['Utilities', 'Heat'], ['Utilities', 'Electric'], ['Sauna', nil]
+            )
           end
 
-          it 'skips attributes with a blank value instead of raising' do
-            physical_submission.units = [
-              {
-                **unit_details,
-                'building_id' => building.id,
-                'unit_number' => '1A',
-                'attributes' => [
-                  { 'name' => 'Heat', 'value' => 'Gas' },
-                  { 'name' => 'Should be skipped', 'value' => '' },
-                ],
-              },
-            ]
-            physical_submission.save!
+          it 'skips a pair whose definition or value was soft-deleted after submission and attaches the rest' do
+            draft_unit_with(
+              [
+                { 'definition_id' => laundry.id, 'definition_value_id' => nil },
+                { 'definition_id' => sauna.id, 'definition_value_id' => nil },
+                { 'definition_id' => utilities.id, 'definition_value_id' => heat.id },
+                { 'definition_id' => utilities.id, 'definition_value_id' => electric.id },
+              ],
+            )
+            sauna.update_column(:deleted_at, Time.current)
+            electric.destroy
 
-            expect { physical_submission.approve!(user: user) }.not_to raise_error
-            unit = Unit.last
-            attributes = unit.housing_attributes.with_value
-            expect(attributes.count).to eq(1)
-            expect(attributes.first.name).to eq('Heat')
+            # Draft validation rejects deleted records, both in approve! and in Approval's final save.
+            # Skip it so the attach step sees records deleted after validation ran.
+            allow(physical_submission).to receive(:save!).and_return(true)
+            VacancySubmissions::Approval.new(physical_submission, user: user).call!
+
+            expect(Unit.last.housing_attributes.with_catalog.map { |r| [r.display_name, r.display_value] }).to contain_exactly(
+              ['Laundry', nil], ['Utilities', 'Heat']
+            )
+          end
+
+          it 'creates no housing attributes when the draft holds none' do
+            draft_unit_with([])
+
+            physical_submission.approve!(user: user)
+
+            expect(Unit.last.housing_attributes).to be_empty
+          end
+
+          it 'rolls back approval and names the attribute when it cannot be attached' do
+            draft_unit_with([{ 'definition_id' => laundry.id, 'definition_value_id' => nil }])
+            # Draft validation rejects every unattachable pair, so force the attach step to fail.
+            allow_any_instance_of(HousingAttributes::Apply).to receive(:call).and_return(false)
+
+            expect { physical_submission.approve!(user: user) }.to raise_error(HousingAttributes::Apply::Invalid, /Laundry/)
+            expect(physical_submission.reload.status).to eq('awaiting_approval')
+            expect(Unit.count).to eq(0)
+            expect(Voucher.count).to eq(0)
           end
 
           it 'creates a HousingMediaLink for each media link, skipping blank urls, defaulting blank labels to Photo' do

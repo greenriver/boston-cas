@@ -1389,6 +1389,183 @@ ALTER SEQUENCE public.helps_id_seq OWNED BY public.helps.id;
 
 
 --
+-- Name: housing_attribute_applicabilities; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.housing_attribute_applicabilities (
+    id bigint NOT NULL,
+    definition_id bigint NOT NULL,
+    field character varying NOT NULL,
+    value character varying NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL
+);
+
+
+--
+-- Name: housing_attribute_applicabilities_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.housing_attribute_applicabilities_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: housing_attribute_applicabilities_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.housing_attribute_applicabilities_id_seq OWNED BY public.housing_attribute_applicabilities.id;
+
+
+--
+-- Name: housing_attribute_definition_values; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.housing_attribute_definition_values (
+    id bigint NOT NULL,
+    definition_id bigint NOT NULL,
+    value character varying NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    deleted_at timestamp(6) without time zone
+);
+
+
+--
+-- Name: housing_attribute_definition_values_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.housing_attribute_definition_values_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: housing_attribute_definition_values_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.housing_attribute_definition_values_id_seq OWNED BY public.housing_attribute_definition_values.id;
+
+
+--
+-- Name: housing_attribute_definitions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.housing_attribute_definitions (
+    id bigint NOT NULL,
+    name character varying NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    active boolean DEFAULT true NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    deleted_at timestamp(6) without time zone,
+    group_id bigint NOT NULL,
+    value_type character varying NOT NULL,
+    hint text,
+    CONSTRAINT housing_attribute_definitions_value_type_check CHECK (((value_type)::text = ANY ((ARRAY['none'::character varying, 'list'::character varying, 'text'::character varying])::text[])))
+);
+
+
+--
+-- Name: housing_attribute_definitions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.housing_attribute_definitions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: housing_attribute_definitions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.housing_attribute_definitions_id_seq OWNED BY public.housing_attribute_definitions.id;
+
+
+--
+-- Name: housing_attribute_groups; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.housing_attribute_groups (
+    id bigint NOT NULL,
+    name character varying NOT NULL,
+    sort_order integer DEFAULT 0 NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL,
+    deleted_at timestamp(6) without time zone,
+    vacancy_placement character varying DEFAULT 'below_details'::character varying NOT NULL,
+    CONSTRAINT housing_attribute_groups_vacancy_placement_check CHECK (((vacancy_placement)::text = ANY ((ARRAY['above_details'::character varying, 'below_details'::character varying])::text[])))
+);
+
+
+--
+-- Name: housing_attribute_groups_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.housing_attribute_groups_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: housing_attribute_groups_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.housing_attribute_groups_id_seq OWNED BY public.housing_attribute_groups.id;
+
+
+--
+-- Name: housing_attribute_required_rules; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.housing_attribute_required_rules (
+    id bigint NOT NULL,
+    definition_id bigint NOT NULL,
+    trigger_definition_id bigint,
+    trigger_value_id bigint,
+    match_route_ids character varying[] DEFAULT '{}'::character varying[] NOT NULL,
+    program_types character varying[] DEFAULT '{}'::character varying[] NOT NULL,
+    building_ids character varying[] DEFAULT '{}'::character varying[] NOT NULL,
+    created_at timestamp(6) without time zone NOT NULL,
+    updated_at timestamp(6) without time zone NOT NULL
+);
+
+
+--
+-- Name: housing_attribute_required_rules_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+CREATE SEQUENCE public.housing_attribute_required_rules_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: housing_attribute_required_rules_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: -
+--
+
+ALTER SEQUENCE public.housing_attribute_required_rules_id_seq OWNED BY public.housing_attribute_required_rules.id;
+
+
+--
 -- Name: housing_attributes; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1401,7 +1578,10 @@ CREATE TABLE public.housing_attributes (
     deleted_at timestamp without time zone,
     created_at timestamp without time zone NOT NULL,
     updated_at timestamp without time zone NOT NULL,
-    include_value boolean DEFAULT true NOT NULL
+    include_value boolean DEFAULT true NOT NULL,
+    definition_id bigint NOT NULL,
+    definition_value_id bigint,
+    text_value character varying(255)
 );
 
 
@@ -4710,6 +4890,41 @@ ALTER TABLE ONLY public.helps ALTER COLUMN id SET DEFAULT nextval('public.helps_
 
 
 --
+-- Name: housing_attribute_applicabilities id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housing_attribute_applicabilities ALTER COLUMN id SET DEFAULT nextval('public.housing_attribute_applicabilities_id_seq'::regclass);
+
+
+--
+-- Name: housing_attribute_definition_values id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housing_attribute_definition_values ALTER COLUMN id SET DEFAULT nextval('public.housing_attribute_definition_values_id_seq'::regclass);
+
+
+--
+-- Name: housing_attribute_definitions id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housing_attribute_definitions ALTER COLUMN id SET DEFAULT nextval('public.housing_attribute_definitions_id_seq'::regclass);
+
+
+--
+-- Name: housing_attribute_groups id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housing_attribute_groups ALTER COLUMN id SET DEFAULT nextval('public.housing_attribute_groups_id_seq'::regclass);
+
+
+--
+-- Name: housing_attribute_required_rules id; Type: DEFAULT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housing_attribute_required_rules ALTER COLUMN id SET DEFAULT nextval('public.housing_attribute_required_rules_id_seq'::regclass);
+
+
+--
 -- Name: housing_attributes id; Type: DEFAULT; Schema: public; Owner: -
 --
 
@@ -5458,6 +5673,46 @@ ALTER TABLE ONLY public.helps
 
 
 --
+-- Name: housing_attribute_applicabilities housing_attribute_applicabilities_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housing_attribute_applicabilities
+    ADD CONSTRAINT housing_attribute_applicabilities_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: housing_attribute_definition_values housing_attribute_definition_values_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housing_attribute_definition_values
+    ADD CONSTRAINT housing_attribute_definition_values_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: housing_attribute_definitions housing_attribute_definitions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housing_attribute_definitions
+    ADD CONSTRAINT housing_attribute_definitions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: housing_attribute_groups housing_attribute_groups_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housing_attribute_groups
+    ADD CONSTRAINT housing_attribute_groups_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: housing_attribute_required_rules housing_attribute_required_rules_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housing_attribute_required_rules
+    ADD CONSTRAINT housing_attribute_required_rules_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: housing_attributes housing_attributes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -6038,6 +6293,13 @@ CREATE INDEX idx_on_match_decision_reason_id_54e59b4f78 ON public.match_decision
 
 
 --
+-- Name: idx_on_trigger_definition_id_fba1d1258c; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_on_trigger_definition_id_fba1d1258c ON public.housing_attribute_required_rules USING btree (trigger_definition_id);
+
+
+--
 -- Name: index_active_storage_attachments_on_blob_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6455,6 +6717,90 @@ CREATE INDEX index_helps_on_created_at ON public.helps USING btree (created_at);
 --
 
 CREATE INDEX index_helps_on_updated_at ON public.helps USING btree (updated_at);
+
+
+--
+-- Name: index_housing_attribute_applicabilities_on_definition_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_housing_attribute_applicabilities_on_definition_id ON public.housing_attribute_applicabilities USING btree (definition_id);
+
+
+--
+-- Name: index_housing_attribute_applicabilities_unique; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_housing_attribute_applicabilities_unique ON public.housing_attribute_applicabilities USING btree (definition_id, field, value);
+
+
+--
+-- Name: index_housing_attribute_definition_values_on_definition_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_housing_attribute_definition_values_on_definition_id ON public.housing_attribute_definition_values USING btree (definition_id);
+
+
+--
+-- Name: index_housing_attribute_definition_values_on_lower_value; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_housing_attribute_definition_values_on_lower_value ON public.housing_attribute_definition_values USING btree (definition_id, lower((value)::text)) WHERE (deleted_at IS NULL);
+
+
+--
+-- Name: index_housing_attribute_definitions_on_group_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_housing_attribute_definitions_on_group_id ON public.housing_attribute_definitions USING btree (group_id);
+
+
+--
+-- Name: index_housing_attribute_definitions_on_lower_name; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_housing_attribute_definitions_on_lower_name ON public.housing_attribute_definitions USING btree (lower((name)::text)) WHERE (deleted_at IS NULL);
+
+
+--
+-- Name: index_housing_attribute_groups_on_lower_name; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_housing_attribute_groups_on_lower_name ON public.housing_attribute_groups USING btree (lower((name)::text)) WHERE (deleted_at IS NULL);
+
+
+--
+-- Name: index_housing_attribute_required_rules_on_definition_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_housing_attribute_required_rules_on_definition_id ON public.housing_attribute_required_rules USING btree (definition_id);
+
+
+--
+-- Name: index_housing_attribute_required_rules_on_trigger_value_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_housing_attribute_required_rules_on_trigger_value_id ON public.housing_attribute_required_rules USING btree (trigger_value_id);
+
+
+--
+-- Name: index_housing_attributes_on_bank_identity; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX index_housing_attributes_on_bank_identity ON public.housing_attributes USING btree (housingable_type, housingable_id, definition_id, COALESCE(definition_value_id, (0)::bigint)) WHERE (deleted_at IS NULL);
+
+
+--
+-- Name: index_housing_attributes_on_definition_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_housing_attributes_on_definition_id ON public.housing_attributes USING btree (definition_id);
+
+
+--
+-- Name: index_housing_attributes_on_definition_value_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_housing_attributes_on_definition_value_id ON public.housing_attributes USING btree (definition_value_id);
 
 
 --
@@ -7278,6 +7624,38 @@ ALTER TABLE ONLY public.vacancy_submissions
 
 
 --
+-- Name: housing_attribute_required_rules fk_rails_43e5555772; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housing_attribute_required_rules
+    ADD CONSTRAINT fk_rails_43e5555772 FOREIGN KEY (trigger_definition_id) REFERENCES public.housing_attribute_definitions(id);
+
+
+--
+-- Name: housing_attribute_definitions fk_rails_522ff79779; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housing_attribute_definitions
+    ADD CONSTRAINT fk_rails_522ff79779 FOREIGN KEY (group_id) REFERENCES public.housing_attribute_groups(id);
+
+
+--
+-- Name: housing_attribute_definition_values fk_rails_598ba6b655; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housing_attribute_definition_values
+    ADD CONSTRAINT fk_rails_598ba6b655 FOREIGN KEY (definition_id) REFERENCES public.housing_attribute_definitions(id);
+
+
+--
+-- Name: housing_attribute_required_rules fk_rails_69e4a198e9; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housing_attribute_required_rules
+    ADD CONSTRAINT fk_rails_69e4a198e9 FOREIGN KEY (definition_id) REFERENCES public.housing_attribute_definitions(id);
+
+
+--
 -- Name: vacancy_submission_notes fk_rails_8379de24b6; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7307,6 +7685,38 @@ ALTER TABLE ONLY public.active_storage_variant_records
 
 ALTER TABLE ONLY public.active_storage_attachments
     ADD CONSTRAINT fk_rails_c3b3935057 FOREIGN KEY (blob_id) REFERENCES public.active_storage_blobs(id);
+
+
+--
+-- Name: housing_attributes fk_rails_cb80e825f9; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housing_attributes
+    ADD CONSTRAINT fk_rails_cb80e825f9 FOREIGN KEY (definition_id) REFERENCES public.housing_attribute_definitions(id);
+
+
+--
+-- Name: housing_attribute_applicabilities fk_rails_cccc7b8fff; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housing_attribute_applicabilities
+    ADD CONSTRAINT fk_rails_cccc7b8fff FOREIGN KEY (definition_id) REFERENCES public.housing_attribute_definitions(id);
+
+
+--
+-- Name: housing_attributes fk_rails_e03df5b146; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housing_attributes
+    ADD CONSTRAINT fk_rails_e03df5b146 FOREIGN KEY (definition_value_id) REFERENCES public.housing_attribute_definition_values(id);
+
+
+--
+-- Name: housing_attribute_required_rules fk_rails_fab74ede69; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.housing_attribute_required_rules
+    ADD CONSTRAINT fk_rails_fab74ede69 FOREIGN KEY (trigger_value_id) REFERENCES public.housing_attribute_definition_values(id);
 
 
 --
@@ -7452,6 +7862,15 @@ ALTER TABLE ONLY public.vouchers
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261209000002'),
+('20261209000001'),
+('20261208000003'),
+('20261208000002'),
+('20261208000001'),
+('20261207000004'),
+('20261207000003'),
+('20261207000002'),
+('20261207000001'),
 ('20260730161749'),
 ('20260730092443'),
 ('20260729172307'),

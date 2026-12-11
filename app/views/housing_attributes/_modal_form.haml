@@ -1,0 +1,66 @@
+-# Shared body of the add/edit attribute modal.
+-#   Arguments: definition (nil when adding), value_ids, text_value, errors, url, method, adding
+
+:ruby
+  definition_path = polymorphic_path([:values, @housingable, :housing_attributes])
+  list = definition&.list?
+  free_text = definition&.free_text?
+  values_options = list ? definition.offerable_values(value_ids) : []
+
+= simple_form_for :housing_attribute, url: url, method: method, html: form_html_options do |f|
+  - if errors.present?
+    .alert.alert-danger
+      - errors.each do |error|
+        %div= error
+  - if adding
+    - offerable_ids = HousingAttributeDefinition.active.offerable.pluck(:id) | [definition&.id].compact
+    - groups = HousingAttributeDefinition.grouped(HousingAttributeDefinition.where(id: offerable_ids))
+    - grouped_options = groups.map { |group, defs| [group.name, defs.map { |d| [d.name, d.id, { data: { value_type: d.value_type } }] }] }
+    = f.input :definition_id, label: 'Attribute' do
+      = select_tag 'housing_attribute[definition_id]', grouped_options_for_select(grouped_options, definition&.id), include_blank: 'Please choose', class: 'form-control select2 jDefinition', id: 'housing_attribute_definition_id'
+  - else
+    = f.input :definition_id, label: 'Attribute', collection: [definition], label_method: :name, value_method: :id, selected: definition.id, include_blank: false, disabled: true, input_html: { class: 'select2' }
+  - if adding || list
+    = f.input :definition_value_ids, label: 'Values', collection: values_options.map { |v| [v.active? ? v.value : "#{v.value} (retired)", v.id] }, as: :select, required: false, selected: value_ids, wrapper_html: { class: ['jValuesWrapper', ('d-none' unless list)].compact }, input_html: { multiple: true, class: 'select2 jValues', disabled: !list, data: { placeholder: 'Please choose' }.merge(adding ? { 'collection-path' => "#{definition_path}?definition_id=#{definition&.id}" } : {}) }, hint: 'Choose one or more values.'
+  - if adding || free_text
+    = f.input :text_value, label: 'Text', required: true, input_html: { maxlength: HousingAttribute::TEXT_MAX_LENGTH, value: text_value, class: 'jText', disabled: !free_text }, wrapper_html: { class: ['jTextWrapper', ('d-none' unless free_text)].compact }, hint: 'Keep it short. Do not enter client information.'
+  = f.button :submit, 'Save'
+
+- unless ajax_modal_request?
+  = content_for :page_js do
+    :javascript
+      $(document).ready(function() {
+        $('select.select2').each(function() { new App.Form.Select2Input(this); });
+      });
+
+- if adding
+  = content_for :page_js do
+    :javascript
+      $(document).ready(function() {
+        $('.jDefinition').on('change', function() {
+          var input = $('.jValues');
+          var wrapper = $('.jValuesWrapper');
+          var textInput = $('.jText');
+          var textWrapper = $('.jTextWrapper');
+          var valueType = $(this).find(':selected').data('value-type');
+          if (valueType === 'list') {
+            var path = input.data('collection-path').split('?')[0];
+            input.data('collection-path', path + '?definition_id=' + encodeURIComponent($(this).val()));
+            wrapper.removeClass('d-none');
+            input.prop('disabled', false);
+            textWrapper.addClass('d-none');
+            textInput.val('').prop('disabled', true);
+            App.remoteSelectLoad.init($(this).closest('form'));
+          } else if (valueType === 'text') {
+            textWrapper.removeClass('d-none');
+            textInput.prop('disabled', false);
+            wrapper.addClass('d-none');
+            input.val(null).prop('disabled', true).trigger('change');
+          } else {
+            wrapper.addClass('d-none');
+            input.val(null).prop('disabled', true).trigger('change');
+            textWrapper.addClass('d-none');
+            textInput.val('').prop('disabled', true);
+          }
+        });
+      });

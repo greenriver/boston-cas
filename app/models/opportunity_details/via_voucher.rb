@@ -4,9 +4,10 @@
 # License detail: https://github.com/greenriver/boston-cas/blob/stable/LICENSE.md
 ###
 
+# frozen_string_literal: true
+
 module OpportunityDetails
   class ViaVoucher < Base
-
     delegate :voucher, to: :opportunity
     delegate :sub_program, to: :voucher
 
@@ -15,7 +16,7 @@ module OpportunityDetails
     end
 
     def unit_attributes
-      voucher.unit.try :housing_attributes
+      voucher.unit.try(:housing_attributes)&.with_catalog
     end
 
     def unit_media_links
@@ -28,11 +29,13 @@ module OpportunityDetails
 
     def building_address
       return [] if voucher.building.nil?
+
       voucher.building.building_address
     end
 
     def building_map_link
       return nil if voucher.building.nil?
+
       voucher.building.map_link
     end
 
@@ -87,6 +90,5 @@ module OpportunityDetails
       # TODO implement me
       []
     end
-
   end
 end

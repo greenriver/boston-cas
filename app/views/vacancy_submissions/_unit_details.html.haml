@@ -7,10 +7,6 @@
     %dd.vs-field-value.mb-2= unit['age_limit'].presence || '—'
     %dt.vs-field-label Bedrooms
     %dd.vs-field-value.mb-2= unit['bedrooms'].presence || '—'
-  - shared = Array(unit['shared_spaces']).select(&:present?)
-  - if shared.any?
-    %dt.vs-field-label Shared Spaces
-    %dd.vs-field-value.mb-2= shared.join(', ')
 - else
   %fieldset.mb-4
     %legend
@@ -39,10 +35,3 @@
           %option{value: ''} Select...
           - VacancySubmission::BEDROOM_OPTIONS.each_key do |opt|
             %option{value: opt, selected: unit['bedrooms'] == opt}= opt
-    .mb-3
-      %label.form-label Shared spaces
-      .d-flex.gap-4
-        - VacancySubmission::SHARED_SPACE_OPTIONS.each do |space|
-          .form-check
-            %input.form-check-input{ type: 'checkbox', name: "vacancy_submission[units][#{index}][shared_spaces][]", value: space, id: "unit_#{index}_shared_#{space.parameterize}", checked: Array(unit['shared_spaces']).include?(space) }
-            %label.form-check-label{ for: "unit_#{index}_shared_#{space.parameterize}" }= space

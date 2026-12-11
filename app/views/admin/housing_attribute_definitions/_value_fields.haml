@@ -1,0 +1,4 @@
+.row.g-2.align-items-center.mb-2.jValueRow
+  = f.input :value, label: false, input_html: { 'aria-label': 'Value' }, wrapper_html: { class: 'col-7 mb-0' }
+  = f.input :sort_order, label: false, input_html: { 'aria-label': 'Sort order' }, wrapper_html: { class: 'col-3 mb-0' }
+  = f.input :active, as: :pretty_boolean, label: tag.span('Active', class: 'visually-hidden'), wrapper_html: { class: 'col-2 mb-0' }

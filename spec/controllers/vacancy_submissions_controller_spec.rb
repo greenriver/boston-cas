@@ -146,6 +146,77 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       post :create, params: { vacancy_submission: { program_id: program.id } }
     end
 
+    context 'with housing attributes' do
+      let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
+      let(:utilities) { create(:housing_attribute_definition, :with_values, name: 'Utilities') }
+
+      def post_unit(extra)
+        unit = valid_params[:vacancy_submission][:units]['0'].merge(extra)
+        post :create, params: { vacancy_submission: valid_params[:vacancy_submission].merge(units: { '0' => unit }) }
+        VacancySubmission.last.units.first
+      end
+
+      it 'stores posted definition and value ids as housing_attributes pairs' do
+        one, two = utilities.definition_values.order(:sort_order)
+        stored = post_unit(housing_attribute_definition_ids: [laundry.id.to_s], housing_attribute_value_ids: [one.id.to_s, two.id.to_s])
+
+        expect(stored['housing_attributes']).to contain_exactly(
+          { 'definition_id' => laundry.id, 'definition_value_id' => nil },
+          { 'definition_id' => utilities.id, 'definition_value_id' => one.id },
+          { 'definition_id' => utilities.id, 'definition_value_id' => two.id },
+        )
+      end
+
+      it 'stores posted text as a text pair and leaves blank text out' do
+        rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+        deposit = create(:housing_attribute_definition, :free_text, name: 'Deposit')
+        stored = post_unit(housing_attribute_texts: { rent.id.to_s => '$1,200', deposit.id.to_s => '' })
+
+        expect(stored['housing_attributes']).to eq([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1,200' }])
+      end
+
+      it 'ignores a hash posted as text' do
+        rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+        stored = post_unit(housing_attribute_texts: { rent.id.to_s => { 'a' => 'b' } })
+
+        expect(response).not_to be_server_error
+        expect(stored['housing_attributes']).to eq([])
+      end
+
+      it 'stores no pairs when none are posted' do
+        expect(post_unit({})['housing_attributes']).to eq([])
+      end
+
+      it 'drops a pair whose definition no longer exists' do
+        gone = create(:housing_attribute_definition, name: 'Gone')
+        gone.destroy!
+        stored = post_unit(housing_attribute_definition_ids: [gone.id.to_s, laundry.id.to_s])
+
+        expect(stored['housing_attributes']).to eq([{ 'definition_id' => laundry.id, 'definition_value_id' => nil }])
+      end
+
+      it 'rejects a newly posted retired definition' do
+        laundry.update!(active: false)
+
+        unit = valid_params[:vacancy_submission][:units]['0'].merge(housing_attribute_definition_ids: [laundry.id.to_s])
+        params = { vacancy_submission: valid_params[:vacancy_submission].merge(units: { '0' => unit }) }
+
+        expect { post :create, params: params }.not_to change(VacancySubmission, :count)
+        expect(response).to have_http_status(:unprocessable_entity)
+      end
+
+      it 'ignores the legacy keys and a raw housing_attributes hash' do
+        stored = post_unit(
+          shared_spaces: ['Kitchen'], amenities: ['Dishwasher'], attributes: { '0' => { name: 'Heat', value: 'Gas' } },
+          legacy_housing_attributes: { '0' => { name: 'Heat' } },
+          housing_attributes: { '0' => { definition_id: laundry.id } }
+        )
+
+        expect(stored.keys).not_to include('shared_spaces', 'amenities', 'attributes', 'legacy_housing_attributes')
+        expect(stored['housing_attributes']).to eq([])
+      end
+    end
+
     context 'with a Tenant-Based sub-program (voucher)' do
       let(:voucher_sp) { create(:sub_program, program: program, program_type: 'Tenant-Based') }
 
@@ -158,6 +229,27 @@ RSpec.describe VacancySubmissionsController, type: :controller do
           },
         }
         expect(VacancySubmission.last.draft_data['is_voucher']).to be true
+      end
+
+      it 'stores no housing attributes on a voucher unit' do
+        rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+        post :create, params: {
+          vacancy_submission: {
+            program_id: program.id,
+            sub_program_id: voucher_sp.id,
+            units: {
+              '0' => {
+                name: 'Voucher #1',
+                housing_attribute_definition_ids: [rent.id.to_s],
+                housing_attribute_texts: { rent.id.to_s => 'x' * 255 },
+              },
+            },
+          },
+        }
+
+        expect(VacancySubmission.count).to eq(1)
+        expect(VacancySubmission.last.draft_data['units'].first).not_to have_key('housing_attributes')
+        expect(VacancySubmission.holding_housing_attribute_definition(rent.id)).to be_empty
       end
     end
 
@@ -232,14 +324,14 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     end
   end
 
-  describe 'GET #sub_program_section (vacancy section)' do
+  describe 'POST #sub_program_section (vacancy section)' do
     render_views
 
     let(:program)  { create(:program) }
     let(:building) { create(:building, name: 'Maple Court', address: '10 Maple St', city: 'Boston', state: 'MA', zip_code: '02118') }
 
     def get_vacancy_section(sub_program)
-      get :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+      post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
     end
 
     it 'renders a building select2 dropdown listing existing buildings by name and street' do
@@ -275,6 +367,383 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect(response.body).to include('This program is confidential, do not enter a real address as the unit number')
     end
 
+    context 'housing attributes' do
+      let(:sub_program) { create(:sub_program, program: program, program_type: 'Project-Based', building: building) }
+      let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
+      let(:project_only) { create(:housing_attribute_definition, name: 'Project Only') }
+      let!(:utilities) { create(:housing_attribute_definition, :with_values, name: 'Utilities') }
+      let(:submission) { create(:vacancy_submission, :changes_requested, the_program: program, the_sub_program: sub_program) }
+      let(:page) { Nokogiri::HTML(response.body) }
+
+      def checkbox(definition)
+        page.at_css("input[type=checkbox][name='vacancy_submission[units][0][housing_attribute_definition_ids][]'][value='#{definition.id}']")
+      end
+
+      def stored_pairs(pairs)
+        submission.units = [submission.units.first.merge('uid' => 'u1', 'housing_attributes' => pairs)]
+        submission.save!
+      end
+
+      def get_stored_section(**extra)
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id, vacancy_submission_id: submission.id, **extra }
+      end
+
+      it 'offers an applicable attribute and omits a retired one and one restricted to another type' do
+        create(:housing_attribute_definition, :inactive, name: 'Retired Thing')
+        create(:housing_attribute_applicability, definition: project_only, field: 'program_type', value: 'Tenant-Based')
+        laundry
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+
+        expect(checkbox(laundry)).to be_present
+        expect(response.body).to include('Laundry')
+        expect(response.body).not_to include('Retired Thing')
+        expect(response.body).not_to include('Project Only')
+      end
+
+      it 'offers a definition with values as a multiple select of its values' do
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+
+        select = page.at_css("select[multiple][name='vacancy_submission[units][0][housing_attribute_value_ids][]']")
+        expect(select.css('option').map(&:text)).to eq(['One', 'Two'])
+      end
+
+      it 'renders a capped text box per free-text attribute, filled from forwarded text' do
+        rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+        post :sub_program_section, params: {
+          section: 'vacancy', sub_program_id: sub_program.id,
+          units: { '0' => { **unit_details, housing_attributes: { '0' => { definition_id: rent.id, text_value: '$1,200' } } } }
+        }
+
+        input = page.at_css("input[name='vacancy_submission[units][0][housing_attribute_texts][#{rent.id}]']")
+        expect([input['value'], input['maxlength']]).to eq(['$1,200', '255'])
+        expect(response.body).to include('Leave blank if it does not apply. Do not enter client information.')
+      end
+
+      it 'shows a hint under each attribute type, escaped and tied to its field' do
+        text_def = create(:housing_attribute_definition, :free_text, name: 'Other', hint: '<b>Other</b> details')
+        list_def = create(:housing_attribute_definition, :with_values, name: 'Heating', hint: 'Primary heat source')
+        flag_def = create(:housing_attribute_definition, name: 'Elevator', hint: 'Passenger elevator only')
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+
+        [text_def, list_def, flag_def].each do |definition|
+          field_id = "unit_0_housing_attribute_#{definition.id}"
+          field = page.at_css("select##{field_id}, input##{field_id}")
+          expect(page.at_css("##{field_id}_hint").text).to eq(definition.hint)
+          expect(field['aria-describedby'].split).to include("#{field_id}_hint")
+        end
+
+        text_field_id = "unit_0_housing_attribute_#{text_def.id}"
+        hint = page.at_css("##{text_field_id}_hint")
+        expect(hint.at_css('b')).to be_nil
+        expect(hint.next_element.text).to include('Leave blank if it does not apply')
+
+        template_hint = page.at_css("template[data-unit-template] #unit___INDEX___housing_attribute_#{text_def.id}_hint")
+        expect(template_hint.text).to eq(text_def.hint)
+        expect(template_hint.at_css('b')).to be_nil
+        expect(page.at_css("input##{text_field_id}")['aria-describedby']).to eq("#{text_field_id}_hint #{text_field_id}_note")
+      end
+
+      it 'renders no hint element for an attribute without a hint' do
+        rent = create(:housing_attribute_definition, :free_text, name: 'Rent', hint: nil)
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+
+        field_id = "unit_0_housing_attribute_#{rent.id}"
+        expect(page.at_css("##{field_id}_hint")).to be_nil
+        expect(page.at_css("input##{field_id}")['aria-describedby']).to eq("#{field_id}_note")
+      end
+
+      it 'renders the section from POST body data, including free text and unit notes' do
+        rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+        post :sub_program_section, params: {
+          section: 'vacancy', sub_program_id: sub_program.id,
+          units: { '0' => { 'name' => 'Unit 4B', 'notes' => 'Corner unit', 'housing_attributes' => { '0' => { 'definition_id' => rent.id, 'definition_value_id' => '', 'text_value' => '$1,200' } } } }
+        }
+
+        text_input = page.at_css("input[name='vacancy_submission[units][0][housing_attribute_texts][#{rent.id}]']")
+        notes_input = page.at_css("textarea[name='vacancy_submission[units][0][notes]']")
+        expect([text_input['value'], notes_input.text.strip]).to eq(['$1,200', 'Corner unit'])
+      end
+
+      it 'keeps a held restricted attribute checked and labeled not applicable' do
+        stored_pairs([{ 'definition_id' => project_only.id }])
+        create(:housing_attribute_applicability, definition: project_only, field: 'program_type', value: 'Tenant-Based')
+        get_stored_section
+
+        label = Nokogiri::HTML(response.body).at_css("label[for$='_housing_attribute_#{project_only.id}']")
+        expect(label.text.squish).to eq('Project Only (not applicable)')
+        expect(checkbox(project_only)['checked']).to be_present
+      end
+
+      it 'keeps a held retired attribute checked and labeled retired' do
+        stored_pairs([{ 'definition_id' => laundry.id }])
+        laundry.update!(active: false)
+        get_stored_section
+
+        expect(response.body).to include('Laundry (retired)')
+        expect(checkbox(laundry)['checked']).to be_present
+      end
+
+      it 'keeps a held retired value selected and labeled retired' do
+        value = utilities.definition_values.first
+        stored_pairs([{ 'definition_id' => utilities.id, 'definition_value_id' => value.id }])
+        value.update!(active: false)
+        get_stored_section
+
+        option = page.at_css("select[name='vacancy_submission[units][0][housing_attribute_value_ids][]'] option[value='#{value.id}']")
+        expect(option.text).to eq('One (retired)')
+        expect(option['selected']).to be_present
+      end
+
+      it 'renders a value-less attribute as a fancy checkbox with a matching label' do
+        laundry
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+
+        box = checkbox(laundry)
+        expect(box.parent['class']).to include('c-checkbox')
+        expect(page.at_css("label[for='#{box['id']}']").text.strip).to eq('Laundry')
+      end
+
+      it 'omits an attribute with values when none can be offered, with no empty group heading' do
+        empty = create(:housing_attribute_definition, name: 'No Choices', value_type: 'list', group: create(:housing_attribute_group, name: 'Empty Group'))
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+
+        expect(page.at_css("select#unit_0_housing_attribute_#{empty.id}")).to be_nil
+        expect(page.css('label').map { |label| label.text.strip }).not_to include('No Choices')
+        expect(page.css('legend').map { |legend| legend.text.strip }).not_to include('Empty Group')
+      end
+
+      it 'still shows an attribute with values when the draft holds only a retired value' do
+        held = create(:housing_attribute_definition_value, definition: utilities, value: 'Old')
+        stored_pairs([{ 'definition_id' => utilities.id, 'definition_value_id' => held.id }])
+        utilities.definition_values.update_all(active: false)
+        get_stored_section
+
+        expect(page.at_css("select#unit_0_housing_attribute_#{utilities.id} option[selected]").text).to eq('Old (retired)')
+      end
+
+      it 'renders a held retired value on the second unit row when the first row holds none' do
+        held = create(:housing_attribute_definition_value, definition: utilities, value: 'Old')
+        first = submission.units.first.merge('uid' => 'u1', 'housing_attributes' => [])
+        second = submission.units.first.merge('uid' => 'u2', 'housing_attributes' => [{ 'definition_id' => utilities.id, 'definition_value_id' => held.id }])
+        submission.units = [first, second]
+        submission.save!
+        utilities.definition_values.update_all(active: false)
+        get_stored_section
+
+        expect(page.at_css("select#unit_0_housing_attribute_#{utilities.id}")).to be_nil
+        expect(page.css("select#unit_1_housing_attribute_#{utilities.id} option[selected]").map(&:text)).to eq(['Old (retired)'])
+      end
+
+      it 'checks a forwarded pair for an applicable definition' do
+        laundry
+        post :sub_program_section, params: {
+          section: 'vacancy', sub_program_id: sub_program.id,
+          units: { '0' => { **unit_details, housing_attributes: { '0' => { definition_id: laundry.id } } } }
+        }
+
+        expect(checkbox(laundry)['checked']).to be_present
+      end
+
+      it 'does not render a retired definition posted in forwarded units' do
+        laundry.update!(active: false)
+        post :sub_program_section, params: {
+          section: 'vacancy', sub_program_id: sub_program.id,
+          units: { '0' => { **unit_details, housing_attributes: { '0' => { definition_id: laundry.id } } } }
+        }
+
+        expect(response.body).not_to include('Laundry')
+      end
+
+      it 'does not treat stored attributes as held when the posted sub-program differs' do
+        stored_pairs([{ 'definition_id' => laundry.id }])
+        laundry.update!(active: false)
+        other = create(:sub_program, program: program, program_type: 'Project-Based', building: building)
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: other.id, vacancy_submission_id: submission.id }
+
+        expect(response.body).not_to include('Laundry')
+      end
+    end
+
+    context 'placement, building applicability and required rules' do
+      let(:building_one) { create(:building) }
+      let(:building_two) { create(:building) }
+      let(:sub_program) { create(:sub_program, program: program, program_type: 'Project-Based', building: building_one) }
+      let(:above_group) { create(:housing_attribute_group, name: 'Above Group', vacancy_placement: 'above_details') }
+      let(:below_group) { create(:housing_attribute_group, name: 'Below Group', vacancy_placement: 'below_details') }
+      let!(:above_attribute) { create(:housing_attribute_definition, name: 'Above Thing', group: above_group) }
+      let!(:below_attribute) { create(:housing_attribute_definition, name: 'Below Thing', group: below_group) }
+      let(:subsidy) { create(:housing_attribute_definition, :with_values, name: 'Rental Subsidy Type', group: below_group) }
+      let(:none_value) { subsidy.definition_values.find_by!(value: 'One') }
+      let(:rent) { create(:housing_attribute_definition, :free_text, name: 'Rental Amount', group: below_group) }
+      let(:submission) { create(:vacancy_submission, :changes_requested, the_program: program, the_sub_program: sub_program) }
+      let(:page) { Nokogiri::HTML(response.body) }
+
+      def field(definition)
+        page.at_css("[data-vacancy-unit-housing-attributes-target='field'][data-definition-id='#{definition.id}']")
+      end
+
+      def hold(pairs, building_id: building_one.id)
+        submission.units = [submission.units.first.merge('uid' => 'u1', 'building_id' => building_id, 'housing_attributes' => pairs)]
+        submission.save!
+      end
+
+      def render_stored_section
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id, vacancy_submission_id: submission.id }
+      end
+
+      def rent_rule
+        create(:housing_attribute_required_rule, definition: rent, trigger_definition: subsidy, trigger_value: none_value)
+      end
+
+      it 'renders above-placement groups before Unit Details and below-placement groups after, in posted and template cards' do
+        post :sub_program_section, params: {
+          section: 'vacancy', sub_program_id: sub_program.id,
+          units: { '0' => { **unit_details, building_id: building_one.id, unit_number: '1A' } }
+        }
+
+        cards = [page.at_css('[data-unit-entry]'), page.at_css('template[data-unit-template] [data-unit-entry]')]
+        expect(cards.compact.size).to eq(2)
+        cards.each do |card|
+          text = card.text
+          expect(text.index('Above Group')).to be < text.index('Unit Details')
+          expect(text.index('Unit Details')).to be < text.index('Below Group')
+        end
+      end
+
+      it 'tags each field with its buildings and rules' do
+        create(:housing_attribute_applicability, definition: rent, field: 'building_id', value: building_one.id.to_s)
+        rent_rule
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+
+        expect(JSON.parse(field(rent)['data-building-ids'])).to eq([building_one.id.to_s])
+        expect(JSON.parse(field(rent)['data-required-rules'])).to eq(
+          [{ 'building_ids' => [building_one.id.to_s], 'trigger_definition_id' => subsidy.id.to_s, 'trigger_value_id' => none_value.id.to_s }],
+        )
+        expect(JSON.parse(field(below_attribute)['data-building-ids'])).to eq([])
+        expect(JSON.parse(field(below_attribute)['data-required-rules'])).to eq([])
+      end
+
+      it 'does not restrict a held attribute by building' do
+        hold([{ 'definition_id' => below_attribute.id }], building_id: building_two.id)
+        create(:housing_attribute_applicability, definition: below_attribute, field: 'building_id', value: building_one.id.to_s)
+        render_stored_section
+
+        expect(JSON.parse(field(below_attribute)['data-building-ids'])).to eq([])
+        expect(page.at_css("label[for='unit_0_housing_attribute_#{below_attribute.id}']").text.strip).to end_with('(not applicable)')
+      end
+
+      it 'sends a held attribute its own buildings and shows the suffix only for the building restriction' do
+        hold([{ 'definition_id' => below_attribute.id }], building_id: building_two.id)
+        create(:housing_attribute_applicability, definition: below_attribute, field: 'building_id', value: building_one.id.to_s)
+        render_stored_section
+
+        wrapper = field(below_attribute)
+        suffix = wrapper.at_css("[data-vacancy-unit-housing-attributes-target='notApplicable']")
+        expect(JSON.parse(wrapper['data-own-building-ids'])).to eq([building_one.id.to_s])
+        expect(JSON.parse(wrapper['data-not-applicable-other'])).to be(false)
+        expect(suffix.text.strip).to eq('(not applicable)')
+        expect(suffix['hidden']).to be_nil
+      end
+
+      it 'flags a held attribute that is off-route as not applicable for a reason other than the building' do
+        other_route = create(:route_four)
+        hold([{ 'definition_id' => below_attribute.id }], building_id: building_one.id)
+        create(:housing_attribute_applicability, definition: below_attribute, field: 'match_route_id', value: other_route.id.to_s)
+        render_stored_section
+
+        wrapper = field(below_attribute)
+        expect(JSON.parse(wrapper['data-own-building-ids'])).to eq([])
+        expect(JSON.parse(wrapper['data-not-applicable-other'])).to be(true)
+        expect(wrapper.at_css("[data-vacancy-unit-housing-attributes-target='notApplicable']")['hidden']).to be_nil
+      end
+
+      it 'hides the suffix on a held attribute that fits the unit' do
+        hold([{ 'definition_id' => below_attribute.id }], building_id: building_one.id)
+        create(:housing_attribute_applicability, definition: below_attribute, field: 'building_id', value: building_one.id.to_s)
+        render_stored_section
+
+        wrapper = field(below_attribute)
+        expect(JSON.parse(wrapper['data-not-applicable-other'])).to be(false)
+        expect(wrapper.at_css("[data-vacancy-unit-housing-attributes-target='notApplicable']")['hidden']).to be_present
+      end
+
+      it 'sends the attribute building restriction with a rule that names no building, for a held attribute' do
+        hold([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1' }], building_id: building_two.id)
+        create(:housing_attribute_applicability, definition: rent, field: 'building_id', value: building_one.id.to_s)
+        create(:housing_attribute_required_rule, definition: rent, trigger_definition: subsidy, trigger_value: none_value)
+        render_stored_section
+
+        expect(JSON.parse(field(rent)['data-building-ids'])).to eq([])
+        expect(JSON.parse(field(rent)['data-required-rules']).map { |rule| rule['building_ids'] }).to eq([[building_one.id.to_s]])
+      end
+
+      it 'drops a rule whose buildings are all outside the attribute building restriction' do
+        hold([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1' }], building_id: building_two.id)
+        create(:housing_attribute_applicability, definition: rent, field: 'building_id', value: building_one.id.to_s)
+        create(:housing_attribute_required_rule, definition: rent, building_ids: [building_two.id.to_s])
+        render_stored_section
+
+        expect(JSON.parse(field(rent)['data-required-rules'])).to eq([])
+      end
+
+      it 'sends only a rule that fits the submission route' do
+        other_route = create(:route_four)
+        rent_rule
+        create(:housing_attribute_required_rule, definition: rent, match_route_ids: [other_route.id.to_s])
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+
+        rules = JSON.parse(field(rent)['data-required-rules'])
+        expect(rules.map { |rule| rule['trigger_definition_id'] }).to eq([subsidy.id.to_s])
+      end
+
+      it 'sends no rules for a held attribute that no longer fits the route' do
+        other_route = create(:route_four)
+        hold([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1' }])
+        create(:housing_attribute_applicability, definition: rent, field: 'match_route_id', value: other_route.id.to_s)
+        rent_rule
+        render_stored_section
+
+        expect(field(rent)).to be_present
+        expect(JSON.parse(field(rent)['data-required-rules'])).to eq([])
+      end
+
+      it 'sends no rules for a retired attribute' do
+        rent_rule
+        hold([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1' }])
+        rent.update!(active: false)
+        render_stored_section
+
+        expect(JSON.parse(field(rent)['data-required-rules'])).to eq([])
+      end
+    end
+
+    context 'accessibility' do
+      let(:sub_program) { create(:sub_program, program: program, program_type: 'Project-Based', building: building) }
+      let(:page) { Nokogiri::HTML(response.body) }
+      let(:name) { 'vacancy_submission[units][0][accessibility][]' }
+
+      it 'renders each option as a fancy checkbox with the same name, value and a matching label' do
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+
+        boxes = page.css("input[type=checkbox][name='#{name}']")
+        expect(boxes.map { |box| box['value'] }).to eq(VacancySubmission::ACCESSIBILITY_OPTIONS.keys)
+        boxes.each do |box|
+          expect(box.parent['class']).to include('c-checkbox')
+          expect(page.at_css("label[for='#{box['id']}']").text.strip).to eq(box['value'])
+        end
+      end
+
+      it 'checks the options forwarded from the draft after a sub-program change' do
+        post :sub_program_section, params: {
+          section: 'vacancy', sub_program_id: sub_program.id,
+          units: { '0' => { **unit_details, accessibility: ['Ground floor unit'] } }
+        }
+
+        checked = page.css("input[type=checkbox][name='#{name}'][checked]").map { |box| box['value'] }
+        expect(checked).to eq(['Ground floor unit'])
+      end
+    end
+
     context 'for a submission whose unit has requirements' do
       let(:rule) { create(:bedroom_exact) }
       let(:submission) { create(:vacancy_submission, :changes_requested) }
@@ -285,7 +754,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       end
 
       def request_submission_vacancy_section
-        get :sub_program_section, params: { section: 'vacancy', sub_program_id: submission.sub_program_id, vacancy_submission_id: submission.id }
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: submission.sub_program_id, vacancy_submission_id: submission.id }
       end
 
       it 'renders requirement inputs and no read-only list when the user can assign requirements' do
@@ -309,7 +778,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       it 'lists the stored requirements when forwarded units omit them and the user cannot assign requirements' do
         user.roles = [create(:admin_role, can_assign_requirements: false)]
 
-        get :sub_program_section, params: {
+        post :sub_program_section, params: {
           section: 'vacancy',
           sub_program_id: submission.sub_program_id,
           vacancy_submission_id: submission.id,
@@ -330,7 +799,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         voucher_submission.units = [{ 'name' => 'Voucher 1', 'uid' => 'voucher-a' }]
         voucher_submission.save!
 
-        get :sub_program_section, params: { section: 'vacancy', sub_program_id: voucher_submission.sub_program_id, vacancy_submission_id: voucher_submission.id }
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: voucher_submission.sub_program_id, vacancy_submission_id: voucher_submission.id }
 
         expect(response.body).to match(/name="vacancy_submission\[units\]\[0\]\[uid\]"[^>]*value="voucher-a"|value="voucher-a"[^>]*name="vacancy_submission\[units\]\[0\]\[uid\]"/)
       end
@@ -377,6 +846,45 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         user.roles = [create(:role, name: 'reviewer_only', can_review_vacancies: true)]
         get :show, params: { id: active_submission.id }
         expect(response.body).not_to include(edit_unit_path(unit))
+      end
+    end
+
+    context 'when a unit has housing attributes' do
+      render_views
+
+      it 'lists them under their group from the current catalog names' do
+        flag = create(:housing_attribute_definition, name: 'Laundry', group: create(:housing_attribute_group, name: 'Shared Spaces'))
+        utilities = create(:housing_attribute_definition, :with_values, name: 'Utilities', group: create(:housing_attribute_group, name: 'Amenities'))
+        pairs = [
+          { 'definition_id' => flag.id, 'definition_value_id' => nil },
+          { 'definition_id' => utilities.id, 'definition_value_id' => utilities.definition_values.first.id },
+          { 'definition_id' => utilities.id, 'definition_value_id' => utilities.definition_values.second.id },
+          { 'definition_id' => 0, 'definition_value_id' => nil },
+        ]
+        flag.update!(name: 'Laundry Room')
+        submission.update_column(:draft_data, submission.draft_data.merge('units' => [submission.units.first.merge('housing_attributes' => pairs)]))
+
+        get :show, params: { id: submission.id }
+
+        page = Nokogiri::HTML(response.body)
+        expect(page.css('h4').map(&:text)).to include('Amenities', 'Shared Spaces')
+        expect(page.css('li').map { |li| li.text.strip }).to include('Laundry Room', 'Utilities: One, Two')
+      end
+    end
+
+    context 'when a unit has free-text housing attributes' do
+      render_views
+
+      it 'shows free text on the review page as literal text' do
+        rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+        pairs = [{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '<b>$1,200</b>' }]
+        submission.update_column(:draft_data, submission.draft_data.merge('units' => [submission.units.first.merge('housing_attributes' => pairs)]))
+
+        get :show, params: { id: submission.id }
+
+        item = Nokogiri::HTML(response.body).css('li').find { |li| li.text.include?('Rent:') }
+        expect(item.text.strip).to eq('Rent: <b>$1,200</b>')
+        expect(item.at_css('b')).to be_nil
       end
     end
 
@@ -691,7 +1199,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         # Drive a real approval failure (no stubbing): a unit whose building can't
         # be found makes Approval raise RecordInvalid, so this exercises the real
         # rescue path and the reload genuinely proves the transaction rolled back.
-        submission.units = [{ **unit_details, 'building_id' => 0, 'unit_number' => '1A' }]
+        submission.units = [{ **unit_details, 'building_id' => Building.maximum(:id).to_i + 1000, 'unit_number' => '1A' }]
         submission.save!
 
         post :approve, params: { id: submission.id }
@@ -711,15 +1219,36 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         expect(submission.reload.status).to eq('awaiting_approval')
       end
 
-      it 'shows an unparsable ready date as escaped text in the alert' do
-        submission.units = [submission.units.first.merge('date_ready' => '<b>soon</b>')]
-        submission.save!
+      context 'with an unparsable ready date' do
+        render_views
+
+        it 'shows an unparsable ready date in the alert, escaped once on the page' do
+          submission.units = [submission.units.first.merge('date_ready' => '<b>soon</b>')]
+          submission.save!
+
+          post :approve, params: { id: submission.id }
+
+          expect(flash[:alert]).to include('is not a valid ready date')
+          expect(flash[:alert]).to include('<b>soon</b>')
+          expect(submission.reload.status).to eq('awaiting_approval')
+
+          get :show, params: { id: submission.id }
+
+          expect(response.body).to include("'&lt;b&gt;soon&lt;/b&gt;' is not a valid ready date")
+          expect(response.body).not_to include('&amp;lt;')
+        end
+      end
+
+      it 'names the attribute when a housing attribute is invalid' do
+        allow(VacancySubmission).to receive(:visible_by).and_return(instance_double(ActiveRecord::Relation, find: submission))
+        allow(submission).to receive(:approve!).and_raise(HousingAttributes::Apply::Invalid.new('Furniture <b>x</b> is retired'))
 
         post :approve, params: { id: submission.id }
 
-        expect(flash[:alert]).to include('is not a valid ready date')
-        expect(flash[:alert]).to include('&lt;b&gt;soon&lt;/b&gt;')
-        expect(flash[:alert]).not_to include('<b>')
+        expect(response).to redirect_to(vacancy_submission_path(submission))
+        expect(flash[:alert]).to include('Furniture')
+        expect(flash[:alert]).to include('Furniture <b>x</b> is retired')
+        expect(flash[:alert]).not_to include('unexpected error')
         expect(submission.reload.status).to eq('awaiting_approval')
       end
 
@@ -839,6 +1368,81 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         post :resubmit, params: { id: submission.id }
         expect(response).to redirect_to(root_path)
       end
+    end
+  end
+
+  describe 'required housing attributes and placement on submitter actions' do
+    render_views
+
+    let(:program) { create(:program) }
+    let(:building) { create(:building) }
+    let(:sub_program) { create(:sub_program, program: program, program_type: 'Project-Based', building: building) }
+    let(:above_group) { create(:housing_attribute_group, name: 'Above Group', vacancy_placement: 'above_details') }
+    let(:below_group) { create(:housing_attribute_group, name: 'Below Group', vacancy_placement: 'below_details') }
+    let(:subsidy) { create(:housing_attribute_definition, :with_values, name: 'Rental Subsidy Type', group: below_group) }
+    let(:none_value) { subsidy.definition_values.find_by!(value: 'One') }
+    let(:rent) { create(:housing_attribute_definition, :free_text, name: 'Rental Amount', group: below_group) }
+    let(:submission) { create(:vacancy_submission, :changes_requested, the_program: program, the_sub_program: sub_program) }
+    let(:unit_params) { { **unit_details, building_id: building.id, unit_number: '1A', housing_attribute_value_ids: [none_value.id] } }
+    let(:submission_params) { { program_id: program.id, sub_program_id: sub_program.id, units: { '0' => unit_params } } }
+
+    before do
+      create(:housing_attribute_required_rule, definition: rent, trigger_definition: subsidy, trigger_value: none_value)
+    end
+
+    it 'enforces required attributes on create' do
+      expect { post :create, params: { vacancy_submission: submission_params } }.not_to change(VacancySubmission, :count)
+      expect(response.body).to include('Rental Amount is required')
+    end
+
+    it 'saves on create once the required attribute has text' do
+      params = submission_params.deep_merge(units: { '0' => { housing_attribute_texts: { rent.id.to_s => '$900' } } })
+      expect { post :create, params: { vacancy_submission: params } }.to change(VacancySubmission, :count).by(1)
+    end
+
+    it 'enforces required attributes on update' do
+      patch :update, params: { id: submission.id, vacancy_submission: submission_params }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).to include('Rental Amount is required')
+    end
+
+    it 'refuses to resubmit while a required attribute is missing' do
+      submission.units = [submission.units.first.merge('housing_attributes' => [{ 'definition_id' => subsidy.id, 'definition_value_id' => none_value.id }])]
+      submission.save!
+
+      post :resubmit, params: { id: submission.id }
+
+      expect(response).to redirect_to(vacancy_submission_path(submission))
+      expect(flash[:alert]).to start_with('Could not resubmit:')
+      expect(flash[:alert]).to include('Rental Amount is required')
+      expect(flash[:alert]).not_to include('Validation failed')
+      expect(submission.reload.status).to eq('return_changes_requested')
+    end
+
+    it 'does not enforce required attributes when a reviewer approves' do
+      submission.update!(status: 'awaiting_approval')
+      submission.units = [submission.units.first.merge('housing_attributes' => [{ 'definition_id' => subsidy.id, 'definition_value_id' => none_value.id }])]
+      submission.save!
+
+      post :approve, params: { id: submission.id }
+
+      expect(flash[:alert]).to be_nil
+      expect(submission.reload.status).to eq('active')
+    end
+
+    it 'orders read-only groups by placement around Unit Details' do
+      above = create(:housing_attribute_definition, name: 'Above Thing', group: above_group)
+      below = create(:housing_attribute_definition, name: 'Below Thing', group: below_group)
+      shown = create(:vacancy_submission, the_program: program, the_sub_program: sub_program)
+      shown.units = [shown.units.first.merge('housing_attributes' => [{ 'definition_id' => above.id }, { 'definition_id' => below.id }])]
+      shown.save!
+
+      get :show, params: { id: shown.id }
+
+      text = Nokogiri::HTML(response.body).text
+      expect(text.index('Above Thing')).to be < text.index('Date Ready')
+      expect(text.index('Date Ready')).to be < text.index('Below Thing')
     end
   end
 
@@ -964,7 +1568,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
 
     it 'does not render sections for another agency sub-program' do
       expect do
-        get :sub_program_section, params: { section: 'vacancy', sub_program_id: other_sub_program.id }
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: other_sub_program.id }
       end.to raise_error(ActiveRecord::RecordNotFound)
     end
 
@@ -1027,13 +1631,13 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       end
 
       it 'renders sections for the saved sub-program' do
-        get :sub_program_section, params: { section: 'vacancy', sub_program_id: other_sub_program.id, vacancy_submission_id: agency_mate_submission.id }
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: other_sub_program.id, vacancy_submission_id: agency_mate_submission.id }
         expect(response).to have_http_status(:ok)
       end
 
       it 'does not render sections for a different sub-program of the saved program' do
         expect do
-          get :sub_program_section, params: { section: 'vacancy', sub_program_id: sibling_sub_program.id, vacancy_submission_id: agency_mate_submission.id }
+          post :sub_program_section, params: { section: 'vacancy', sub_program_id: sibling_sub_program.id, vacancy_submission_id: agency_mate_submission.id }
         end.to raise_error(ActiveRecord::RecordNotFound)
       end
     end
