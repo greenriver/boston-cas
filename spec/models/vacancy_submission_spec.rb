@@ -869,6 +869,24 @@ RSpec.describe VacancySubmission, type: :model do
 
         expect(definition_selects(enforce(triple))).to eq(definition_selects(enforce(single)))
       end
+
+      it "loads the units' held definitions and values once for all units" do
+        def catalog_selects(record)
+          count = 0
+          counter = ->(*, payload) { count += 1 if payload[:sql].match?(/FROM "housing_attribute_definition(s|_values)"/) }
+          ActiveSupport::Notifications.subscribed(counter, 'sql.active_record') { record.valid? }
+          count
+        end
+
+        pairs = [{ 'definition_id' => subsidy.id, 'definition_value_id' => subsidy_none.id }]
+        unit = submission.units.first.merge('building_id' => building_one.id, 'housing_attributes' => pairs)
+        single = create(:vacancy_submission, the_program: program, the_sub_program: sp)
+        single.units = [unit]
+        triple = create(:vacancy_submission, the_program: program, the_sub_program: sp)
+        triple.units = [unit.merge('uid' => 'a'), unit.merge('uid' => 'b'), unit.merge('uid' => 'c')]
+
+        expect(catalog_selects(enforce(triple))).to eq(catalog_selects(enforce(single)))
+      end
     end
   end
 

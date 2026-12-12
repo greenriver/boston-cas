@@ -114,6 +114,16 @@ class VacancySubmission < ApplicationRecord
     sub_program&.program_type == 'Tenant-Based'
   end
 
+  # Definitions (with group) and values the units' stored pairs point at, each indexed by id.
+  # Soft-deleted ones are absent.
+  def self.housing_attribute_lookup(units)
+    pairs = Array(units).flat_map { |unit| Array(unit['housing_attributes']) }
+    {
+      definitions: HousingAttributeDefinition.where(id: pairs.map { |pair| pair['definition_id'] }.uniq).includes(:group).index_by(&:id),
+      values: HousingAttributeDefinitionValue.where(id: pairs.filter_map { |pair| pair['definition_value_id'] }.uniq).index_by(&:id),
+    }
+  end
+
   def self.applicability_context(sub_program, building_id: nil)
     {
       'match_route_id' => sub_program&.program&.match_route_id&.to_s,
@@ -366,6 +376,7 @@ class VacancySubmission < ApplicationRecord
     sub_program = SubProgram.find_by(id: sub_program_id)
     route_context = self.class.applicability_context(sub_program)
     applicable = voucher? ? {} : HousingAttributeDefinition.active.applicable_to(route_context, ignore: ['building_id']).includes(:applicabilities, :definition_values, required_when_rules: :trigger_definition).index_by(&:id)
+    lookup = voucher? ? {} : self.class.housing_attribute_lookup(unit_list).merge(applicable: applicable)
     unit_list.each_with_index do |unit, index|
       building_valid = unit['building_id'].to_s.match?(/\A[1-9]\d*\z/)
       if voucher?
@@ -382,7 +393,7 @@ class VacancySubmission < ApplicationRecord
       next if voucher?
 
       context = self.class.applicability_context(sub_program, building_id: (unit['building_id'] if building_valid))
-      validate_unit_housing_attributes(unit, index, held_pairs, applicable, context)
+      validate_unit_housing_attributes(unit, index, held_pairs, lookup, context)
       validate_required_housing_attributes(unit, index, applicable, context) if enforce_required_housing_attributes
     end
   end
@@ -412,25 +423,23 @@ class VacancySubmission < ApplicationRecord
   # Pairs the draft already held are exempt from the retired and applicability checks, so an
   # admin retiring or restricting an attribute does not block saving other changes. A held pair
   # still has to match its definition.
-  def validate_unit_housing_attributes(unit, unit_index, held_pairs, applicable, context)
+  def validate_unit_housing_attributes(unit, unit_index, held_pairs, lookup, context)
     pairs = Array(unit['housing_attributes'])
     held = Array(held_pairs.delete(unit['uid'].presence || "position-#{unit_index}")).map { |pair| pair_key(pair) }
     return if pairs.empty?
 
-    definitions = HousingAttributeDefinition.where(id: pairs.map { |pair| pair['definition_id'] }).index_by(&:id)
-    values = HousingAttributeDefinitionValue.where(id: pairs.filter_map { |pair| pair['definition_value_id'] }).index_by(&:id)
     pairs.each do |pair|
-      definition = definitions[pair['definition_id']]
+      definition = lookup[:definitions][pair['definition_id']]
       next unless definition
 
-      value = values[pair['definition_value_id']]
+      value = lookup[:values][pair['definition_value_id']]
       text_message = definition.text_error(pair['text_value'])
       if text_message
         add_unit_error(unit_index, "housing_attribute_texts[#{definition.id}]", text_message, text_message)
         next
       end
 
-      message = housing_attribute_error(definition, value, pair, held.include?(pair_key(pair)), applicable, context)
+      message = housing_attribute_error(definition, value, pair, held.include?(pair_key(pair)), lookup[:applicable], context)
       add_unit_error(unit_index, 'housing_attribute_definition_ids', message, message) if message
     end
   end
