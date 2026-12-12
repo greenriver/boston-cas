@@ -87,7 +87,7 @@ export default class extends Controller {
   }
 
   // Map of definition id => array of chosen value ids (empty for a checked
-  // box or text). Only enabled inputs count, as only they are posted.
+  // box or text). Only enabled, named inputs count, as only they are posted.
   heldValues() {
     const held = new Map()
     this.fieldTargets.forEach((field) => {
@@ -95,7 +95,7 @@ export default class extends Controller {
       const values = []
       let given = false
       field.querySelectorAll('input, select, textarea').forEach((input) => {
-        if (input.disabled) return
+        if (input.disabled || !input.name) return
 
         if (input.tagName === 'SELECT') {
           Array.from(input.selectedOptions).forEach((option) => {
