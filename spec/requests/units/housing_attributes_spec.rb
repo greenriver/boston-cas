@@ -53,7 +53,7 @@ RSpec.describe 'Units::HousingAttributes', type: :request do
       patch unit_housing_attribute_path(unit, row), params: { housing_attribute: { definition_value_ids: [two.id] } }
 
       expect(response).to redirect_to(root_path)
-      expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('One')
+      expect(unit.housing_attributes.reload.map { _1.definition_value&.value }).to contain_exactly('One')
     end
 
     it 'redirects destroy to root and keeps every row' do
@@ -81,14 +81,14 @@ RSpec.describe 'Units::HousingAttributes', type: :request do
     it 'adds two values of one definition' do
       post unit_housing_attributes_path(unit), params: { housing_attribute: { definition_id: utilities.id, definition_value_ids: [one.id, two.id] } }
 
-      expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('One', 'Two')
+      expect(unit.housing_attributes.reload.map { _1.definition_value&.value }).to contain_exactly('One', 'Two')
       expect(response).to redirect_to(edit_unit_path(unit))
     end
 
     it 'adds a value-less attribute' do
       post unit_housing_attributes_path(unit), params: { housing_attribute: { definition_id: laundry.id } }
 
-      expect(unit.housing_attributes.reload.map(&:display_name)).to contain_exactly('Laundry')
+      expect(unit.housing_attributes.reload.map { _1.definition.name }).to contain_exactly('Laundry')
     end
 
     it 're-renders the modal with errors when no value is chosen' do
@@ -126,7 +126,7 @@ RSpec.describe 'Units::HousingAttributes', type: :request do
 
       patch unit_housing_attribute_path(unit, row), params: { housing_attribute: { definition_value_ids: [two.id] } }
 
-      expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('Two')
+      expect(unit.housing_attributes.reload.map { _1.definition_value&.value }).to contain_exactly('Two')
       expect(response).to redirect_to(edit_unit_path(unit))
     end
 
@@ -136,7 +136,7 @@ RSpec.describe 'Units::HousingAttributes', type: :request do
       patch unit_housing_attribute_path(unit, row), params: { housing_attribute: { definition_id: laundry.id, definition_value_ids: [two.id] } }
 
       expect(unit.housing_attributes.reload.map(&:definition)).to all(eq(utilities))
-      expect(unit.housing_attributes.map(&:display_value)).to contain_exactly('Two')
+      expect(unit.housing_attributes.map { _1.definition_value&.value }).to contain_exactly('Two')
     end
 
     it 'removes every row of the definition' do

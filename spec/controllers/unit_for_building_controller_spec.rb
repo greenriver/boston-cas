@@ -128,7 +128,7 @@ RSpec.describe UnitForBuildingController, type: :controller do
         post :create, params: valid_params
 
         created_unit = Unit.last
-        expect(created_unit.housing_attributes.map { |a| [a.display_name, a.display_value] }).to contain_exactly(['Furniture', 'One'], ['Dishwasher', nil])
+        expect(created_unit.housing_attributes.map { |a| [a.definition.name, a.definition_value&.value || a.text_value] }).to contain_exactly(['Furniture', 'One'], ['Dishwasher', nil])
       end
 
       it 'copies the building free text to a new unit' do
@@ -137,7 +137,7 @@ RSpec.describe UnitForBuildingController, type: :controller do
 
         post :create, params: valid_params
 
-        expect(Unit.last.housing_attributes.map { |a| [a.display_name, a.display_value] }).to contain_exactly(['Furniture', 'One'], ['Dishwasher', nil], ['Rent', '$1,200'])
+        expect(Unit.last.housing_attributes.map { |a| [a.definition.name, a.definition_value&.value || a.text_value] }).to contain_exactly(['Furniture', 'One'], ['Dishwasher', nil], ['Rent', '$1,200'])
       end
 
       it 'still copies an attribute whose definition and value are retired' do
@@ -147,7 +147,7 @@ RSpec.describe UnitForBuildingController, type: :controller do
         post :create, params: valid_params
 
         created_unit = Unit.last
-        expect(created_unit.housing_attributes.map { |a| [a.display_name, a.display_value] }).to contain_exactly(['Furniture', 'One'], ['Dishwasher', nil])
+        expect(created_unit.housing_attributes.map { |a| [a.definition.name, a.definition_value&.value || a.text_value] }).to contain_exactly(['Furniture', 'One'], ['Dishwasher', nil])
       end
 
       it 'creates no unit and no attributes when a building attribute cannot be copied' do

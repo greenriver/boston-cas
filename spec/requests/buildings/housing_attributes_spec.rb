@@ -47,7 +47,7 @@ RSpec.describe 'Buildings::HousingAttributes', type: :request do
     it 'adds an attribute and redirects to the building edit page' do
       post building_housing_attributes_path(building), params: { housing_attribute: { definition_id: laundry.id } }
 
-      expect(building.housing_attributes.reload.map(&:display_name)).to contain_exactly('Laundry')
+      expect(building.housing_attributes.reload.map { _1.definition.name }).to contain_exactly('Laundry')
       expect(response).to redirect_to(edit_building_path(building))
     end
 
@@ -64,7 +64,7 @@ RSpec.describe 'Buildings::HousingAttributes', type: :request do
 
       patch building_housing_attribute_path(building, row), params: { housing_attribute: { definition_value_ids: [two.id] } }
 
-      expect(building.housing_attributes.reload.map(&:display_value)).to contain_exactly('Two')
+      expect(building.housing_attributes.reload.map { _1.definition_value&.value }).to contain_exactly('Two')
       expect(response).to redirect_to(edit_building_path(building))
     end
 
@@ -75,7 +75,7 @@ RSpec.describe 'Buildings::HousingAttributes', type: :request do
 
       delete building_housing_attribute_path(building, row)
 
-      expect(building.housing_attributes.reload.map(&:display_name)).to contain_exactly('Laundry')
+      expect(building.housing_attributes.reload.map { _1.definition.name }).to contain_exactly('Laundry')
       expect(response).to redirect_to(edit_building_path(building))
     end
 

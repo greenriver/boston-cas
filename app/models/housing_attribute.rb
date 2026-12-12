@@ -24,14 +24,6 @@ class HousingAttribute < ApplicationRecord
   validates :definition, presence: true, on: :create
   validate :definition_value_matches_definition
 
-  def display_name
-    definition&.name || name
-  end
-
-  def display_value
-    definition_value&.value || text_value || (definition ? nil : value)
-  end
-
   private
 
   def definition_value_matches_definition

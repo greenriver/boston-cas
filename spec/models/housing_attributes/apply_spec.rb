@@ -76,7 +76,7 @@ RSpec.describe HousingAttributes::Apply do
         expect(service.call).to be(true)
 
         expect(service.errors).to be_empty
-        expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('Two')
+        expect(unit.housing_attributes.reload.map { _1.definition_value&.value }).to contain_exactly('Two')
         expect(HousingAttribute.only_deleted.where(definition_value: one).count).to eq(1)
         expect(held_value_ids_calls.size).to eq(2)
       end
@@ -86,7 +86,7 @@ RSpec.describe HousingAttributes::Apply do
         ActiveRecord::Base.transaction { result = service.call }
 
         expect(result).to be(true)
-        expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('Two')
+        expect(unit.housing_attributes.reload.map { _1.definition_value&.value }).to contain_exactly('Two')
         expect(HousingAttribute.where(definition: utilities).count).to eq(1)
         expect(HousingAttribute.only_deleted.where(definition_value: one).count).to eq(1)
       end
@@ -108,12 +108,12 @@ RSpec.describe HousingAttributes::Apply do
       service = apply(utilities, [two.id])
 
       expect(service.call).to be(true)
-      expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('Two')
+      expect(unit.housing_attributes.reload.map { _1.definition_value&.value }).to contain_exactly('Two')
     end
 
     it 'ignores blank ids posted by a multi-select' do
       expect(apply(utilities, ['', one.id.to_s]).call).to be(true)
-      expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('One')
+      expect(unit.housing_attributes.reload.map { _1.definition_value&.value }).to contain_exactly('One')
     end
 
     it 'keeps a held inactive value and rejects a newly added inactive value' do
@@ -125,14 +125,14 @@ RSpec.describe HousingAttributes::Apply do
 
       expect(service.call).to be(false)
       expect(service.errors).to eq(['Two is retired'])
-      expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('One')
+      expect(unit.housing_attributes.reload.map { _1.definition_value&.value }).to contain_exactly('One')
     end
 
     it 'accepts a newly added inactive value when enforce_active is false' do
       two.update!(active: false)
 
       expect(apply(utilities, [two.id], enforce_active: false).call).to be(true)
-      expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('Two')
+      expect(unit.housing_attributes.reload.map { _1.definition_value&.value }).to contain_exactly('Two')
     end
 
     it 'rejects a newly added inactive definition but keeps a held one' do
@@ -163,7 +163,7 @@ RSpec.describe HousingAttributes::Apply do
 
       expect(service.call).to be(false)
       expect(service.errors).to eq(['Choose at least one value'])
-      expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('One')
+      expect(unit.housing_attributes.reload.map { _1.definition_value&.value }).to contain_exactly('One')
     end
 
     it 'rejects values for a value-less definition' do
@@ -187,8 +187,8 @@ RSpec.describe HousingAttributes::Apply do
 
       expect(apply(utilities, [two.id]).call).to be(true)
 
-      expect(unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('Two')
-      expect(other_unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('One')
+      expect(unit.housing_attributes.reload.map { _1.definition_value&.value }).to contain_exactly('Two')
+      expect(other_unit.housing_attributes.reload.map { _1.definition_value&.value }).to contain_exactly('One')
     end
 
     it 'does not touch rows of other definitions' do
@@ -196,7 +196,7 @@ RSpec.describe HousingAttributes::Apply do
 
       apply(utilities, [one.id]).call
 
-      expect(unit.housing_attributes.reload.map(&:display_name)).to contain_exactly('Laundry', 'Utilities')
+      expect(unit.housing_attributes.reload.map { _1.definition.name }).to contain_exactly('Laundry', 'Utilities')
     end
   end
 
@@ -219,7 +219,7 @@ RSpec.describe HousingAttributes::Apply do
 
       described_class.remove(housingable: unit, definition: utilities)
 
-      expect(unit.housing_attributes.reload.map(&:display_name)).to contain_exactly('Laundry')
+      expect(unit.housing_attributes.reload.map { _1.definition.name }).to contain_exactly('Laundry')
       expect(HousingAttribute.only_deleted.where(definition: utilities).count).to eq(2)
     end
 
@@ -231,7 +231,7 @@ RSpec.describe HousingAttributes::Apply do
       described_class.remove(housingable: unit, definition: utilities)
 
       expect(unit.housing_attributes.reload).to be_empty
-      expect(other_unit.housing_attributes.reload.map(&:display_value)).to contain_exactly('One')
+      expect(other_unit.housing_attributes.reload.map { _1.definition_value&.value }).to contain_exactly('One')
     end
   end
 end

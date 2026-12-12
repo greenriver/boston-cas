@@ -58,7 +58,7 @@ RSpec.describe HousingAttribute, type: :model do
       valued.update!(name: 'Utility Billing')
       valued.definition_values.first.update!(value: 'Owner pays')
       row.reload
-      expect([row.display_name, row.display_value]).to eq(['Utility Billing', 'Owner pays'])
+      expect([row.definition.name, row.definition_value.value]).to eq(['Utility Billing', 'Owner pays'])
     end
 
     it 'builds a valued row with the :valued trait' do
@@ -72,7 +72,7 @@ RSpec.describe HousingAttribute, type: :model do
 
     it 'stores stripped text and requires it' do
       row = create(:housing_attribute, housingable: unit, definition: rent, text_value: "  $1,200 \n")
-      expect([row.reload.text_value, row.display_value]).to eq(['$1,200', '$1,200'])
+      expect(row.reload.text_value).to eq('$1,200')
       expect(build(:housing_attribute, housingable: unit, definition: rent, text_value: '   ').tap(&:valid?).errors[:text_value]).to include("can't be blank")
     end
 
