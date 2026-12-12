@@ -12,6 +12,7 @@ class UnitForBuildingController < ApplicationController
   include AjaxModalRails::Controller
 
   def new
+    @unit = unit_source.new(building_id: params[:building_id])
     @buildings = building_scope
     @units = []
   end

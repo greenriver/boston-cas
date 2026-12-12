@@ -32,5 +32,29 @@ RSpec.describe 'UnitForBuilding', type: :request do
       expect(response.body).to include("Name can't be blank")
       expect(response.body).to include(building.name)
     end
+
+    it 'keeps the posted building selected when the form re-renders' do
+      create(:building, name: 'First Building')
+      chosen = create(:building, name: 'Chosen Building')
+
+      post program_sub_program_unit_for_building_index_path(program, sub_program),
+           params: { unit_for_building: { name: '', building_id: chosen.id } }
+
+      selected = Nokogiri::HTML(response.body).css('select[name="unit_for_building[building_id]"] option[selected]')
+      expect(selected.map { |option| option['value'] }).to eq([chosen.id.to_s])
+    end
+
+    it 'keeps the posted name when a building attribute cannot be copied' do
+      valued = create(:housing_attribute_definition, :with_values, name: 'Furniture')
+      create(:housing_attribute, housingable: building, definition: valued, definition_value: valued.definition_values.first)
+      other_value = create(:housing_attribute_definition, :with_values, name: 'Parking').definition_values.first
+      building.housing_attributes.find_by!(definition: valued).update_column(:definition_value_id, other_value.id)
+
+      post program_sub_program_unit_for_building_index_path(program, sub_program),
+           params: { unit_for_building: { name: 'Unit 4B', building_id: building.id } }
+
+      expect(response.body).to include('does not belong to Furniture')
+      expect(Nokogiri::HTML(response.body).at_css('input[name="unit_for_building[name]"]')['value']).to eq('Unit 4B')
+    end
   end
 end
