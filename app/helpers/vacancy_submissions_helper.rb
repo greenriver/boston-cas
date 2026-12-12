@@ -91,14 +91,12 @@ module VacancySubmissionsHelper
   end
 
   # [definition, value or nil, text or nil] for each stored pair, using current catalog names. Pairs whose
-  # definition or value no longer exists are skipped.
-  def vacancy_housing_attribute_pairs(unit)
-    pairs = Array(unit['housing_attributes'])
-    definitions = HousingAttributeDefinition.where(id: pairs.map { |pair| pair['definition_id'] }).includes(:group).index_by(&:id)
-    values = HousingAttributeDefinitionValue.where(id: pairs.filter_map { |pair| pair['definition_value_id'] }).index_by(&:id)
-    pairs.filter_map do |pair|
-      definition = definitions[pair['definition_id']]
-      value = values[pair['definition_value_id']]
+  # definition or value no longer exists are skipped. lookup is VacancySubmission.housing_attribute_lookup
+  # over every unit on the page.
+  def vacancy_housing_attribute_pairs(unit, lookup)
+    Array(unit['housing_attributes']).filter_map do |pair|
+      definition = lookup[:definitions][pair['definition_id']]
+      value = lookup[:values][pair['definition_value_id']]
       next if definition.nil? || (pair['definition_value_id'].present? && value.nil?)
 
       [definition, value, pair['text_value']]

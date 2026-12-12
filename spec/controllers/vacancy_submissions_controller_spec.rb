@@ -870,6 +870,25 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         expect(page.css('h4').map(&:text)).to include('Amenities', 'Shared Spaces')
         expect(page.css('li').map { |li| li.text.strip }).to include('Laundry Room', 'Utilities: One, Two')
       end
+
+      it 'loads the catalog once for all unit cards and lists the attributes on each' do
+        utilities = create(:housing_attribute_definition, :with_values, name: 'Utilities')
+        pairs = [{ 'definition_id' => utilities.id, 'definition_value_id' => utilities.definition_values.first.id }]
+        unit = submission.units.first.merge('housing_attributes' => pairs)
+        catalog_selects = lambda do |units|
+          submission.update_column(:draft_data, submission.draft_data.merge('units' => units))
+          count = 0
+          counter = ->(*, payload) { count += 1 if payload[:sql].match?(/FROM "housing_attribute_definition(s|_values)"/) }
+          ActiveSupport::Notifications.subscribed(counter, 'sql.active_record') { get :show, params: { id: submission.id } }
+          count
+        end
+
+        single = catalog_selects.call([unit])
+        triple = catalog_selects.call([unit, unit, unit])
+
+        expect(triple).to eq(single)
+        expect(Nokogiri::HTML(response.body).css('li').map { |li| li.text.strip }.count('Utilities: One')).to eq(3)
+      end
     end
 
     context 'when a unit has free-text housing attributes' do

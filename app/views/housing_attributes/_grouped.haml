@@ -14,7 +14,7 @@
   rows = pairs || housing_object.housing_attributes.with_catalog.map { |a| [a.definition, a.definition_value, a.text_value] }
   by_definition = rows.group_by(&:first).transform_values { |r| r.map(&:second).compact }
   texts = rows.group_by(&:first).transform_values { |r| r.filter_map(&:third).first }
-  groups = HousingAttributeDefinition.grouped(HousingAttributeDefinition.where(id: by_definition.keys.map(&:id)))
+  groups = HousingAttributeDefinition.grouped_records(by_definition.keys)
   edit_rows = edit ? housing_object.housing_attributes.index_by(&:definition_id) : {}
 
 .c-card.c-card--flush.mb-4

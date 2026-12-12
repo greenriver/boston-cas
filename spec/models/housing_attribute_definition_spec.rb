@@ -361,6 +361,28 @@ RSpec.describe HousingAttributeDefinition, type: :model do
     end
   end
 
+  describe '.grouped_records' do
+    it 'orders loaded definitions as .grouped does, drops deleted ones and loads groups in one query' do
+      funding = create(:housing_attribute_group, name: 'Funding', sort_order: 20)
+      amenities = create(:housing_attribute_group, name: 'amenities', sort_order: 10)
+      zed = create(:housing_attribute_group, name: 'Zed', sort_order: 20)
+      b = create(:housing_attribute_definition, name: 'B', group: amenities, sort_order: 5)
+      a = create(:housing_attribute_definition, name: 'a', group: amenities, sort_order: 5)
+      first = create(:housing_attribute_definition, name: 'Z first', group: amenities, sort_order: 1)
+      f = create(:housing_attribute_definition, name: 'F', group: funding, sort_order: 0)
+      z = create(:housing_attribute_definition, name: 'Z', group: zed, sort_order: 0)
+      deleted = create(:housing_attribute_definition, name: 'Deleted', group: amenities).tap(&:destroy)
+      loaded = described_class.where(id: [z, b, f, a, first]).to_a.reverse + [deleted]
+
+      group_selects = 0
+      counter = ->(*, payload) { group_selects += 1 if payload[:sql].match?(/FROM "housing_attribute_groups"/) }
+      grouped = ActiveSupport::Notifications.subscribed(counter, 'sql.active_record') { described_class.grouped_records(loaded) }
+
+      expect(grouped).to eq([[amenities, [first, a, b]], [funding, [f]], [zed, [z]]])
+      expect(group_selects).to eq(1)
+    end
+  end
+
   describe '#in_use?' do
     let(:definition) { create(:housing_attribute_definition) }
 

@@ -58,6 +58,15 @@ class HousingAttributeDefinition < ApplicationRecord
     relation.includes(:group).ordered.to_a.group_by(&:group).sort_by { |group, _| [group.sort_order, group.name.downcase, group.id] }
   end
 
+  # Same grouping and order as .grouped for definitions already loaded, leaving out soft-deleted
+  # ones as the default scope does. Groups not yet loaded are loaded in one query.
+  def self.grouped_records(definitions)
+    definitions = definitions.reject(&:deleted?)
+    ActiveRecord::Associations::Preloader.new(records: definitions, associations: :group).call
+    definitions.sort_by { |definition| [definition.sort_order, definition.name.downcase, definition.id] }.
+      group_by(&:group).sort_by { |group, _| [group.sort_order, group.name.downcase, group.id] }
+  end
+
   def no_value?
     value_type == 'none'
   end
