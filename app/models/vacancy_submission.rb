@@ -365,7 +365,7 @@ class VacancySubmission < ApplicationRecord
     held_pairs = held_housing_pairs_by_uid(sub_program_id)
     sub_program = SubProgram.find_by(id: sub_program_id)
     route_context = self.class.applicability_context(sub_program)
-    applicable = voucher? ? {} : HousingAttributeDefinition.active.applicable_to(route_context, ignore: ['building_id']).includes(:applicabilities, :required_when_rules, :definition_values).index_by(&:id)
+    applicable = voucher? ? {} : HousingAttributeDefinition.active.applicable_to(route_context, ignore: ['building_id']).includes(:applicabilities, :definition_values, required_when_rules: :trigger_definition).index_by(&:id)
     unit_list.each_with_index do |unit, index|
       building_valid = unit['building_id'].to_s.match?(/\A[1-9]\d*\z/)
       if voucher?
