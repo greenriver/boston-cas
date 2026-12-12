@@ -414,11 +414,11 @@ class VacancySubmission < ApplicationRecord
   # still has to match its definition.
   def validate_unit_housing_attributes(unit, unit_index, held_pairs, applicable, context)
     pairs = Array(unit['housing_attributes'])
+    held = Array(held_pairs.delete(unit['uid'].presence || "position-#{unit_index}")).map { |pair| pair_key(pair) }
     return if pairs.empty?
 
     definitions = HousingAttributeDefinition.where(id: pairs.map { |pair| pair['definition_id'] }).index_by(&:id)
     values = HousingAttributeDefinitionValue.where(id: pairs.filter_map { |pair| pair['definition_value_id'] }).index_by(&:id)
-    held = held_pairs.fetch(unit['uid'].presence || "position-#{unit_index}", []).map { |pair| pair_key(pair) }
     pairs.each do |pair|
       definition = definitions[pair['definition_id']]
       next unless definition

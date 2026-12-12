@@ -518,6 +518,14 @@ RSpec.describe VacancySubmission, type: :model do
           expect(unit_errors(submission)).to contain_exactly(error_for('Laundry is retired'))
         end
 
+        it 'exempts only the first of two posted units that share the held uid' do
+          laundry.update!(active: false)
+          held_unit = submission.units.first
+          submission.draft_data = submission.draft_data.merge('units' => [held_unit, held_unit.merge('unit_number' => '2B')])
+          expect(submission).not_to be_valid
+          expect(unit_errors(submission)).to contain_exactly(error_for('Laundry is retired').merge(unit_index: 1, full_message: 'Unit 2 Laundry is retired'))
+        end
+
         it 'does not treat a different value of a held definition as held' do
           utilities.definition_values.second.update!(active: false)
           set_pairs(submission, [{ 'definition_id' => utilities.id, 'definition_value_id' => utilities.definition_values.second.id }])
