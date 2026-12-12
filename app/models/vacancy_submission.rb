@@ -145,7 +145,7 @@ class VacancySubmission < ApplicationRecord
       id = Integer(key, exception: false)
       next unless id && text.is_a?(String) && text.strip.present?
 
-      { 'definition_id' => id, 'definition_value_id' => nil, 'text_value' => text.strip }
+      { 'definition_id' => id, 'definition_value_id' => nil, 'text_value' => text.squish }
     end
   end
   private_class_method :text_pairs
@@ -164,7 +164,7 @@ class VacancySubmission < ApplicationRecord
       next if pair.key?('text_value') && !text.is_a?(String)
 
       cleaned = { 'definition_id' => definition_id, 'definition_value_id' => value_id }
-      cleaned['text_value'] = text.strip if text.present?
+      cleaned['text_value'] = text.squish if text.present?
       cleaned
     end.uniq
     pairs = single_text_pairs(pairs)

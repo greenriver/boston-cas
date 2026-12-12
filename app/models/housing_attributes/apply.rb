@@ -21,7 +21,7 @@ module HousingAttributes
       @housingable = housingable
       @definition = definition
       @value_ids = Array(value_ids).compact_blank.map(&:to_i).uniq
-      @text_value = text_value.to_s.strip
+      @text_value = text_value.to_s.squish
       @enforce_active = enforce_active
       @errors = []
     end

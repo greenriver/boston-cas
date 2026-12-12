@@ -46,6 +46,13 @@ RSpec.describe HousingAttribute, type: :model do
       expect(second).to be_valid
     end
 
+    it 'stores free text on a single line' do
+      rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+      row = create(:housing_attribute, housingable: unit, definition: rent, text_value: " $1,200\nper   month ")
+
+      expect(row.reload.text_value).to eq('$1,200 per month')
+    end
+
     it 'displays the current catalog name and value after a rename' do
       row = create(:housing_attribute, housingable: unit, definition: valued, definition_value: valued.definition_values.first)
       valued.update!(name: 'Utility Billing')

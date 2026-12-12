@@ -78,10 +78,10 @@ class HousingAttributeDefinition < ApplicationRecord
   def text_error(text)
     return ("#{name} does not take text" if text.present?) unless free_text?
 
-    stripped = text.to_s.strip
-    return "#{name} needs text" if stripped.blank?
+    squished = text.to_s.squish
+    return "#{name} needs text" if squished.blank?
 
-    "#{name} text is too long (maximum is #{HousingAttribute::TEXT_MAX_LENGTH} characters)" if stripped.length > HousingAttribute::TEXT_MAX_LENGTH
+    "#{name} text is too long (maximum is #{HousingAttribute::TEXT_MAX_LENGTH} characters)" if squished.length > HousingAttribute::TEXT_MAX_LENGTH
   end
 
   # Callers should includes(:definition_values) first.

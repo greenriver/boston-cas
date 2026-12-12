@@ -537,11 +537,17 @@ RSpec.describe VacancySubmission, type: :model do
   describe '.normalize_housing_attributes with text' do
     let(:rent) { create(:housing_attribute_definition, :free_text, name: 'Rent') }
 
-    it 'builds a stripped text pair and drops blank text' do
+    it 'builds a single-line text pair and drops blank text' do
       blank = create(:housing_attribute_definition, :free_text, name: 'Deposit')
-      pairs = described_class.normalize_housing_attributes(definition_ids: [], value_ids: [], texts: { rent.id.to_s => " $1,200 \n", blank.id.to_s => '   ' })
+      pairs = described_class.normalize_housing_attributes(definition_ids: [], value_ids: [], texts: { rent.id.to_s => " $1,200\nper   month \n", blank.id.to_s => '   ' })
 
-      expect(pairs).to eq([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1,200' }])
+      expect(pairs).to eq([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1,200 per month' }])
+    end
+
+    it 'collapses line breaks in forwarded text' do
+      pairs = described_class.existing_housing_attribute_pairs([{ 'definition_id' => rent.id.to_s, 'definition_value_id' => '', 'text_value' => "$1,200\r\nper month" }])
+
+      expect(pairs).to eq([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1,200 per month' }])
     end
 
     it 'keeps forwarded text and only the first text pair per attribute' do

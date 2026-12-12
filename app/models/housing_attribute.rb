@@ -19,7 +19,7 @@ class HousingAttribute < ApplicationRecord
 
   scope :with_catalog, -> { includes(:definition, :definition_value) }
 
-  normalizes :text_value, with: ->(text) { text.strip.presence }
+  normalizes :text_value, with: ->(text) { text.squish.presence }
 
   validates :definition, presence: true, on: :create
   validate :definition_value_matches_definition
