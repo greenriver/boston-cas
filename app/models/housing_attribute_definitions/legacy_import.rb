@@ -8,7 +8,8 @@
 
 module HousingAttributeDefinitions
   # Moves free-text housing attributes into the catalog: creates definitions and values,
-  # backfills housing_attributes, and rewrites vacancy draft units. Safe to rerun.
+  # backfills housing_attributes, and rewrites vacancy draft units. Not idempotent: run it once,
+  # on a database with no definitions.
   #
   # Reads the legacy name, value and include_value columns directly so it keeps
   # working after the model's legacy helpers are gone.

@@ -12,7 +12,7 @@ RSpec.describe HousingAttributeDefinitions::LegacyImport do
   let(:building) { create(:building) }
   let(:unit) { create(:unit, building: building) }
 
-  # The test schema has definition_id NOT NULL (migration 4). Relax it inside the example's
+  # The test schema has definition_id NOT NULL (20261209000002). Relax it inside the example's
   # transaction so legacy rows can exist; Postgres rolls the DDL back with the example.
   before { ActiveRecord::Base.connection.change_column_null(:housing_attributes, :definition_id, true) }
 

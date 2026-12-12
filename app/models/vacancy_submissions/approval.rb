@@ -121,7 +121,8 @@ module VacancySubmissions
     end
 
     # Retired definitions and values the draft already holds are attached too.
-    # Soft-deleted definitions and values are dropped, matching draft validation.
+    # Soft-deleted definitions and values are dropped. Draft validation, run by the save! in
+    # call!, also skips soft-deleted definitions but rejects soft-deleted values.
     def attach_housing_attributes!(unit, unit_hash)
       pairs = Array(unit_hash['housing_attributes'])
       definitions = HousingAttributeDefinition.where(id: pairs.map { |p| p['definition_id'] }).index_by(&:id)
