@@ -54,7 +54,9 @@
                       - else
                         = safe_join(entry.buildings.map { |building| link_to_if can_view_buildings?, building.name, building_path(building) }, ', ')
                   %td.jValues.text-break
-                    - if entry.texts.any?
+                    - if entry.type == 'VacancySubmission' && !@visible_submission_ids.include?(record.id)
+                      %span.text-muted Hidden
+                    - elsif entry.texts.any?
                       = entry.texts.join(', ')
                     - elsif entry.values.empty?
                       —
