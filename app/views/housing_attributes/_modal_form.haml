@@ -15,7 +15,8 @@
   - if adding
     - offerable_ids = HousingAttributeDefinition.active.offerable.pluck(:id) | [definition&.id].compact
     - groups = HousingAttributeDefinition.grouped(HousingAttributeDefinition.where(id: offerable_ids))
-    - grouped_options = groups.map { |group, defs| [group.name, defs.map { |d| [d.name, d.id, { data: { value_type: d.value_type } }] }] }
+    - held_texts = @housingable.housing_attributes.where.not(text_value: nil).pluck(:definition_id, :text_value).to_h
+    - grouped_options = groups.map { |group, defs| [group.name, defs.map { |d| [d.name, d.id, { data: { value_type: d.value_type, text: held_texts[d.id] }.compact }] }] }
     = f.input :definition_id, label: 'Attribute' do
       = select_tag 'housing_attribute[definition_id]', grouped_options_for_select(grouped_options, definition&.id), include_blank: 'Please choose', class: 'form-control select2 jDefinition', id: 'housing_attribute_definition_id'
   - else
@@ -53,7 +54,7 @@
             App.remoteSelectLoad.init($(this).closest('form'));
           } else if (valueType === 'text') {
             textWrapper.removeClass('d-none');
-            textInput.prop('disabled', false);
+            textInput.val($(this).find(':selected').data('text') || '').prop('disabled', false);
             wrapper.addClass('d-none');
             input.val(null).prop('disabled', true).trigger('change');
           } else {

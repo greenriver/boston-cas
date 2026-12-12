@@ -101,10 +101,11 @@ RSpec.describe 'Units::HousingAttributes', type: :request do
     end
 
     it 'offers an inactive definition only if already on the unit' do
+      laundry
       retired = create(:housing_attribute_definition, name: 'Retired Thing', active: false)
 
       get new_unit_housing_attribute_path(unit)
-      expect(response.body).to include('Laundry').or include('Utilities').or include('<select')
+      expect(response.body).to include('Laundry')
       expect(response.body).not_to include('Retired Thing')
 
       row = create(:housing_attribute, housingable: unit, definition: retired)
@@ -276,6 +277,16 @@ RSpec.describe 'Units::HousingAttributes', type: :request do
 
         post unit_housing_attributes_path(unit), params: { housing_attribute: { definition_id: rent.id, text_value: ' $1,200 ' } }
         expect(unit.housing_attributes.reload.pluck(:definition_id, :text_value)).to eq([[rent.id, '$1,200']])
+      end
+
+      it "carries the unit's stored text on its option in the Add modal, and none on other free-text options" do
+        create(:housing_attribute, housingable: unit, definition: rent, text_value: '$1,200')
+        create(:housing_attribute, housingable: other_unit, definition: rent, text_value: '$900')
+        deposit = create(:housing_attribute_definition, :free_text, name: 'Deposit', group: amenities)
+        get new_unit_housing_attribute_path(unit)
+
+        expect(page.at_css("select.select2 option[value='#{rent.id}']")['data-text']).to eq('$1,200')
+        expect(page.at_css("select.select2 option[value='#{deposit.id}']")['data-text']).to be_nil
       end
 
       it 'edits the text in place from a prefilled modal' do
