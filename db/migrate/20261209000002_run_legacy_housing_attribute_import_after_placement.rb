@@ -11,7 +11,8 @@
 # runs only on a database with no definitions. It uses the model classes as they
 # are when it runs: before a later change to groups, definitions, housing
 # attributes or vacancy submissions ships, make this a no-op or independent of
-# the models.
+# the models. Rolling back past it means restoring the database: down cannot
+# restore the legacy rows and draft keys the import replaced.
 class RunLegacyHousingAttributeImportAfterPlacement < ActiveRecord::Migration[8.1]
   def up
     [HousingAttributeGroup, HousingAttributeDefinition, HousingAttribute].each(&:reset_column_information)
@@ -22,6 +23,6 @@ class RunLegacyHousingAttributeImportAfterPlacement < ActiveRecord::Migration[8.
   end
 
   def down
-    change_column_null :housing_attributes, :definition_id, true
+    raise ActiveRecord::IrreversibleMigration
   end
 end
