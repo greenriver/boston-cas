@@ -440,7 +440,8 @@ class VacancySubmission < ApplicationRecord
       end
 
       message = housing_attribute_error(definition, value, pair, held.include?(pair_key(pair)), lookup[:applicable], context)
-      add_unit_error(unit_index, 'housing_attribute_definition_ids', message, message) if message
+      # List selects and checkboxes share one input name per unit, so the error goes on the unit.
+      add_unit_error(unit_index, nil, message, message) if message
     end
   end
 

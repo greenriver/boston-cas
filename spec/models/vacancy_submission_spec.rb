@@ -415,7 +415,7 @@ RSpec.describe VacancySubmission, type: :model do
       end
 
       def error_for(message)
-        { unit_index: 0, field: 'housing_attribute_definition_ids', field_message: message, full_message: "Unit 1 #{message}" }
+        { unit_index: 0, field: nil, field_message: message, full_message: "Unit 1 #{message}" }
       end
 
       it 'rejects a newly added attribute that does not apply to the sub-program' do
