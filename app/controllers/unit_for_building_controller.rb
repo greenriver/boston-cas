@@ -19,7 +19,7 @@ class UnitForBuildingController < ApplicationController
 
   def create
     @unit = unit_source.new(unit_params)
-    @unit.elevator_accessible = @unit.building.elevator_accessible_default
+    @unit.elevator_accessible = @unit.building&.elevator_accessible_default
     if @unit.save_with_default_housing_attributes
       flash[:notice] = unit_link_message(@unit, 'created')
       redirect_to program_sub_program_vouchers_path(program_id: params[:program_id].to_i, sub_program_id: params[:sub_program_id].to_i)
@@ -43,7 +43,10 @@ class UnitForBuildingController < ApplicationController
       flash[:notice] = unit_link_message(@unit, 'updated')
       redirect_to program_sub_program_vouchers_path(program_id: params[:program_id].to_i, sub_program_id: params[:sub_program_id].to_i)
     else
-      flash[:error] = 'Unable to update unit'
+      flash.now[:error] = 'Unable to update unit'
+      @building = @unit.building
+      @units = []
+      render :edit, status: :unprocessable_entity
     end
   end
 

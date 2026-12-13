@@ -17,7 +17,7 @@ class Unit < ApplicationRecord
   include HasRequirements
   include Matching::HasOrInheritsRequirements
 
-  belongs_to :building, inverse_of: :units
+  belongs_to :building, inverse_of: :units, optional: false
   has_many :vouchers, inverse_of: :unit
   has_many :opportunities, through: :vouchers
   has_one :active_voucher, -> { where available: true }, class_name: 'Voucher'

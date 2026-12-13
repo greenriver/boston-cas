@@ -33,6 +33,16 @@ RSpec.describe 'UnitForBuilding', type: :request do
       expect(response.body).to include(building.name)
     end
 
+    it 'renders the form with the building error and creates nothing when no building is chosen' do
+      expect do
+        post program_sub_program_unit_for_building_index_path(program, sub_program),
+             params: { unit_for_building: { name: 'Unit 4B', building_id: '' } }
+      end.not_to change(Unit, :count)
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).to include('Building must exist')
+    end
+
     it 'keeps the posted building selected when the form re-renders' do
       create(:building, name: 'First Building')
       chosen = create(:building, name: 'Chosen Building')
@@ -55,6 +65,19 @@ RSpec.describe 'UnitForBuilding', type: :request do
 
       expect(response.body).to include('does not belong to Furniture')
       expect(Nokogiri::HTML(response.body).at_css('input[name="unit_for_building[name]"]')['value']).to eq('Unit 4B')
+    end
+  end
+
+  describe 'PATCH update' do
+    it 're-renders the form with the error and keeps the saved name when the name is blank' do
+      unit = create(:unit, building: building, name: 'Unit 4B')
+
+      patch program_sub_program_unit_for_building_path(program, sub_program, unit),
+            params: { unit_for_building: { name: '' } }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).to include("can&#39;t be blank")
+      expect(unit.reload.name).to eq('Unit 4B')
     end
   end
 end
