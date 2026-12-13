@@ -35,6 +35,31 @@ RSpec.describe HousingAttributeDefinitions::LegacyImport do
     expect(HousingAttributeDefinition.where('lower(name) = ?', 'laundry').count).to eq(1)
   end
 
+  it 'collapses runs of inner whitespace in legacy names and values, on rows and in drafts' do
+    second_unit = create(:unit, building: building)
+    washer = legacy(housingable: unit, name: 'Washer Dryer', include_value: false)
+    washer_spaced = legacy(housingable: second_unit, name: 'Washer  Dryer', include_value: false)
+    gas = legacy(housingable: unit, name: 'Utilities', value: 'Gas Heat', include_value: true)
+    gas_spaced = legacy(housingable: second_unit, name: 'Utilities', value: 'Gas  Heat', include_value: true)
+    submission = create(:vacancy_submission)
+    draft_unit = { 'uid' => 'u1', 'amenities' => ['Washer   Dryer'], 'attributes' => [{ 'name' => 'Utilities', 'value' => "Gas \t Heat" }] }
+    submission.update_column(:draft_data, submission.draft_data.merge('units' => [draft_unit]))
+
+    described_class.new.call
+
+    washer_dryer = HousingAttributeDefinition.find_by!(name: 'Washer Dryer')
+    utilities = HousingAttributeDefinition.find_by!(name: 'Utilities')
+    gas_heat = utilities.definition_values.find_by!(value: 'Gas Heat')
+    expect(HousingAttributeDefinition.where('lower(name) LIKE ?', 'washer%').count).to eq(1)
+    expect(utilities.definition_values.pluck(:value)).to eq(['Gas Heat'])
+    expect([washer, washer_spaced].map { |row| row.reload.definition_id }).to all(eq(washer_dryer.id))
+    expect([gas, gas_spaced].map { |row| row.reload.definition_value_id }).to all(eq(gas_heat.id))
+    expect(submission.reload.draft_data['units'].first['housing_attributes']).to contain_exactly(
+      { 'definition_id' => washer_dryer.id, 'definition_value_id' => nil },
+      { 'definition_id' => utilities.id, 'definition_value_id' => gas_heat.id },
+    )
+  end
+
   it 'creates one value per distinct value and keeps several values on one unit' do
     heat = legacy(housingable: unit, name: 'Utilities', value: 'Heat', include_value: true)
     elec = legacy(housingable: unit, name: 'Utilities', value: 'Electric', include_value: true)

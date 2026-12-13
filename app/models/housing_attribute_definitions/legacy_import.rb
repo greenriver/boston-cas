@@ -76,7 +76,7 @@ module HousingAttributeDefinitions
     def build_row(id, type, housingable_id, name, value, include_value, deleted_at) # rubocop:disable Metrics/ParameterLists
       Row.new(
         id: id, housingable_type: type, housingable_id: housingable_id,
-        name: name.to_s.strip.presence || BLANK_NAME, value: value.to_s.strip.presence,
+        name: name.to_s.squish.presence || BLANK_NAME, value: value.to_s.squish.presence,
         valued: include_value ? true : false, live: deleted_at.nil?
       )
     end
@@ -234,7 +234,7 @@ module HousingAttributeDefinitions
 
     def draft_attribute_pair(entry)
       definition = draft_definition(entry['name'], true)
-      value_text = entry['value'].to_s.strip
+      value_text = entry['value'].to_s.squish
       return unless definition && value_text.present?
 
       value = @values[[definition.id, value_text.downcase]] ||= find_or_create_value(definition, value_text, true)
@@ -242,7 +242,7 @@ module HousingAttributeDefinitions
     end
 
     def draft_definition(raw_name, valued)
-      name = raw_name.to_s.strip
+      name = raw_name.to_s.squish
       return if name.blank?
 
       key = name.downcase
