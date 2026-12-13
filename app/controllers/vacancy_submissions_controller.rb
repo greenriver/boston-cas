@@ -142,6 +142,8 @@ class VacancySubmissionsController < ApplicationController
     config = SECTIONS[params[:section]]
     return head :not_found unless config
 
+    return not_authorized! if params[:vacancy_submission_id].present? && !(can_add_vacancies? || can_review_vacancies?)
+
     vacancy_submission = if params[:vacancy_submission_id].present?
       visible_submissions.find(params[:vacancy_submission_id])
     else
@@ -271,7 +273,7 @@ class VacancySubmissionsController < ApplicationController
   # Users without can_assign_requirements keep each unit's stored requirements;
   # whatever requirements they post are ignored.
   def normalize_units(units_params, stored_submission: nil)
-    return [] if units_params.blank?
+    return [] if units_params.blank? || !units_params.respond_to?(:values)
 
     stored_requirements = stored_submission&.persisted? ? stored_submission.requirements_by_unit_uid : {}
     units_params.values.map do |unit|

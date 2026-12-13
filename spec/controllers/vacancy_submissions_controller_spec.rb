@@ -388,6 +388,31 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id, vacancy_submission_id: submission.id, **extra }
       end
 
+      context 'with permission to view opportunities and programs but not to add or review vacancies' do
+        before do
+          user.roles = [create(:role, name: 'opportunity viewer', can_view_opportunities: true, can_view_programs: true)]
+        end
+
+        it "refuses the section for a stored draft and still serves it without one" do
+          stored_pairs([{ 'definition_id' => laundry.id }])
+          expect(VacancySubmission.visible_by(user)).to include(submission)
+
+          get_stored_section
+          expect(response).to redirect_to(root_path)
+
+          post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+          expect(response).to have_http_status(:ok)
+          expect(checkbox(laundry)['checked']).to be_nil
+        end
+      end
+
+      it 'renders one blank unit when units is not a list of units' do
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id, units: 'foo' }
+
+        expect(response).to have_http_status(:ok)
+        expect(page.css('input[name="vacancy_submission[units][0][unit_number]"]').map { |input| input['value'] }).to eq([''])
+      end
+
       it 'offers an applicable attribute and omits a retired one and one restricted to another type' do
         create(:housing_attribute_definition, :inactive, name: 'Retired Thing')
         create(:housing_attribute_applicability, definition: project_only, field: 'program_type', value: 'Tenant-Based')
