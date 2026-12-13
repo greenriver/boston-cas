@@ -888,29 +888,30 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
       expect(page.at_css("a[href='#{vacancy_submission_path(outsider_draft)}']")).to be_nil
     end
 
-    it "shows a visible submission's free text and hides the text of one the user cannot see" do
+    it "shows a visible submission's free text and buildings and hides those of one the user cannot see" do
       agency = create(:agency)
       user.update!(agency: agency)
       sign_in_with(can_review_vacancies: true)
       rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
-      text_draft = lambda do |owner, text|
+      text_draft = lambda do |owner, text, building|
         create(:vacancy_submission, user: owner).tap do |vs|
-          units = [{ 'housing_attributes' => [{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => text }] }]
+          units = [{ 'building_id' => building.id, 'housing_attributes' => [{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => text }] }]
           vs.update_column(:draft_data, vs.draft_data.merge('units' => units))
         end
       end
-      colleague_draft = text_draft.call(create(:user, agency: agency), '$900')
-      outsider_draft = text_draft.call(create(:user), '$1,200')
+      colleague_draft = text_draft.call(create(:user, agency: agency), '$900', create(:building, name: 'Colleague Place'))
+      outsider_draft = text_draft.call(create(:user), '$1,200', create(:building, name: 'Outsider Place'))
       expect(VacancySubmission.visible_by(user)).to contain_exactly(colleague_draft)
 
       get usage_admin_housing_attribute_definition_path(rent)
 
-      values = page.css('table.jUsage tr').to_h { |row| [row.at_css('td.jName')&.text&.strip, row.at_css('td.jValues')&.text&.strip] }
-      expect(values.slice("Vacancy submission ##{colleague_draft.id}", "Vacancy submission ##{outsider_draft.id}")).to eq(
-        "Vacancy submission ##{colleague_draft.id}" => '$900',
-        "Vacancy submission ##{outsider_draft.id}" => 'Hidden',
+      rows = page.css('table.jUsage tr').to_h { |row| [row.at_css('td.jName')&.text&.strip, [row.at_css('td.jBuilding')&.text&.strip, row.at_css('td.jValues')&.text&.strip]] }
+      expect(rows.slice("Vacancy submission ##{colleague_draft.id}", "Vacancy submission ##{outsider_draft.id}")).to eq(
+        "Vacancy submission ##{colleague_draft.id}" => ['Colleague Place', '$900'],
+        "Vacancy submission ##{outsider_draft.id}" => ['Hidden', 'Hidden'],
       )
       expect(response.body).not_to include('$1,200')
+      expect(response.body).not_to include('Outsider Place')
     end
 
     it 'does not link a visible submission without a vacancy permission' do

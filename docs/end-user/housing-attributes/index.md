@@ -7,7 +7,7 @@ Go to **Admin > Configuration > Housing Attributes** in the sidebar menu (`/admi
 Each row shows:
 
 - **Type** — No value (for example, "Dishwasher"), List of values (for example, "Bedrooms: One, Two"), or Free text (for example, "Monthly Rent: $1,200"). Free text is typed on each building, unit or vacancy submission, as a single line of up to 255 characters. Do not enter client information.
-- **Usage** — the number of buildings, units and vacancy submissions using the attribute; click it to see them. Records you cannot open are listed without a link, and the values on vacancy submissions you cannot open are hidden.
+- **Usage** — the number of buildings, units and vacancy submissions using the attribute; click it to see them. Records you cannot open are listed without a link, and the buildings and values on vacancy submissions you cannot open are hidden.
 
 Renaming an attribute or value changes it everywhere it is used.
 
