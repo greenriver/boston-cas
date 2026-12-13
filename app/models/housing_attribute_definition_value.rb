@@ -12,6 +12,8 @@ class HousingAttributeDefinitionValue < ApplicationRecord
 
   belongs_to :definition, class_name: 'HousingAttributeDefinition'
 
+  normalizes :value, with: lambda(&:squish)
+
   validates :value, presence: true
   validates :value, uniqueness: { scope: :definition_id, case_sensitive: false }
 

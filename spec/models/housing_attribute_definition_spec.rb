@@ -588,6 +588,34 @@ RSpec.describe HousingAttributeDefinition, type: :model do
     end
   end
 
+  describe 'values posted together' do
+    let(:definition) { create(:housing_attribute_definition, :with_values, name: 'Pets') }
+
+    it 'rejects new values that differ only by case and saves none of them' do
+      saved = definition.update(definition_values_attributes: [{ value: 'Cat' }, { value: 'cat' }])
+
+      expect(saved).to be(false)
+      expect(definition.errors[:definition_values]).to eq(['has duplicates: cat'])
+      expect(definition.definition_values.reload.map(&:value)).to contain_exactly('One', 'Two')
+    end
+
+    it 'saves distinct values' do
+      expect(definition.update(definition_values_attributes: [{ value: 'Cat' }, { value: 'Dog' }])).to be(true)
+      expect(definition.definition_values.reload.map(&:value)).to contain_exactly('One', 'Two', 'Cat', 'Dog')
+    end
+  end
+
+  describe '#name' do
+    it 'squishes whitespace, so a padded copy of a live name is rejected' do
+      create(:housing_attribute_definition, name: 'Pets')
+      padded = build(:housing_attribute_definition, name: " Pets\n ")
+
+      expect(padded).not_to be_valid
+      expect(padded.name).to eq('Pets')
+      expect(padded.errors[:name]).to eq(['has already been taken'])
+    end
+  end
+
   describe '#hint' do
     it 'stores a whitespace-only hint as nil' do
       expect(create(:housing_attribute_definition, hint: "  \n ").reload.hint).to be_nil

@@ -25,6 +25,7 @@ class HousingAttributeDefinition < ApplicationRecord
 
   accepts_nested_attributes_for :definition_values, reject_if: ->(attrs) { attrs['id'].blank? && attrs['value'].blank? }
 
+  normalizes :name, with: lambda(&:squish)
   normalizes :hint, with: ->(hint) { hint.squish.presence }
 
   validates :name, presence: true
@@ -36,6 +37,7 @@ class HousingAttributeDefinition < ApplicationRecord
   validate :group_is_live, if: :group_id_changed?
   validate :value_type_unchanged, on: :update
   validate :values_only_for_lists
+  validate :posted_values_distinct
 
   before_destroy :refuse_when_in_use, prepend: true
 
@@ -196,6 +198,14 @@ class HousingAttributeDefinition < ApplicationRecord
     return if list?
 
     errors.add(:value_type, 'must be List of values for an attribute with values') if definition_values.any? { |value| !value.marked_for_destruction? }
+  end
+
+  # Each value's own uniqueness check only compares against saved rows, so values added or renamed
+  # in one post are compared with each other here.
+  def posted_values_distinct
+    posted = association(:definition_values).target.select { |value| !value.marked_for_destruction? && (value.new_record? || value.value_changed?) }
+    duplicates = posted.map { |value| value.value.to_s.downcase }.tally.select { |_, count| count > 1 }.keys
+    errors.add(:definition_values, "has duplicates: #{duplicates.join(', ')}") if duplicates.any?
   end
 
   def value_type_unchanged

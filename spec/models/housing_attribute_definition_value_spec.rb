@@ -20,4 +20,8 @@ RSpec.describe HousingAttributeDefinitionValue do
     old.destroy
     expect(create(:housing_attribute_definition_value, definition: definition, value: 'one').value).to eq('one')
   end
+
+  it 'squishes whitespace in the value' do
+    expect(create(:housing_attribute_definition_value, definition: definition, value: "  Gas \n heat ").reload.value).to eq('Gas heat')
+  end
 end
