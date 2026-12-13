@@ -548,6 +548,20 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         expect(HousingAttributeDefinition.find_by!(name: 'Pets').definition_values.map(&:value)).to eq(['Cats'])
       end
 
+      it 're-renders the form with an error, creating nothing, when two new values differ only by case' do
+        expect do
+          post admin_housing_attribute_definitions_path, params: {
+            housing_attribute_definition: {
+              name: 'Pets', group_id: unit_group.id, value_type: 'list', active: '1',
+              definition_values_attributes: { '1' => { value: 'Cat', sort_order: 0, active: '1' }, '2' => { value: 'cat', sort_order: 0, active: '1' } }
+            },
+          }
+        end.not_to change(HousingAttributeDefinition, :count)
+
+        expect(response).to render_template(:new)
+        expect(response.body).to include('Values repeat: cat')
+      end
+
       it 'creates a definition with values and applicability' do
         expect do
           post admin_housing_attribute_definitions_path, params: {

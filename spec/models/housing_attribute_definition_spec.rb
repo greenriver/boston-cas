@@ -595,7 +595,7 @@ RSpec.describe HousingAttributeDefinition, type: :model do
       saved = definition.update(definition_values_attributes: [{ value: 'Cat' }, { value: 'cat' }])
 
       expect(saved).to be(false)
-      expect(definition.errors[:definition_values]).to eq(['has duplicates: cat'])
+      expect(definition.errors[:base]).to eq(['Values repeat: cat'])
       expect(definition.definition_values.reload.map(&:value)).to contain_exactly('One', 'Two')
     end
 

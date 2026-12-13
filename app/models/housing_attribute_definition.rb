@@ -205,7 +205,7 @@ class HousingAttributeDefinition < ApplicationRecord
   def posted_values_distinct
     posted = association(:definition_values).target.select { |value| !value.marked_for_destruction? && (value.new_record? || value.value_changed?) }
     duplicates = posted.map { |value| value.value.to_s.downcase }.tally.select { |_, count| count > 1 }.keys
-    errors.add(:definition_values, "has duplicates: #{duplicates.join(', ')}") if duplicates.any?
+    errors.add(:base, "Values repeat: #{duplicates.join(', ')}") if duplicates.any?
   end
 
   def value_type_unchanged
