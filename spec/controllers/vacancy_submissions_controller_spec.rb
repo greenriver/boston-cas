@@ -537,6 +537,15 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         expect(page.css("select#unit_0_housing_attribute_#{utilities.id} option").map(&:text)).to eq(['One'])
       end
 
+      it 'offers only the held values of a held list attribute restricted to another building' do
+        value = utilities.definition_values.find_by!(value: 'One')
+        stored_pairs([{ 'definition_id' => utilities.id, 'definition_value_id' => value.id }])
+        create(:housing_attribute_applicability, definition: utilities, field: 'building_id', value: create(:building).id.to_s)
+        get_stored_section
+
+        expect(page.css("select#unit_0_housing_attribute_#{utilities.id} option").map(&:text)).to eq(['One'])
+      end
+
       it 'renders a value-less attribute as a fancy checkbox with a matching label' do
         laundry
         post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
