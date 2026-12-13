@@ -76,7 +76,7 @@ RSpec.describe 'UnitForBuilding', type: :request do
             params: { unit_for_building: { name: '' } }
 
       expect(response).to have_http_status(:unprocessable_entity)
-      expect(response.body).to include("can&#39;t be blank")
+      expect(response.body).to include('can&#39;t be blank')
       expect(unit.reload.name).to eq('Unit 4B')
     end
   end

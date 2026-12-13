@@ -393,7 +393,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
           user.roles = [create(:role, name: 'opportunity viewer', can_view_opportunities: true, can_view_programs: true)]
         end
 
-        it "refuses the section for a stored draft and still serves it without one" do
+        it 'refuses the section for a stored draft and still serves it without one' do
           stored_pairs([{ 'definition_id' => laundry.id }])
           expect(VacancySubmission.visible_by(user)).to include(submission)
 
