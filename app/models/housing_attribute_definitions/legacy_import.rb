@@ -217,7 +217,7 @@ module HousingAttributeDefinitions
       pairs = Array(unit['housing_attributes'])
       (Array(unit['shared_spaces']) + Array(unit['amenities'])).each do |name|
         definition = draft_definition(name, false)
-        pairs << { 'definition_id' => definition.id } if definition
+        pairs << { 'definition_id' => definition.id, 'definition_value_id' => nil } if definition
       end
       draft_attribute_entries(unit['attributes']).each do |entry|
         pair = draft_attribute_pair(entry)

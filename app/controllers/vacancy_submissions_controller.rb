@@ -221,7 +221,7 @@ class VacancySubmissionsController < ApplicationController
     sections << 'Program' if old_data['program_id'] != new_data['program_id']
     sections << 'Sub-Program' if old_data['sub_program_id'] != new_data['sub_program_id']
     sections << 'Unit Type' if old_data['is_voucher'] != new_data['is_voucher']
-    sections << 'Vacancy' if old_data['units'].to_json != new_data['units'].to_json
+    sections << 'Vacancy' if old_data['units'] != new_data['units']
     sections << 'Required Documents' if old_data['required_document_names'] != new_data['required_document_names']
     sections << 'Notes' if old_data['notes'] != new_data['notes']
     sections

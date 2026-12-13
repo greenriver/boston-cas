@@ -1019,6 +1019,15 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect(VacancySubmissionNote.last.body).to include('Vacancy')
     end
 
+    it 'records no Vacancy change when the stored units differ from the post only in key order' do
+      patch :update, params: update_params
+      stored_units = submission.reload.draft_data['units']
+      submission.update_column(:draft_data, submission.draft_data.merge('units' => stored_units.map { |unit| unit.to_a.reverse.to_h }))
+      repost = update_params.deep_merge(vacancy_submission: { units: { '0' => { uid: stored_units.first['uid'] } } })
+
+      expect { patch :update, params: repost }.not_to change(VacancySubmissionNote, :count)
+    end
+
     it 'redirects to the show page on success' do
       patch :update, params: update_params
       expect(response).to redirect_to(vacancy_submission_path(submission))

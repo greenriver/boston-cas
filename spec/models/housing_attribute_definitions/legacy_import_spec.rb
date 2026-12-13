@@ -157,8 +157,8 @@ RSpec.describe HousingAttributeDefinitions::LegacyImport do
     unit_hash = submission.reload.draft_data['units'].first
     utilities = HousingAttributeDefinition.find_by!(name: 'Utilities')
     expect(unit_hash['housing_attributes']).to contain_exactly(
-      { 'definition_id' => HousingAttributeDefinition.find_by!(name: 'Kitchen').id },
-      { 'definition_id' => HousingAttributeDefinition.find_by!(name: 'Laundry').id },
+      { 'definition_id' => HousingAttributeDefinition.find_by!(name: 'Kitchen').id, 'definition_value_id' => nil },
+      { 'definition_id' => HousingAttributeDefinition.find_by!(name: 'Laundry').id, 'definition_value_id' => nil },
       { 'definition_id' => utilities.id, 'definition_value_id' => utilities.definition_values.find_by!(value: 'Heat').id },
     )
     expect(unit_hash.keys).not_to include('shared_spaces', 'amenities', 'attributes')
