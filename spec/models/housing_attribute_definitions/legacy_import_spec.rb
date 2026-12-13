@@ -121,6 +121,16 @@ RSpec.describe HousingAttributeDefinitions::LegacyImport do
     expect(result[:collisions]).to include('Kitchen')
   end
 
+  it 'keeps a shared space offered when all of its legacy rows are deleted' do
+    row = legacy(housingable: unit, name: 'Kitchen', include_value: false, deleted_at: Time.current)
+
+    described_class.new.call
+
+    kitchen = HousingAttributeDefinition.find_by!(name: 'Kitchen')
+    expect([kitchen.group.name, kitchen.active?]).to eq(['Shared Spaces', true])
+    expect(HousingAttribute.with_deleted.find(row.id).definition_id).to eq(kitchen.id)
+  end
+
   it 'files imported attributes under an existing group whose name differs only in case' do
     amenities = create(:housing_attribute_group, name: 'amenities')
     legacy(housingable: unit, name: 'Dishwasher', include_value: false)

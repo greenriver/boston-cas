@@ -192,7 +192,8 @@ module HousingAttributeDefinitions
 
         shared_spaces = group_for(SHARED_SPACES_GROUP)
         definition ||= create_definition(name: name, value_type: 'none', group: shared_spaces)
-        definition.update!(group: shared_spaces) unless definition.group_id == shared_spaces.id
+        # Active even when every legacy row is deleted: shared spaces are fixed vacancy form options, not derived from rows.
+        definition.update!(group: shared_spaces, active: true) unless definition.group_id == shared_spaces.id && definition.active?
         @definitions[[name.downcase, false]] ||= definition
       end
     end
