@@ -79,5 +79,15 @@ RSpec.describe 'UnitForBuilding', type: :request do
       expect(response.body).to include('can&#39;t be blank')
       expect(unit.reload.name).to eq('Unit 4B')
     end
+
+    it 'ignores a posted building and saves the other fields' do
+      unit = create(:unit, building: building, name: 'Unit 4B')
+
+      patch program_sub_program_unit_for_building_path(program, sub_program, unit),
+            params: { unit_for_building: { name: 'Unit 5C', building_id: Building.maximum(:id).to_i + 1 } }
+
+      expect(response).to redirect_to(program_sub_program_vouchers_path(program_id: program.id, sub_program_id: sub_program.id))
+      expect([unit.reload.name, unit.building_id]).to eq(['Unit 5C', building.id])
+    end
   end
 end

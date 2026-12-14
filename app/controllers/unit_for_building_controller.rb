@@ -39,7 +39,7 @@ class UnitForBuildingController < ApplicationController
 
   def update
     @unit = unit_source.find(params[:id].to_i)
-    if @unit.update(unit_params)
+    if @unit.update(unit_params.except(:building_id))
       flash[:notice] = unit_link_message(@unit, 'updated')
       redirect_to program_sub_program_vouchers_path(program_id: params[:program_id].to_i, sub_program_id: params[:sub_program_id].to_i)
     else
