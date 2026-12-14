@@ -602,6 +602,26 @@ RSpec.describe VacancySubmission, type: :model do
     it 'returns false for Project-Based sub-programs' do
       expect(described_class.derive_is_voucher(sub_program)).to be false
     end
+
+    # Approval creates units only for sub-program types with buildings, so every other type
+    # must collect vouchers.
+    it 'collects vouchers for exactly the sub-program types without buildings' do
+      expected = {
+        'Project-Based' => false,
+        'Tenant-Based' => true,
+        'Sponsor-Based' => true,
+        'Sponsor-Based-With-Site' => false,
+        'Set-Aside' => false,
+        'Navigation' => true,
+      }
+      derived = SubProgram.types.to_h { |type| [type[:value], described_class.derive_is_voucher(SubProgram.new(program_type: type[:value]))] }
+
+      expect(derived).to eq(expected)
+    end
+
+    it 'returns false without a sub-program' do
+      expect(described_class.derive_is_voucher(nil)).to be false
+    end
   end
 
   describe '.derive_route' do

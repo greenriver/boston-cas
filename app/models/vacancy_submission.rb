@@ -110,8 +110,9 @@ class VacancySubmission < ApplicationRecord
     sub_program&.match_route&.title
   end
 
+  # Approval creates a unit only for sub-program types with buildings.
   def self.derive_is_voucher(sub_program)
-    sub_program&.program_type == 'Tenant-Based'
+    sub_program.present? && !sub_program.has_buildings?
   end
 
   # Definitions (with group) and values the units' stored pairs point at, each indexed by id.
