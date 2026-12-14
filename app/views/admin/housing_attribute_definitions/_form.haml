@@ -1,5 +1,5 @@
 - url = @definition.persisted? ? admin_housing_attribute_definition_path(@definition) : admin_housing_attribute_definitions_path
-- applicable = @definition.applicabilities.group_by(&:field).transform_values { |rows| rows.map(&:value) }
+- applicable = @definition.applicabilities.group_by(&:field).transform_values { |rows| rows.map(&:value) }.merge(@posted_applicabilities || {})
 - route_options = MatchRoutes::Base.order(:weight).map { |route| [route.title, route.id.to_s] }
 - type_options = SubProgram.types.map { |type| [type[:label], type[:value]] }
 - building_options = Building.order(:name).map { |building| [building.name, building.id.to_s] }

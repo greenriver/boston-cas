@@ -65,6 +65,7 @@ module Admin
 
     private def save_definition
       @posted_required_when_rules = required_when_rule_params
+      @posted_applicabilities = applicability_params
       HousingAttributeDefinition.transaction do
         @definition.assign_attributes(definition_params)
         raise ActiveRecord::Rollback unless @definition.save

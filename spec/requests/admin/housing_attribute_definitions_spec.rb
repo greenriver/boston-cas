@@ -25,6 +25,10 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
     definition.applicabilities.reload.map { |row| [row.field, row.value] }
   end
 
+  def applicability_selected(field)
+    response_page.css("select[name='housing_attribute_definition[applicabilities][#{field}][]'] option[selected]").map { _1['value'] }
+  end
+
   context 'without can_manage_config' do
     let!(:limited_user) { create(:user) }
     let!(:definition) { create(:housing_attribute_definition, name: 'Original', group: amenities) }
@@ -589,6 +593,18 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         expect(response).to render_template(:new)
       end
 
+      it 're-renders the posted applicabilities when the name is blank' do
+        post admin_housing_attribute_definitions_path, params: {
+          housing_attribute_definition: {
+            name: '', group_id: unit_group.id, value_type: 'none',
+            applicabilities: { match_route_id: [route.id.to_s], program_type: ['Project-Based'] }
+          },
+        }
+
+        expect(applicability_selected('match_route_id')).to eq([route.id.to_s])
+        expect(applicability_selected('program_type')).to eq(['Project-Based'])
+      end
+
       it 'creates a free-text attribute in the chosen group' do
         post admin_housing_attribute_definitions_path, params: { housing_attribute_definition: { name: 'Rent', group_id: unit_group.id, value_type: 'text', active: '1' } }
 
@@ -645,6 +661,28 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
 
     describe 'PATCH update' do
       let!(:definition) { create(:housing_attribute_definition, name: 'Parking', group: unit_group) }
+
+      it 're-renders the posted applicabilities, not the stored ones, when the save fails' do
+        create(:housing_attribute_definition, name: 'Taken', group: unit_group)
+        create(:housing_attribute_applicability, definition: definition, field: 'match_route_id', value: route.id.to_s)
+
+        patch admin_housing_attribute_definition_path(definition), params: {
+          housing_attribute_definition: { name: 'Taken', applicabilities: { match_route_id: [''], program_type: ['Project-Based'] } },
+        }
+
+        expect(applicability_selected('match_route_id')).to eq([])
+        expect(applicability_selected('program_type')).to eq(['Project-Based'])
+        expect(applicability_pairs(definition)).to eq([['match_route_id', route.id.to_s]])
+      end
+
+      it 're-renders the stored applicabilities when the failed save posted none' do
+        create(:housing_attribute_definition, name: 'Taken', group: unit_group)
+        create(:housing_attribute_applicability, definition: definition, field: 'program_type', value: 'Project-Based')
+
+        patch admin_housing_attribute_definition_path(definition), params: { housing_attribute_definition: { name: 'Taken' } }
+
+        expect(applicability_selected('program_type')).to eq(['Project-Based'])
+      end
 
       it 'clearing a field removes its restriction' do
         create(:housing_attribute_applicability, definition: definition, field: 'match_route_id', value: route.id.to_s)
