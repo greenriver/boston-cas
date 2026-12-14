@@ -1062,6 +1062,34 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect { patch :update, params: repost }.not_to change(VacancySubmissionNote, :count)
     end
 
+    context 'with housing attributes on the unit' do
+      let(:kitchen) { create(:housing_attribute_definition, name: 'Kitchen') }
+      let(:bathroom) { create(:housing_attribute_definition, name: 'Bathroom') }
+      let(:attribute_params) do
+        update_params.deep_merge(vacancy_submission: { units: { '0' => { housing_attribute_definition_ids: [bathroom.id, kitchen.id] } } })
+      end
+
+      it 'records no Vacancy change when the stored housing attributes differ from the post only in order' do
+        patch :update, params: attribute_params
+        stored_units = submission.reload.draft_data['units']
+        reordered = stored_units.map { |unit| unit.merge('housing_attributes' => unit['housing_attributes'].reverse) }
+        submission.update_column(:draft_data, submission.draft_data.merge('units' => reordered))
+        repost = attribute_params.deep_merge(vacancy_submission: { units: { '0' => { uid: stored_units.first['uid'] } } })
+
+        expect(reordered.first['housing_attributes'].map { |pair| pair['definition_id'] }).to eq([kitchen.id, bathroom.id])
+        expect { patch :update, params: repost }.not_to change(VacancySubmissionNote, :count)
+      end
+
+      it 'records a Vacancy change when a housing attribute is removed' do
+        patch :update, params: attribute_params
+        uid = submission.reload.draft_data['units'].first['uid']
+        repost = update_params.deep_merge(vacancy_submission: { units: { '0' => { uid: uid, housing_attribute_definition_ids: [kitchen.id] } } })
+
+        expect { patch :update, params: repost }.to change(VacancySubmissionNote, :count).by(1)
+        expect(VacancySubmissionNote.last.body).to eq('Updated: Vacancy.')
+      end
+    end
+
     it 'redirects to the show page on success' do
       patch :update, params: update_params
       expect(response).to redirect_to(vacancy_submission_path(submission))
