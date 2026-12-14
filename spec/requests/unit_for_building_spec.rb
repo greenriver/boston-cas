@@ -90,4 +90,47 @@ RSpec.describe 'UnitForBuilding', type: :request do
       expect([unit.reload.name, unit.building_id]).to eq(['Unit 5C', building.id])
     end
   end
+
+  describe 'program access' do
+    let(:submitter) { create(:user) }
+    let!(:unit) { create(:unit, building: building, name: 'Unit 4B') }
+
+    before do
+      submitter.roles << create(:role, can_add_vacancies: true)
+      sign_in submitter
+    end
+
+    it 'returns not found and leaves the unit alone when the user cannot see the program' do
+      patch program_sub_program_unit_for_building_path(program, sub_program, unit), params: { unit_for_building: { name: 'Unit 5C' } }
+
+      expect(response).to have_http_status(:not_found)
+      expect(unit.reload.name).to eq('Unit 4B')
+    end
+
+    it 'returns not found and creates no unit when the user cannot see the program' do
+      expect do
+        post program_sub_program_unit_for_building_index_path(program, sub_program), params: { unit_for_building: { name: 'Unit 5C', building_id: building.id } }
+      end.not_to change(Unit, :count)
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it 'returns not found when the sub-program belongs to another program' do
+      submitter.roles << create(:role, can_view_programs: true)
+      other_sub_program = create(:sub_program, program: create(:program, match_route: route))
+
+      patch program_sub_program_unit_for_building_path(program, other_sub_program, unit), params: { unit_for_building: { name: 'Unit 5C' } }
+
+      expect(response).to have_http_status(:not_found)
+      expect(unit.reload.name).to eq('Unit 4B')
+    end
+
+    it 'updates the unit when the user can see the program' do
+      submitter.roles << create(:role, can_view_programs: true)
+
+      patch program_sub_program_unit_for_building_path(program, sub_program, unit), params: { unit_for_building: { name: 'Unit 5C' } }
+
+      expect(unit.reload.name).to eq('Unit 5C')
+    end
+  end
 end

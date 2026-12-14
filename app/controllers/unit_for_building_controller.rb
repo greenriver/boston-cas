@@ -9,6 +9,8 @@
 class UnitForBuildingController < ApplicationController
   before_action :authenticate_user!
   before_action :require_can_add_vacancies!
+  before_action :set_program
+  before_action :set_sub_program
   include AjaxModalRails::Controller
 
   def new
@@ -22,7 +24,7 @@ class UnitForBuildingController < ApplicationController
     @unit.elevator_accessible = @unit.building&.elevator_accessible_default
     if @unit.save_with_default_housing_attributes
       flash[:notice] = unit_link_message(@unit, 'created')
-      redirect_to program_sub_program_vouchers_path(program_id: params[:program_id].to_i, sub_program_id: params[:sub_program_id].to_i)
+      redirect_to program_sub_program_vouchers_path(program_id: @program.id, sub_program_id: @sub_program.id)
     else
       flash.now[:error] = @unit.errors.full_messages.to_sentence
       @buildings = building_scope
@@ -41,7 +43,7 @@ class UnitForBuildingController < ApplicationController
     @unit = unit_source.find(params[:id].to_i)
     if @unit.update(unit_params.except(:building_id))
       flash[:notice] = unit_link_message(@unit, 'updated')
-      redirect_to program_sub_program_vouchers_path(program_id: params[:program_id].to_i, sub_program_id: params[:sub_program_id].to_i)
+      redirect_to program_sub_program_vouchers_path(program_id: @program.id, sub_program_id: @sub_program.id)
     else
       flash.now[:error] = 'Unable to update unit'
       @building = @unit.building
@@ -51,6 +53,14 @@ class UnitForBuildingController < ApplicationController
   end
 
   private
+
+  def set_program
+    @program = Program.visible_or_editable_by(current_user).find(params[:program_id])
+  end
+
+  def set_sub_program
+    @sub_program = @program.sub_programs.find(params[:sub_program_id])
+  end
 
   def unit_link_message(unit, action)
     helpers.safe_join(
