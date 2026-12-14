@@ -1062,6 +1062,40 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect { patch :update, params: repost }.not_to change(VacancySubmissionNote, :count)
     end
 
+    context 'with a voucher submission' do
+      let(:voucher_sub_program) { create(:sub_program, program: program, program_type: 'Tenant-Based') }
+      let!(:submission) { create(:vacancy_submission, :changes_requested, :voucher, the_program: program, the_sub_program: voucher_sub_program) }
+      let(:voucher_params) do
+        { id: submission.id, vacancy_submission: { program_id: program.id, sub_program_id: voucher_sub_program.id, units: { '0' => { name: 'Voucher #1' } } } }
+      end
+
+      it 'records no change when the voucher is resaved unedited' do
+        patch :update, params: voucher_params
+        uid = submission.reload.draft_data['units'].first['uid']
+        repost = voucher_params.deep_merge(vacancy_submission: { units: { '0' => { uid: uid } } })
+
+        expect { patch :update, params: repost }.not_to change(VacancySubmissionNote, :count)
+      end
+
+      it 'records no change when the resave posts housing attributes, which vouchers do not keep' do
+        patch :update, params: voucher_params
+        uid = submission.reload.draft_data['units'].first['uid']
+        kitchen = create(:housing_attribute_definition, name: 'Kitchen')
+        repost = voucher_params.deep_merge(vacancy_submission: { units: { '0' => { uid: uid, housing_attribute_definition_ids: [kitchen.id] } } })
+
+        expect { patch :update, params: repost }.not_to change(VacancySubmissionNote, :count)
+      end
+
+      it 'records a Vacancy change when the voucher name changes' do
+        patch :update, params: voucher_params
+        uid = submission.reload.draft_data['units'].first['uid']
+        repost = voucher_params.deep_merge(vacancy_submission: { units: { '0' => { uid: uid, name: 'Voucher #2' } } })
+
+        expect { patch :update, params: repost }.to change(VacancySubmissionNote, :count).by(1)
+        expect(VacancySubmissionNote.last.body).to eq('Updated: Vacancy.')
+      end
+    end
+
     context 'with housing attributes on the unit' do
       let(:kitchen) { create(:housing_attribute_definition, name: 'Kitchen') }
       let(:bathroom) { create(:housing_attribute_definition, name: 'Bathroom') }

@@ -223,7 +223,7 @@ class VacancySubmissionsController < ApplicationController
     sections << 'Program' if old_data['program_id'] != new_data['program_id']
     sections << 'Sub-Program' if old_data['sub_program_id'] != new_data['sub_program_id']
     sections << 'Unit Type' if old_data['is_voucher'] != new_data['is_voucher']
-    sections << 'Vacancy' if comparable_units(old_data['units']) != comparable_units(new_data['units'])
+    sections << 'Vacancy' if comparable_units(old_data) != comparable_units(new_data)
     sections << 'Required Documents' if old_data['required_document_names'] != new_data['required_document_names']
     sections << 'Notes' if old_data['notes'] != new_data['notes']
     sections
@@ -231,11 +231,13 @@ class VacancySubmissionsController < ApplicationController
 
   # The form posts housing attribute pairs in catalog display order, which changes when an admin
   # re-sorts groups, attributes or values, so pair order is not part of a unit's contents.
-  def comparable_units(units)
-    Array(units).map do |unit|
-      next unit unless unit.is_a?(Hash) && unit['housing_attributes'].is_a?(Array)
+  # Voucher units are compared without housing attributes because saving drops them.
+  def comparable_units(data)
+    Array(data['units']).map do |unit|
+      next unit unless unit.is_a?(Hash)
+      next unit.except('housing_attributes') if data['is_voucher']
 
-      unit.merge('housing_attributes' => unit['housing_attributes'].sort_by { |pair| [pair['definition_id'].to_i, pair['definition_value_id'].to_i, pair['text_value'].to_s] })
+      unit.merge('housing_attributes' => Array(unit['housing_attributes']).sort_by { |pair| [pair['definition_id'].to_i, pair['definition_value_id'].to_i, pair['text_value'].to_s] })
     end
   end
 
