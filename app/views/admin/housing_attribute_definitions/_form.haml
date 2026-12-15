@@ -27,9 +27,9 @@
           %small.form-text.text-muted To change the type, delete the attribute and create a new one. An attribute can be deleted only while nothing uses it.
       = f.input :active, as: :pretty_boolean
 
-      %h2.h5.mt-4 Vacancy Submissions
-      %h3.h6 Applies to
-      %p.text-muted Leave a field empty to apply everywhere. Building and unit pages ignore these limits.
+      %h2.mt-4 Vacancy Submissions
+      %h3 Applicability
+      %p.text-muted Leave a field empty to apply everywhere. If any options are selected, this attribute will only show on vacancy submissions that match the choices. Building and unit pages ignore these limits, any atttribute can be added to any building or unit.
       .form-group
         .form--label-hint-wrapper
           .form--label-hint

@@ -2,20 +2,20 @@
 - content_for :title, title
 
 .o-page
-  .o-page__title
-    %h1= content_for :title
-    .o-page__action.o-page__action--stacked
-      = link_to admin_housing_attribute_groups_path, class: 'btn btn-secondary pull-right margin-bottom-02 ml-2' do
+  .o-page__title.flex-md-nowrap
+    .me-md-4
+      %h1= content_for :title
+      %p.mb-0
+        This is the catalog of attributes that can be applied to buildings and units. Users choose from this list rather than typing their own.
+    .o-page__action.o-page__action--stacked.flex-shrink-0
+      = link_to admin_housing_attribute_groups_path, class: 'btn btn-secondary pull-right margin-bottom-02 ml-auto' do
         Manage groups
       = link_to new_admin_housing_attribute_definition_path, class: 'btn btn-primary pull-right margin-bottom-02' do
         %span.icon-plus
         Add a Housing Attribute
 
-  %p.text-muted
-    This is the catalog of attributes that can be applied to buildings and units. Users choose from this list rather than typing their own.
-
   - @grouped_definitions.each do |group, definitions|
-    %h2.h4= group.name
+    %h2= group.name
     .table-responsive
       .c-card.c-card--flush.mb-4{ style: 'min-width: 920px' }
         .c-card__content.p-0

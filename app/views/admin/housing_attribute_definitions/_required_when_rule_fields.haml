@@ -19,4 +19,5 @@
   .form-group
     %label.control-label{ for: "#{id_prefix}_trigger_value_id" } Has value
     = select_tag "#{prefix}[trigger_value_id]", options_for_select([['Any value', '']] + trigger_value_options, row['trigger_value_id'].to_s), id: "#{id_prefix}_trigger_value_id", class: 'select2 form-control jRuleValue', style: 'width: 100%;'
-  %button.btn.btn-sm.btn-link.text-danger.jRemoveRule{ type: 'button' } Remove rule
+  .d-flex.justify-content-end
+    %button.btn.btn-sm.btn-danger.jRemoveRule{ type: 'button' } Remove rule
