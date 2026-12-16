@@ -361,7 +361,7 @@ RSpec.describe VacancySubmission, type: :model do
     end
 
     describe 'housing attributes on voucher submissions' do
-      let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
+      let(:laundry) { create(:housing_attribute_definition, :applies_everywhere, name: 'Laundry') }
       let(:pairs) { [{ 'definition_id' => laundry.id, 'definition_value_id' => nil }] }
 
       def submission_with(is_voucher:)
@@ -394,12 +394,12 @@ RSpec.describe VacancySubmission, type: :model do
     end
 
     describe 'unit housing attributes' do
-      let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
+      let(:laundry) { create(:housing_attribute_definition, :applies_everywhere, name: 'Laundry') }
       let(:voucher_only) { create(:housing_attribute_definition, name: 'Voucher Only') }
-      let(:utilities) { create(:housing_attribute_definition, :with_values, name: 'Utilities') }
+      let(:utilities) { create(:housing_attribute_definition, :applies_everywhere, :with_values, name: 'Utilities') }
       let(:submission) { create(:vacancy_submission, the_program: program, the_sub_program: sub_program) }
 
-      let(:rent) { create(:housing_attribute_definition, :free_text, name: 'Rent') }
+      let(:rent) { create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rent') }
 
       before { create(:housing_attribute_applicability, definition: voucher_only, field: 'program_type', value: 'Tenant-Based') }
 
@@ -422,6 +422,24 @@ RSpec.describe VacancySubmission, type: :model do
         set_pairs(submission, [{ 'definition_id' => voucher_only.id }])
         expect(submission).not_to be_valid
         expect(unit_errors(submission)).to contain_exactly(error_for('Voucher Only does not apply to this sub-program'))
+      end
+
+      it 'rejects a newly added attribute with nothing chosen under Applicability' do
+        unchosen = create(:housing_attribute_definition, name: 'Unchosen')
+        set_pairs(submission, [{ 'definition_id' => unchosen.id }])
+
+        expect(submission).not_to be_valid
+        expect(unit_errors(submission)).to contain_exactly(error_for('Unchosen does not apply to this sub-program'))
+      end
+
+      it 'rejects two values of a single-value list, and accepts them once it allows multiple' do
+        set_pairs(submission, utilities.definition_values.map { |value| { 'definition_id' => utilities.id, 'definition_value_id' => value.id } })
+
+        expect(submission).not_to be_valid
+        expect(unit_errors(submission)).to contain_exactly(error_for('Utilities takes only one value'))
+
+        utilities.update!(allow_multiple: true)
+        expect(submission).to be_valid
       end
 
       it 'accepts an applicable attribute' do
@@ -498,13 +516,13 @@ RSpec.describe VacancySubmission, type: :model do
         end
 
         it 'accepts it after an admin restricts it' do
-          create(:housing_attribute_applicability, definition: laundry, field: 'program_type', value: 'Tenant-Based')
+          laundry.sync_applicabilities!('program_type' => ['Tenant-Based'])
           set_pairs(submission, submission.units.first['housing_attributes'])
           expect(submission).to be_valid
         end
 
         it 'rejects a held restricted attribute after the sub-program changes' do
-          create(:housing_attribute_applicability, definition: laundry, field: 'program_type', value: 'Tenant-Based')
+          laundry.sync_applicabilities!('program_type' => ['Tenant-Based'])
           other = create(:sub_program, program: program, program_type: 'Project-Based', building: building)
           set_pairs(submission, [{ 'definition_id' => laundry.id }], sub_program_id: other.id)
           expect(submission).not_to be_valid
@@ -543,10 +561,10 @@ RSpec.describe VacancySubmission, type: :model do
   end
 
   describe '.normalize_housing_attributes with text' do
-    let(:rent) { create(:housing_attribute_definition, :free_text, name: 'Rent') }
+    let(:rent) { create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rent') }
 
     it 'builds a single-line text pair and drops blank text' do
-      blank = create(:housing_attribute_definition, :free_text, name: 'Deposit')
+      blank = create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Deposit')
       pairs = described_class.normalize_housing_attributes(definition_ids: [], value_ids: [], texts: { rent.id.to_s => " $1,200\nper   month \n", blank.id.to_s => '   ' })
 
       expect(pairs).to eq([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1,200 per month' }])
@@ -581,7 +599,7 @@ RSpec.describe VacancySubmission, type: :model do
     end
 
     it 'drops non-string text and non-integer keys' do
-      deposit = create(:housing_attribute_definition, :free_text, name: 'Deposit')
+      deposit = create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Deposit')
       pairs = described_class.normalize_housing_attributes(definition_ids: [], value_ids: [], texts: { rent.id.to_s => ['x'], deposit.id.to_s => { 'a' => 'b' }, "#{rent.id}abc" => 'y' })
 
       expect(pairs).to eq([])
@@ -636,10 +654,10 @@ RSpec.describe VacancySubmission, type: :model do
     let(:building_two) { create(:building) }
     let(:sp) { create(:sub_program, program: program, program_type: 'Project-Based', building: building_one) }
     let(:submission) { create(:vacancy_submission, the_program: program, the_sub_program: sp) }
-    let(:subsidy) { create(:housing_attribute_definition, :with_values, name: 'Rental Subsidy Type') }
+    let(:subsidy) { create(:housing_attribute_definition, :applies_everywhere, :with_values, name: 'Rental Subsidy Type') }
     let(:subsidy_none) { subsidy.definition_values.find_by!(value: 'One') }
     let(:subsidy_voucher) { subsidy.definition_values.find_by!(value: 'Two') }
-    let(:rent) { create(:housing_attribute_definition, :free_text, name: 'Rental Amount') }
+    let(:rent) { create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rental Amount') }
     let(:rent_field) { "housing_attribute_texts[#{rent.id}]" }
 
     def set_unit(record, pairs: [], building_id: building_one.id)
@@ -657,7 +675,7 @@ RSpec.describe VacancySubmission, type: :model do
     end
 
     def restrict_to(definition, field, value)
-      create(:housing_attribute_applicability, definition: definition, field: field, value: value.to_s)
+      definition.sync_applicabilities!(field => [value.to_s])
     end
 
     def rule_for(definition, **attributes)
@@ -669,7 +687,7 @@ RSpec.describe VacancySubmission, type: :model do
     end
 
     describe 'building applicability' do
-      let(:parking) { create(:housing_attribute_definition, name: 'Parking') }
+      let(:parking) { create(:housing_attribute_definition, :applies_everywhere, name: 'Parking') }
 
       before { restrict_to(parking, 'building_id', building_one.id) }
 
@@ -695,7 +713,7 @@ RSpec.describe VacancySubmission, type: :model do
       end
 
       it 'keeps a held attribute after its building rule changes' do
-        parking.applicabilities.destroy_all
+        parking.sync_applicabilities!('building_id' => [])
         set_unit(submission, pairs: [{ 'definition_id' => parking.id }], building_id: building_two.id)
         submission.save!
         restrict_to(parking, 'building_id', building_one.id)
@@ -763,7 +781,7 @@ RSpec.describe VacancySubmission, type: :model do
       end
 
       it 'requires a list attribute with a list-style error and no input field' do
-        parking = create(:housing_attribute_definition, :with_values, name: 'Parking Type')
+        parking = create(:housing_attribute_definition, :applies_everywhere, :with_values, name: 'Parking Type')
         rule_for(parking, match_route_ids: [program.match_route_id.to_s])
         set_unit(submission, pairs: [{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1' }])
 
@@ -774,7 +792,7 @@ RSpec.describe VacancySubmission, type: :model do
       end
 
       it 'accepts a required list attribute once an active value is chosen' do
-        parking = create(:housing_attribute_definition, :with_values, name: 'Parking Type')
+        parking = create(:housing_attribute_definition, :applies_everywhere, :with_values, name: 'Parking Type')
         rule_for(parking, match_route_ids: [program.match_route_id.to_s])
         set_unit(submission, pairs: [
                    { 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1' },
@@ -785,7 +803,7 @@ RSpec.describe VacancySubmission, type: :model do
       end
 
       it 'does not take text in another attribute for the required one' do
-        notes = create(:housing_attribute_definition, :free_text, name: 'Notes')
+        notes = create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Notes')
         set_unit(submission, pairs: [
                    { 'definition_id' => subsidy.id, 'definition_value_id' => subsidy_none.id },
                    { 'definition_id' => notes.id, 'definition_value_id' => nil, 'text_value' => 'something' },
@@ -806,7 +824,7 @@ RSpec.describe VacancySubmission, type: :model do
       end
 
       context 'with a rule limited to a building' do
-        let(:building_rent) { create(:housing_attribute_definition, :free_text, name: 'Building Rent') }
+        let(:building_rent) { create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Building Rent') }
 
         before { rule_for(building_rent, building_ids: [building_one.id.to_s]) }
 
@@ -825,7 +843,7 @@ RSpec.describe VacancySubmission, type: :model do
       end
 
       context 'with a rule that only names a route' do
-        let(:route_only) { create(:housing_attribute_definition, :free_text, name: 'Route Only') }
+        let(:route_only) { create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Route Only') }
 
         it 'requires the attribute on that route for a unit with no pairs' do
           rule_for(route_only, match_route_ids: [program.match_route_id.to_s])
@@ -858,7 +876,7 @@ RSpec.describe VacancySubmission, type: :model do
       end
 
       it 'does not require a list whose values are all retired' do
-        retired_list = create(:housing_attribute_definition, :with_values, name: 'Retired List')
+        retired_list = create(:housing_attribute_definition, :applies_everywhere, :with_values, name: 'Retired List')
         retired_list.definition_values.update_all(active: false)
         rule_for(retired_list, match_route_ids: [program.match_route_id.to_s])
         set_unit(submission, pairs: [{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1' }])
@@ -867,7 +885,7 @@ RSpec.describe VacancySubmission, type: :model do
       end
 
       it 'does not require attributes on a voucher submission' do
-        rule_for(create(:housing_attribute_definition, :free_text, name: 'Voucher Rule'), match_route_ids: [program.match_route_id.to_s])
+        rule_for(create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Voucher Rule'), match_route_ids: [program.match_route_id.to_s])
         voucher = create(:vacancy_submission, :voucher, the_program: program)
 
         expect(enforce(voucher)).to be_valid
@@ -927,9 +945,9 @@ RSpec.describe VacancySubmission, type: :model do
   end
 
   describe '.normalize_housing_attributes' do
-    let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
-    let(:utilities) { create(:housing_attribute_definition, :with_values, name: 'Utilities') }
-    let(:parking) { create(:housing_attribute_definition, :with_values, name: 'Parking') }
+    let(:laundry) { create(:housing_attribute_definition, :applies_everywhere, name: 'Laundry') }
+    let(:utilities) { create(:housing_attribute_definition, :applies_everywhere, :with_values, name: 'Utilities') }
+    let(:parking) { create(:housing_attribute_definition, :applies_everywhere, :with_values, name: 'Parking') }
 
     it 'builds pairs, resolving each value id to its own definition' do
       one, two = utilities.definition_values.order(:sort_order)
@@ -951,7 +969,7 @@ RSpec.describe VacancySubmission, type: :model do
     end
 
     it 'drops ids that no longer exist, including those of deleted records' do
-      gone = create(:housing_attribute_definition, :with_values, name: 'Gone')
+      gone = create(:housing_attribute_definition, :applies_everywhere, :with_values, name: 'Gone')
       gone_value_id = gone.definition_values.first.id
       deleted_value = utilities.definition_values.second
       deleted_value.destroy!
@@ -968,7 +986,7 @@ RSpec.describe VacancySubmission, type: :model do
   end
 
   describe '#held_housing_pairs_by_uid' do
-    let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
+    let(:laundry) { create(:housing_attribute_definition, :applies_everywhere, name: 'Laundry') }
     let(:pair) { { 'definition_id' => laundry.id, 'definition_value_id' => nil } }
     let(:submission) do
       create(:vacancy_submission, the_program: program, the_sub_program: sub_program).tap do |vs|
@@ -1646,9 +1664,9 @@ RSpec.describe VacancySubmission, type: :model do
         end
 
         context 'housing attributes and media links' do
-          let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
-          let(:sauna) { create(:housing_attribute_definition, name: 'Sauna') }
-          let(:utilities) { create(:housing_attribute_definition, :with_values, name: 'Utilities') }
+          let(:laundry) { create(:housing_attribute_definition, :applies_everywhere, name: 'Laundry') }
+          let(:sauna) { create(:housing_attribute_definition, :applies_everywhere, name: 'Sauna') }
+          let(:utilities) { create(:housing_attribute_definition, :applies_everywhere, :with_values, :allow_multiple, name: 'Utilities') }
           let(:heat) { create(:housing_attribute_definition_value, definition: utilities, value: 'Heat') }
           let(:electric) { create(:housing_attribute_definition_value, definition: utilities, value: 'Electric') }
 
@@ -1659,7 +1677,7 @@ RSpec.describe VacancySubmission, type: :model do
             physical_submission.save!
           end
 
-          let(:rent) { create(:housing_attribute_definition, :free_text, name: 'Rent') }
+          let(:rent) { create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rent') }
 
           it 'attaches free text to the created unit' do
             draft_unit_with([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1,200' }])

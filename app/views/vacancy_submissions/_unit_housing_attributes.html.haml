@@ -35,7 +35,9 @@
               %label.form-label{ for: field_id }
                 = safe_join([definition.name, suffix, not_applicable_tag])
                 %abbr{ title: 'required', hidden: true, data: { 'vacancy-unit-housing-attributes-target' => 'marker' } } *
-              %select.form-select.select2{ id: field_id, multiple: true, name: "vacancy_submission[units][#{index}][housing_attribute_value_ids][]", aria: { describedby: (hint_id if hint) } }
+              %select.form-select.select2{ id: field_id, multiple: definition.allow_multiple, name: "vacancy_submission[units][#{index}][housing_attribute_value_ids][]", aria: { describedby: (hint_id if hint) } }
+                - unless definition.allow_multiple
+                  %option{ value: '' } Please choose
                 - definition.offerable_values(held_value_ids).select { |value| !held_only || held_value_ids.include?(value.id) }.each do |value|
                   %option{ value: value.id, selected: selected_value_ids.include?(value.id) }= "#{value.value}#{' (retired)' unless value.active?}"
               - if hint

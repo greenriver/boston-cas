@@ -147,8 +147,8 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     end
 
     context 'with housing attributes' do
-      let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
-      let(:utilities) { create(:housing_attribute_definition, :with_values, name: 'Utilities') }
+      let(:laundry) { create(:housing_attribute_definition, :applies_everywhere, name: 'Laundry') }
+      let(:utilities) { create(:housing_attribute_definition, :applies_everywhere, :with_values, :allow_multiple, name: 'Utilities') }
 
       def post_unit(extra)
         unit = valid_params[:vacancy_submission][:units]['0'].merge(extra)
@@ -168,15 +168,15 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       end
 
       it 'stores posted text as a text pair and leaves blank text out' do
-        rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
-        deposit = create(:housing_attribute_definition, :free_text, name: 'Deposit')
+        rent = create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rent')
+        deposit = create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Deposit')
         stored = post_unit(housing_attribute_texts: { rent.id.to_s => '$1,200', deposit.id.to_s => '' })
 
         expect(stored['housing_attributes']).to eq([{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1,200' }])
       end
 
       it 'ignores a hash posted as text' do
-        rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+        rent = create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rent')
         stored = post_unit(housing_attribute_texts: { rent.id.to_s => { 'a' => 'b' } })
 
         expect(response).not_to be_server_error
@@ -188,7 +188,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       end
 
       it 'drops a pair whose definition no longer exists' do
-        gone = create(:housing_attribute_definition, name: 'Gone')
+        gone = create(:housing_attribute_definition, :applies_everywhere, name: 'Gone')
         gone.destroy!
         stored = post_unit(housing_attribute_definition_ids: [gone.id.to_s, laundry.id.to_s])
 
@@ -232,7 +232,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       end
 
       it 'stores no housing attributes on a voucher unit' do
-        rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+        rent = create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rent')
         post :create, params: {
           vacancy_submission: {
             program_id: program.id,
@@ -369,9 +369,9 @@ RSpec.describe VacancySubmissionsController, type: :controller do
 
     context 'housing attributes' do
       let(:sub_program) { create(:sub_program, program: program, program_type: 'Project-Based', building: building) }
-      let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
-      let(:project_only) { create(:housing_attribute_definition, name: 'Project Only') }
-      let!(:utilities) { create(:housing_attribute_definition, :with_values, name: 'Utilities') }
+      let(:laundry) { create(:housing_attribute_definition, :applies_everywhere, name: 'Laundry') }
+      let(:project_only) { create(:housing_attribute_definition, :applies_everywhere, name: 'Project Only') }
+      let!(:utilities) { create(:housing_attribute_definition, :applies_everywhere, :with_values, name: 'Utilities') }
       let(:submission) { create(:vacancy_submission, :changes_requested, the_program: program, the_sub_program: sub_program) }
       let(:page) { Nokogiri::HTML(response.body) }
 
@@ -414,8 +414,8 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       end
 
       it 'offers an applicable attribute and omits a retired one and one restricted to another type' do
-        create(:housing_attribute_definition, :inactive, name: 'Retired Thing')
-        create(:housing_attribute_applicability, definition: project_only, field: 'program_type', value: 'Tenant-Based')
+        create(:housing_attribute_definition, :applies_everywhere, :inactive, name: 'Retired Thing')
+        project_only.sync_applicabilities!('program_type' => ['Tenant-Based'])
         laundry
         post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
 
@@ -425,7 +425,26 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         expect(response.body).not_to include('Project Only')
       end
 
-      it 'offers a definition with values as a multiple select of its values' do
+      it 'omits an attribute with nothing chosen under Applicability' do
+        create(:housing_attribute_definition, name: 'Unchosen')
+        laundry
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+
+        expect(checkbox(laundry)).to be_present
+        expect(response.body).not_to include('Unchosen')
+      end
+
+      it 'offers a single-value list as a single select starting on an empty choice' do
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
+
+        select = page.at_css("select[name='vacancy_submission[units][0][housing_attribute_value_ids][]']")
+        expect(select['multiple']).to be_nil
+        expect(select.css('option').map { |option| [option['value'], option.text] }.first).to eq(['', 'Please choose'])
+        expect(select.css('option').map(&:text)).to eq(['Please choose', 'One', 'Two'])
+      end
+
+      it 'offers a list that allows multiple values as a multiple select of its values' do
+        utilities.update!(allow_multiple: true)
         post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
 
         select = page.at_css("select[multiple][name='vacancy_submission[units][0][housing_attribute_value_ids][]']")
@@ -433,7 +452,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       end
 
       it 'renders a capped text box per free-text attribute, filled from forwarded text' do
-        rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+        rent = create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rent')
         post :sub_program_section, params: {
           section: 'vacancy', sub_program_id: sub_program.id,
           units: { '0' => { **unit_details, housing_attributes: { '0' => { definition_id: rent.id, text_value: '$1,200' } } } }
@@ -445,9 +464,9 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       end
 
       it 'shows a hint under each attribute type, escaped and tied to its field' do
-        text_def = create(:housing_attribute_definition, :free_text, name: 'Other', hint: '<b>Other</b> details')
-        list_def = create(:housing_attribute_definition, :with_values, name: 'Heating', hint: 'Primary heat source')
-        flag_def = create(:housing_attribute_definition, name: 'Elevator', hint: 'Passenger elevator only')
+        text_def = create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Other', hint: '<b>Other</b> details')
+        list_def = create(:housing_attribute_definition, :applies_everywhere, :with_values, name: 'Heating', hint: 'Primary heat source')
+        flag_def = create(:housing_attribute_definition, :applies_everywhere, name: 'Elevator', hint: 'Passenger elevator only')
         post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
 
         [text_def, list_def, flag_def].each do |definition|
@@ -469,7 +488,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       end
 
       it 'renders no hint element for an attribute without a hint' do
-        rent = create(:housing_attribute_definition, :free_text, name: 'Rent', hint: nil)
+        rent = create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rent', hint: nil)
         post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
 
         field_id = "unit_0_housing_attribute_#{rent.id}"
@@ -478,7 +497,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       end
 
       it 'renders the section from POST body data, including free text and unit notes' do
-        rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+        rent = create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rent')
         post :sub_program_section, params: {
           section: 'vacancy', sub_program_id: sub_program.id,
           units: { '0' => { 'name' => 'Unit 4B', 'notes' => 'Corner unit', 'housing_attributes' => { '0' => { 'definition_id' => rent.id, 'definition_value_id' => '', 'text_value' => '$1,200' } } } }
@@ -491,7 +510,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
 
       it 'keeps a held restricted attribute checked and labeled not applicable' do
         stored_pairs([{ 'definition_id' => project_only.id }])
-        create(:housing_attribute_applicability, definition: project_only, field: 'program_type', value: 'Tenant-Based')
+        project_only.sync_applicabilities!('program_type' => ['Tenant-Based'])
         get_stored_section
 
         label = Nokogiri::HTML(response.body).at_css("label[for$='_housing_attribute_#{project_only.id}']")
@@ -525,16 +544,16 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         utilities.update!(active: false)
         get_stored_section
 
-        expect(page.css("select#unit_0_housing_attribute_#{utilities.id} option").map(&:text)).to eq(['One'])
+        expect(page.css("select#unit_0_housing_attribute_#{utilities.id} option").map(&:text)).to eq(['Please choose', 'One'])
       end
 
       it 'offers only the held values of a held list attribute that no longer applies' do
         value = utilities.definition_values.find_by!(value: 'One')
         stored_pairs([{ 'definition_id' => utilities.id, 'definition_value_id' => value.id }])
-        create(:housing_attribute_applicability, definition: utilities, field: 'program_type', value: 'Tenant-Based')
+        utilities.sync_applicabilities!('program_type' => ['Tenant-Based'])
         get_stored_section
 
-        expect(page.css("select#unit_0_housing_attribute_#{utilities.id} option").map(&:text)).to eq(['One'])
+        expect(page.css("select#unit_0_housing_attribute_#{utilities.id} option").map(&:text)).to eq(['Please choose', 'One'])
       end
 
       it 'offers only the held values of a held list attribute restricted to another building' do
@@ -543,7 +562,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         create(:housing_attribute_applicability, definition: utilities, field: 'building_id', value: create(:building).id.to_s)
         get_stored_section
 
-        expect(page.css("select#unit_0_housing_attribute_#{utilities.id} option").map(&:text)).to eq(['One'])
+        expect(page.css("select#unit_0_housing_attribute_#{utilities.id} option").map(&:text)).to eq(['Please choose', 'One'])
       end
 
       it 'renders a value-less attribute as a fancy checkbox with a matching label' do
@@ -556,7 +575,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       end
 
       it 'omits an attribute with values when none can be offered, with no empty group heading' do
-        empty = create(:housing_attribute_definition, name: 'No Choices', value_type: 'list', group: create(:housing_attribute_group, name: 'Empty Group'))
+        empty = create(:housing_attribute_definition, :applies_everywhere, name: 'No Choices', value_type: 'list', group: create(:housing_attribute_group, name: 'Empty Group'))
         post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
 
         expect(page.at_css("select#unit_0_housing_attribute_#{empty.id}")).to be_nil
@@ -622,11 +641,11 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       let(:sub_program) { create(:sub_program, program: program, program_type: 'Project-Based', building: building_one) }
       let(:above_group) { create(:housing_attribute_group, name: 'Above Group', vacancy_placement: 'above_details') }
       let(:below_group) { create(:housing_attribute_group, name: 'Below Group', vacancy_placement: 'below_details') }
-      let!(:above_attribute) { create(:housing_attribute_definition, name: 'Above Thing', group: above_group) }
-      let!(:below_attribute) { create(:housing_attribute_definition, name: 'Below Thing', group: below_group) }
-      let(:subsidy) { create(:housing_attribute_definition, :with_values, name: 'Rental Subsidy Type', group: below_group) }
+      let!(:above_attribute) { create(:housing_attribute_definition, :applies_everywhere, name: 'Above Thing', group: above_group) }
+      let!(:below_attribute) { create(:housing_attribute_definition, :applies_everywhere, name: 'Below Thing', group: below_group) }
+      let(:subsidy) { create(:housing_attribute_definition, :applies_everywhere, :with_values, name: 'Rental Subsidy Type', group: below_group) }
       let(:none_value) { subsidy.definition_values.find_by!(value: 'One') }
-      let(:rent) { create(:housing_attribute_definition, :free_text, name: 'Rental Amount', group: below_group) }
+      let(:rent) { create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rental Amount', group: below_group) }
       let(:submission) { create(:vacancy_submission, :changes_requested, the_program: program, the_sub_program: sub_program) }
       let(:page) { Nokogiri::HTML(response.body) }
 
@@ -905,8 +924,8 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       render_views
 
       it 'lists them under their group from the current catalog names' do
-        flag = create(:housing_attribute_definition, name: 'Laundry', group: create(:housing_attribute_group, name: 'Shared Spaces'))
-        utilities = create(:housing_attribute_definition, :with_values, name: 'Utilities', group: create(:housing_attribute_group, name: 'Amenities'))
+        flag = create(:housing_attribute_definition, :applies_everywhere, name: 'Laundry', group: create(:housing_attribute_group, name: 'Shared Spaces'))
+        utilities = create(:housing_attribute_definition, :applies_everywhere, :with_values, name: 'Utilities', group: create(:housing_attribute_group, name: 'Amenities'))
         pairs = [
           { 'definition_id' => flag.id, 'definition_value_id' => nil },
           { 'definition_id' => utilities.id, 'definition_value_id' => utilities.definition_values.first.id },
@@ -924,7 +943,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       end
 
       it 'loads the catalog once for all unit cards and lists the attributes on each' do
-        utilities = create(:housing_attribute_definition, :with_values, name: 'Utilities')
+        utilities = create(:housing_attribute_definition, :applies_everywhere, :with_values, name: 'Utilities')
         pairs = [{ 'definition_id' => utilities.id, 'definition_value_id' => utilities.definition_values.first.id }]
         unit = submission.units.first.merge('housing_attributes' => pairs)
         catalog_selects = lambda do |units|
@@ -947,7 +966,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       render_views
 
       it 'shows free text on the review page as literal text' do
-        rent = create(:housing_attribute_definition, :free_text, name: 'Rent')
+        rent = create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rent')
         pairs = [{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '<b>$1,200</b>' }]
         submission.update_column(:draft_data, submission.draft_data.merge('units' => [submission.units.first.merge('housing_attributes' => pairs)]))
 
@@ -1080,7 +1099,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       it 'records no change when the resave posts housing attributes, which vouchers do not keep' do
         patch :update, params: voucher_params
         uid = submission.reload.draft_data['units'].first['uid']
-        kitchen = create(:housing_attribute_definition, name: 'Kitchen')
+        kitchen = create(:housing_attribute_definition, :applies_everywhere, name: 'Kitchen')
         repost = voucher_params.deep_merge(vacancy_submission: { units: { '0' => { uid: uid, housing_attribute_definition_ids: [kitchen.id] } } })
 
         expect { patch :update, params: repost }.not_to change(VacancySubmissionNote, :count)
@@ -1097,8 +1116,8 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     end
 
     context 'with housing attributes on the unit' do
-      let(:kitchen) { create(:housing_attribute_definition, name: 'Kitchen') }
-      let(:bathroom) { create(:housing_attribute_definition, name: 'Bathroom') }
+      let(:kitchen) { create(:housing_attribute_definition, :applies_everywhere, name: 'Kitchen') }
+      let(:bathroom) { create(:housing_attribute_definition, :applies_everywhere, name: 'Bathroom') }
       let(:attribute_params) do
         update_params.deep_merge(vacancy_submission: { units: { '0' => { housing_attribute_definition_ids: [bathroom.id, kitchen.id] } } })
       end
@@ -1521,9 +1540,9 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     let(:sub_program) { create(:sub_program, program: program, program_type: 'Project-Based', building: building) }
     let(:above_group) { create(:housing_attribute_group, name: 'Above Group', vacancy_placement: 'above_details') }
     let(:below_group) { create(:housing_attribute_group, name: 'Below Group', vacancy_placement: 'below_details') }
-    let(:subsidy) { create(:housing_attribute_definition, :with_values, name: 'Rental Subsidy Type', group: below_group) }
+    let(:subsidy) { create(:housing_attribute_definition, :applies_everywhere, :with_values, name: 'Rental Subsidy Type', group: below_group) }
     let(:none_value) { subsidy.definition_values.find_by!(value: 'One') }
-    let(:rent) { create(:housing_attribute_definition, :free_text, name: 'Rental Amount', group: below_group) }
+    let(:rent) { create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rental Amount', group: below_group) }
     let(:submission) { create(:vacancy_submission, :changes_requested, the_program: program, the_sub_program: sub_program) }
     let(:unit_params) { { **unit_details, building_id: building.id, unit_number: '1A', housing_attribute_value_ids: [none_value.id] } }
     let(:submission_params) { { program_id: program.id, sub_program_id: sub_program.id, units: { '0' => unit_params } } }
@@ -1574,8 +1593,8 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     end
 
     it 'orders read-only groups by placement around Unit Details' do
-      above = create(:housing_attribute_definition, name: 'Above Thing', group: above_group)
-      below = create(:housing_attribute_definition, name: 'Below Thing', group: below_group)
+      above = create(:housing_attribute_definition, :applies_everywhere, name: 'Above Thing', group: above_group)
+      below = create(:housing_attribute_definition, :applies_everywhere, name: 'Below Thing', group: below_group)
       shown = create(:vacancy_submission, the_program: program, the_sub_program: sub_program)
       shown.units = [shown.units.first.merge('housing_attributes' => [{ 'definition_id' => above.id }, { 'definition_id' => below.id }])]
       shown.save!

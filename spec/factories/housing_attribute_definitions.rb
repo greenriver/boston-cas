@@ -26,6 +26,17 @@ FactoryBot.define do
       value_type { 'text' }
     end
 
+    trait :allow_multiple do
+      allow_multiple { true }
+    end
+
+    # Chosen program types cover every sub-program, and the empty route and building fields add no limit.
+    trait :applies_everywhere do
+      after(:create) do |definition|
+        definition.sync_applicabilities!('program_type' => SubProgram.types.map { |type| type[:value] })
+      end
+    end
+
     trait :inactive do
       active { false }
     end

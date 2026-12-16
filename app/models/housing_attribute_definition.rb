@@ -11,6 +11,7 @@ class HousingAttributeDefinition < ApplicationRecord
   has_paper_trail
 
   IN_USE_MESSAGE = 'This attribute is still held by a building, unit (including deleted units) or vacancy submission, so it cannot be deleted.'
+  SINGLE_VALUE_REFUSED_MESSAGE = 'Allow multiple values cannot be turned off while a building, unit (including deleted units) or vacancy submission holds more than one value.'
   HINT_MAX_LENGTH = 500
   VALUE_TYPES = { 'none' => 'No value', 'list' => 'List of values', 'text' => 'Free text' }.freeze
 
@@ -25,6 +26,8 @@ class HousingAttributeDefinition < ApplicationRecord
 
   accepts_nested_attributes_for :definition_values, reject_if: ->(attrs) { attrs['id'].blank? && attrs['value'].blank? }
 
+  before_validation { self.allow_multiple = false unless list? }
+
   normalizes :name, with: lambda(&:squish)
   normalizes :hint, with: ->(hint) { hint.squish.presence }
 
@@ -38,6 +41,7 @@ class HousingAttributeDefinition < ApplicationRecord
   validate :value_type_unchanged, on: :update
   validate :values_only_for_lists
   validate :posted_values_distinct
+  validate :holds_single_values, on: :update, if: -> { list? && allow_multiple_changed?(to: false) }
 
   before_destroy :refuse_when_in_use, prepend: true
 
@@ -45,10 +49,11 @@ class HousingAttributeDefinition < ApplicationRecord
   scope :offerable, -> { where(value_type: ['none', 'text']).or(where(id: HousingAttributeDefinitionValue.where(active: true).select(:definition_id))) }
   scope :ordered, -> { order(:sort_order, Arel.sql('lower(housing_attribute_definitions.name)')) }
 
-  # Keeps definitions with no rule for a field, or with a rule matching the
-  # context value for that field. Every field not in ignore must pass.
+  # Leaves out definitions with no rule at all. The rest pass a field when they have no rule for
+  # it or a rule matching the context value. Every field not in ignore must pass.
   def self.applicable_to(context, ignore: [])
-    (HousingAttributeApplicability::FIELDS - ignore).reduce(all) do |relation, field|
+    with_rules = all.where(id: HousingAttributeApplicability.select(:definition_id))
+    (HousingAttributeApplicability::FIELDS - ignore).reduce(with_rules) do |relation, field|
       rules = HousingAttributeApplicability.where(field: field)
       passing = unscoped.where.not(id: rules.select(:definition_id))
       passing = passing.or(unscoped.where(id: rules.where(value: context[field].to_s).select(:definition_id))) unless context[field].nil?
@@ -82,7 +87,13 @@ class HousingAttributeDefinition < ApplicationRecord
   end
 
   def value_type_label
-    VALUE_TYPES[value_type]
+    label = VALUE_TYPES[value_type]
+    allow_multiple ? "#{label} (multiple)" : label
+  end
+
+  # Returns the message for holding more values than this attribute allows, or nil.
+  def value_count_error(value_ids)
+    "#{name} takes only one value" if list? && !allow_multiple && value_ids.uniq.size > 1
   end
 
   # Returns the message for text this attribute cannot hold, or nil.
@@ -103,6 +114,8 @@ class HousingAttributeDefinition < ApplicationRecord
   # In-memory version of applicable_to for one definition; callers should
   # includes(:applicabilities) first.
   def applies_to?(context, ignore: [])
+    return false if applicabilities.empty?
+
     (HousingAttributeApplicability::FIELDS - ignore).all? do |field|
       values = applicabilities.select { |row| row.field == field }.map(&:value)
       values.empty? || values.include?(context[field].to_s)
@@ -183,11 +196,17 @@ class HousingAttributeDefinition < ApplicationRecord
       end
       outside = rule.outside_applicability_label
       if outside
-        errors.add(:base, "Required when rule #{index + 1}: #{outside} is not in Applies to")
+        errors.add(:base, "Required when rule #{index + 1}: #{outside} is not in Applicability")
         raise ActiveRecord::RecordInvalid.new(self)
       end
       rule
     end
+  end
+
+  def holds_single_values
+    multiple_held = housing_attributes.group(:housingable_type, :housingable_id).having('COUNT(*) > 1').exists? ||
+      VacancySubmission.holding_multiple_housing_attribute_values(id).exists?
+    errors.add(:base, SINGLE_VALUE_REFUSED_MESSAGE) if multiple_held
   end
 
   def in_vacancy_drafts?

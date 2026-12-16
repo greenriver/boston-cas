@@ -1,5 +1,5 @@
 - url = @definition.persisted? ? admin_housing_attribute_definition_path(@definition) : admin_housing_attribute_definitions_path
-- applicable = @definition.applicabilities.group_by(&:field).transform_values { |rows| rows.map(&:value) }.merge(@posted_applicabilities || {})
+- applicable = @definition.applicabilities.group_by(&:field).transform_values { |rows| rows.map(&:value) }.merge(@applicability_selections || {})
 - route_options = MatchRoutes::Base.order(:weight).map { |route| [route.title, route.id.to_s] }
 - type_options = SubProgram.types.map { |type| [type[:label], type[:value]] }
 - building_options = Building.order(:name).map { |building| [building.name, building.id.to_s] }
@@ -29,7 +29,7 @@
 
       %h2.mt-4 Vacancy Submissions
       %h3 Applicability
-      %p.text-muted Leave a field empty to apply everywhere. If any options are selected, this attribute will only show on vacancy submissions that match the choices. Building and unit pages ignore these limits, any atttribute can be added to any building or unit.
+      %p.text-muted This attribute shows only on vacancy submissions that match the choices below. If nothing is chosen in any field, it does not show on vacancy submissions. If at least one field has a choice, an empty field adds no limit. Building and unit pages ignore these choices; any attribute can be added to any building or unit.
       .form-group
         .form--label-hint-wrapper
           .form--label-hint
@@ -72,6 +72,7 @@
       - if @definition.new_record? || @definition.list?
         #housing-attribute-values-section{ class: ('d-none' if @definition.new_record? && !@definition.list?) }
           %h2.h5.mt-4 Values
+          = f.input :allow_multiple, as: :pretty_boolean, label: 'Allow multiple values', hint: 'When off, a building or unit can hold only one value of this attribute.'
           %p.text-muted Deactivate a value to stop offering it.
           .row.g-2.small.text-muted.fw-bold
             .col-7 Value

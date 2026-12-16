@@ -18,6 +18,7 @@ module Admin
 
     def new
       @definition = HousingAttributeDefinition.new(value_type: 'none', active: true, sort_order: 0)
+      @applicability_selections = HousingAttributeApplicability.default_selections
     end
 
     def create
@@ -65,7 +66,7 @@ module Admin
 
     private def save_definition
       @posted_required_when_rules = required_when_rule_params
-      @posted_applicabilities = applicability_params
+      @applicability_selections = applicability_params
       HousingAttributeDefinition.transaction do
         @definition.assign_attributes(definition_params)
         raise ActiveRecord::Rollback unless @definition.save
@@ -80,7 +81,7 @@ module Admin
     end
 
     private def definition_params
-      permitted = [:name, :hint, :group_id, :sort_order, :active, { definition_values_attributes: [:id, :value, :sort_order, :active] }]
+      permitted = [:name, :hint, :group_id, :sort_order, :active, :allow_multiple, { definition_values_attributes: [:id, :value, :sort_order, :active] }]
       permitted << :value_type if @definition.new_record?
       params.require(:housing_attribute_definition).permit(*permitted)
     end

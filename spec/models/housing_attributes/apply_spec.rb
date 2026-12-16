@@ -11,7 +11,7 @@ require 'rails_helper'
 RSpec.describe HousingAttributes::Apply do
   let(:building) { create(:building) }
   let(:unit) { create(:unit, building: building) }
-  let(:utilities) { create(:housing_attribute_definition, :with_values, name: 'Utilities') }
+  let(:utilities) { create(:housing_attribute_definition, :with_values, :allow_multiple, name: 'Utilities') }
   let(:parking) { create(:housing_attribute_definition, :with_values, name: 'Parking') }
   let(:laundry) { create(:housing_attribute_definition, name: 'Laundry') }
   let(:one) { utilities.definition_values.find_by!(value: 'One') }
@@ -164,6 +164,25 @@ RSpec.describe HousingAttributes::Apply do
       expect(service.call).to be(false)
       expect(service.errors).to eq(['Choose at least one value'])
       expect(unit.housing_attributes.reload.map { _1.definition_value&.value }).to contain_exactly('One')
+    end
+
+    it 'rejects a second value for a single-value list and keeps the held one' do
+      values = parking.definition_values.order(:sort_order).to_a
+      create(:housing_attribute, housingable: unit, definition: parking, definition_value: values.first)
+
+      service = apply(parking, values.map(&:id))
+
+      expect(service.call).to be(false)
+      expect(service.errors).to eq(['Parking takes only one value'])
+      expect(unit.housing_attributes.reload.map { _1.definition_value.value }).to contain_exactly('One')
+    end
+
+    it 'swaps the held value of a single-value list' do
+      first, second = parking.definition_values.order(:sort_order).to_a
+      create(:housing_attribute, housingable: unit, definition: parking, definition_value: first)
+
+      expect(apply(parking, [second.id]).call).to be(true)
+      expect(unit.housing_attributes.reload.map { _1.definition_value.value }).to contain_exactly('Two')
     end
 
     it 'rejects values for a value-less definition' do

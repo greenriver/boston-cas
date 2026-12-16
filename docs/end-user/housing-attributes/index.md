@@ -7,6 +7,7 @@ Go to **Admin > Configuration > Housing Attributes** in the sidebar menu (`/admi
 Each row shows:
 
 - **Type** — No value (for example, "Dishwasher"), List of values (for example, "Bedrooms: One, Two"), or Free text (for example, "Monthly Rent: $1,200"). Free text is typed on each building, unit or vacancy submission, as a single line of up to 255 characters. Do not enter client information.
+  A list takes one value per building, unit or vacancy submission unit unless **Allow multiple values** is checked on the attribute form; the Type column then reads "List of values (multiple)". The box cannot be cleared while anything holds more than one value.
 - **Usage** — the number of buildings, units and vacancy submissions using the attribute; click it to see them. Records you cannot open are listed without a link, and the buildings and values on vacancy submissions you cannot open are hidden.
 
 Renaming an attribute or value changes it everywhere it is used.
@@ -17,7 +18,15 @@ Attributes are shown under group headings, such as "Funding" or "Amenities". Use
 
 ## Where an Attribute Applies
 
-On vacancy submissions, an attribute limited by **Match routes**, **Program types** or **Buildings** is offered only when all three fit. The building is chosen for each unit, so the attribute shows or hides as the building changes; an attribute the unit already holds stays. Voucher submissions do not take housing attributes.
+**Applicability** on the attribute form controls which vacancy submissions offer the attribute. It has three fields: **Match routes**, **Program types** and **Buildings**.
+
+- With nothing chosen in any field, the attribute is not offered on vacancy submissions.
+- With at least one choice, the attribute is offered when every field that has choices fits. A field left empty adds no limit.
+- A new attribute starts with all active match routes chosen. A route activated later is not added to existing attributes; choose it on each attribute that should use it.
+
+Building and unit pages ignore these choices.
+
+The building is chosen for each unit, so the attribute shows or hides as the building changes; an attribute the unit already holds stays. Voucher submissions do not take housing attributes.
 
 ## Required on Vacancy Submissions
 

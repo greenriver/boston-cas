@@ -82,6 +82,20 @@ class VacancySubmission < ApplicationRecord
     SQL
   end
 
+  scope :holding_multiple_housing_attribute_values, ->(definition_id) do
+    where(<<~SQL.squish, definition_id)
+      EXISTS (
+        SELECT 1
+        FROM jsonb_array_elements(CASE WHEN jsonb_typeof(draft_data -> 'units') = 'array' THEN draft_data -> 'units' ELSE '[]'::jsonb END) AS unit
+        WHERE (
+          SELECT COUNT(DISTINCT pair ->> 'definition_value_id')
+          FROM jsonb_array_elements(CASE WHEN jsonb_typeof(unit -> 'housing_attributes') = 'array' THEN unit -> 'housing_attributes' ELSE '[]'::jsonb END) AS pair
+          WHERE (pair ->> 'definition_id')::bigint = ?
+        ) > 1
+      )
+    SQL
+  end
+
   def self.housing_attribute_definition_counts
     joins(<<~SQL.squish).group(Arel.sql("(pair ->> 'definition_id')::bigint")).distinct.count('vacancy_submissions.id')
       CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(draft_data -> 'units') = 'array' THEN draft_data -> 'units' ELSE '[]'::jsonb END) AS unit
@@ -442,6 +456,14 @@ class VacancySubmission < ApplicationRecord
 
       message = housing_attribute_error(definition, value, pair, held.include?(pair_key(pair)), lookup[:applicable], context)
       # List selects and checkboxes share one input name per unit, so the error goes on the unit.
+      add_unit_error(unit_index, nil, message, message) if message
+    end
+    validate_unit_value_counts(pairs, unit_index, lookup)
+  end
+
+  def validate_unit_value_counts(pairs, unit_index, lookup)
+    pairs.group_by { |pair| pair['definition_id'] }.each do |definition_id, definition_pairs|
+      message = lookup[:definitions][definition_id]&.value_count_error(definition_pairs.filter_map { |pair| pair['definition_value_id'] })
       add_unit_error(unit_index, nil, message, message) if message
     end
   end

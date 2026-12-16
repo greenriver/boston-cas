@@ -80,6 +80,9 @@ module HousingAttributes
     def validate_values
       return @errors << 'Choose at least one value' if value_ids.empty?
 
+      count_error = definition.value_count_error(value_ids)
+      return @errors << count_error if count_error
+
       values = definition.definition_values.where(id: value_ids).to_a
       return @errors << "Value does not belong to #{definition.name}" if values.size != value_ids.size
       return unless @enforce_active

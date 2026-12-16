@@ -13,7 +13,7 @@ RSpec.describe 'Units::HousingAttributes', type: :request do
   let(:unit) { create(:unit, building: building) }
   let(:other_unit) { create(:unit, building: building, name: 'Other Unit') }
   let(:amenities) { create(:housing_attribute_group, name: 'Amenities') }
-  let(:utilities) { create(:housing_attribute_definition, :with_values, name: 'Utilities', group: amenities) }
+  let(:utilities) { create(:housing_attribute_definition, :with_values, :allow_multiple, name: 'Utilities', group: amenities) }
   let(:laundry) { create(:housing_attribute_definition, name: 'Laundry', group: amenities) }
   let(:one) { utilities.definition_values.find_by!(value: 'One') }
   let(:two) { utilities.definition_values.find_by!(value: 'Two') }
@@ -83,6 +83,44 @@ RSpec.describe 'Units::HousingAttributes', type: :request do
 
       expect(unit.housing_attributes.reload.map { _1.definition_value&.value }).to contain_exactly('One', 'Two')
       expect(response).to redirect_to(edit_unit_path(unit))
+    end
+
+    context 'with a list that takes one value' do
+      let(:values) { heating.definition_values.order(:sort_order).to_a }
+      let(:heating) { create(:housing_attribute_definition, :with_values, name: 'Heating', group: amenities) }
+
+      def value_select
+        Nokogiri::HTML(response.body).at_css("select.jValues[name='housing_attribute[definition_value_ids][]']")
+      end
+
+      it 'refuses two values and re-renders a single select' do
+        expect do
+          post unit_housing_attributes_path(unit), params: { housing_attribute: { definition_id: heating.id, definition_value_ids: values.map(&:id) } }
+        end.not_to change(HousingAttribute, :count)
+
+        expect(response.body).to include('Heating takes only one value')
+        expect(value_select['multiple']).to be_nil
+      end
+
+      it 'edits the held value through a single select' do
+        row = create(:housing_attribute, housingable: unit, definition: heating, definition_value: values.first)
+
+        get edit_unit_housing_attribute_path(unit, row)
+        expect(value_select['multiple']).to be_nil
+        expect(value_select.css('option[selected]').map(&:text)).to eq(['One'])
+
+        patch unit_housing_attribute_path(unit, row), params: { housing_attribute: { definition_value_ids: [values.second.id] } }
+        expect(unit.housing_attributes.reload.map { _1.definition_value.value }).to contain_exactly('Two')
+      end
+
+      it 'tells the add form which lists allow multiple values' do
+        heating
+        utilities
+        get new_unit_housing_attribute_path(unit)
+
+        options = Nokogiri::HTML(response.body).css('select.jDefinition option[data-value-type=list]').to_h { |option| [option.text, option['data-allow-multiple']] }
+        expect(options).to eq('Heating' => 'false', 'Utilities' => 'true')
+      end
     end
 
     it 'adds a value-less attribute' do

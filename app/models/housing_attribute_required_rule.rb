@@ -74,7 +74,7 @@ class HousingAttributeRequiredRule < ApplicationRecord
     [*ARRAY_FIELDS.keys.map { |attribute| self[attribute].sort }, trigger_definition_id, trigger_value_id]
   end
 
-  # Label of the first array value outside the definition's Applies to rows for
+  # Label of the first array value outside the definition's applicability rows for
   # that field, or nil.
   def outside_applicability_label
     ARRAY_FIELDS.each do |attribute, field|

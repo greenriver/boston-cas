@@ -19,6 +19,16 @@ RSpec.describe CasSeeds::HousingAttributeSharedSpaces do
     expect(HousingAttributeDefinition.where('lower(name) = ?', 'kitchen').count).to eq(1)
   end
 
+  it 'applies the definitions it creates to the active match routes only' do
+    route = create(:default_route)
+    create(:provider_route, active: false)
+
+    described_class.new.run!
+
+    applicabilities = HousingAttributeDefinition.all.map { |definition| definition.applicabilities.pluck(:field, :value) }
+    expect(applicabilities).to eq([[['match_route_id', route.id.to_s]]] * 3)
+  end
+
   it 'creates no Shared Spaces group when all three definitions already exist' do
     amenities = create(:housing_attribute_group, name: 'Amenities')
     ['Kitchen', 'Living Room', 'Bathroom'].each { |name| create(:housing_attribute_definition, name: name, group: amenities) }

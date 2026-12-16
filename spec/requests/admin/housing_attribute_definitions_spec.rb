@@ -149,7 +149,7 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         expect(amount.applicabilities.where(field: 'building_id').pluck(:value)).to eq([building.id.to_s])
       end
 
-      it 'offers every building under Applies to, with the current one selected' do
+      it 'offers every building under Applicability, with the current one selected' do
         building = create(:building, name: 'Elm House')
         create(:building, name: 'Oak House')
         create(:housing_attribute_applicability, definition: amount, field: 'building_id', value: building.id.to_s)
@@ -159,7 +159,7 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         expect(select.css('option').map(&:text)).to eq(['Elm House', 'Oak House'])
         expect(select.css('option[selected]').map(&:text)).to eq(['Elm House'])
         expect(page.css('h2').map { _1.text.strip }).to include('Vacancy Submissions')
-        expect(page.css('h3').map { _1.text.strip }).to include('Applies to', 'Required when')
+        expect(page.css('h3').map { _1.text.strip }).to include('Applicability', 'Required when')
       end
 
       it 'saves a required when rule' do
@@ -208,7 +208,7 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         patch_rules(amount, { '0' => { match_route_ids: [other_route.id.to_s] } }, applicabilities: { match_route_id: [route.id.to_s], program_type: ['Project-Based'] })
 
         expect(response).to have_http_status(:ok)
-        expect(page.text).to include("Required when rule 1: #{other_route.title} is not in Applies to")
+        expect(page.text).to include("Required when rule 1: #{other_route.title} is not in Applicability")
         expect(route_select(0).css('option[selected]').map { _1['value'] }).to eq([other_route.id.to_s])
         expect(applicability_pairs(amount)).to eq([['match_route_id', route.id.to_s]])
         expect(amount.required_when_rules.reload.map(&:id)).to eq([stored.id])
@@ -309,7 +309,7 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         create(:housing_attribute_applicability, definition: amount, field: 'building_id', value: allowed.id.to_s)
         patch_rules(amount, { '0' => { building_ids: [outside.id.to_s] } }, applicabilities: { building_id: [allowed.id.to_s] })
 
-        expect(response.body).to include('Required when rule 1: &lt;i&gt;outside&lt;/i&gt; is not in Applies to')
+        expect(response.body).to include('Required when rule 1: &lt;i&gt;outside&lt;/i&gt; is not in Applicability')
         expect(response.body).to include('&lt;b&gt;x&lt;/b&gt;')
         expect(response.body).not_to include('<b>x</b>')
         expect(response.body).not_to include('<i>outside</i>')
@@ -535,6 +535,70 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
         input = page.at_css("input[name=\"#{hint_param}\"]")
         expect([input['maxlength'], input['value']]).to eq([HousingAttributeDefinition::HINT_MAX_LENGTH.to_s, '<b>bold</b>'])
         expect(response.body).to include("One line, up to #{HousingAttributeDefinition::HINT_MAX_LENGTH} characters. Shown under the field on vacancy submissions. Do not enter client information.")
+      end
+    end
+
+    describe 'GET new applicability' do
+      it 'preselects the active match routes and nothing else' do
+        inactive = create(:provider_route, active: false)
+
+        get new_admin_housing_attribute_definition_path
+
+        offered = response_page.css("select[name='housing_attribute_definition[applicabilities][match_route_id][]'] option").map { _1['value'] }
+        expect(offered).to include(route.id.to_s, inactive.id.to_s)
+        expect(applicability_selected('match_route_id')).to eq([route.id.to_s])
+        expect(applicability_selected('program_type')).to eq([])
+        expect(applicability_selected('building_id')).to eq([])
+      end
+
+      it 'selects no route on the edit form of an attribute with nothing chosen' do
+        get edit_admin_housing_attribute_definition_path(create(:housing_attribute_definition, group: unit_group))
+
+        expect(applicability_selected('match_route_id')).to eq([])
+      end
+
+      it 'keeps every route cleared when a new attribute posted with none fails to save' do
+        post admin_housing_attribute_definitions_path, params: {
+          housing_attribute_definition: { name: '', group_id: unit_group.id, value_type: 'none', applicabilities: { match_route_id: [''] } },
+        }
+
+        expect(response).to render_template(:new)
+        expect(applicability_selected('match_route_id')).to eq([])
+      end
+    end
+
+    describe 'allow multiple values' do
+      let(:checkbox_name) { 'housing_attribute_definition[allow_multiple]' }
+      let(:heating) { create(:housing_attribute_definition, :with_values, :allow_multiple, name: 'Heating', group: unit_group) }
+
+      it 'saves the choice on create' do
+        post admin_housing_attribute_definitions_path, params: {
+          housing_attribute_definition: {
+            name: 'Pets', group_id: unit_group.id, value_type: 'list', active: '1', allow_multiple: '1',
+            definition_values_attributes: { '1' => { value: 'Cat', sort_order: 0, active: '1' } }
+          },
+        }
+
+        expect(HousingAttributeDefinition.find_by!(name: 'Pets').allow_multiple).to be(true)
+      end
+
+      it 'offers the checkbox on a list attribute and not on a free-text one' do
+        get edit_admin_housing_attribute_definition_path(heating)
+        expect(response_page.at_css("input[type=checkbox][name='#{checkbox_name}']")['checked']).to eq('checked')
+
+        get edit_admin_housing_attribute_definition_path(create(:housing_attribute_definition, :free_text, group: unit_group))
+        expect(response_page.at_css("input[type=checkbox][name='#{checkbox_name}']")).to be_nil
+      end
+
+      it 'shows why it cannot be turned off and keeps it on' do
+        building = create(:building)
+        heating.definition_values.each { |value| create(:housing_attribute, housingable: building, definition: heating, definition_value: value) }
+
+        patch admin_housing_attribute_definition_path(heating), params: { housing_attribute_definition: { allow_multiple: '0' } }
+
+        expect(response).to render_template(:edit)
+        expect(response.body).to include('Allow multiple values cannot be turned off')
+        expect(heating.reload.allow_multiple).to be(true)
       end
     end
 

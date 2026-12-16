@@ -1471,6 +1471,7 @@ CREATE TABLE public.housing_attribute_definitions (
     group_id bigint NOT NULL,
     value_type character varying NOT NULL,
     hint text,
+    allow_multiple boolean DEFAULT false NOT NULL,
     CONSTRAINT housing_attribute_definitions_value_type_check CHECK (((value_type)::text = ANY ((ARRAY['none'::character varying, 'list'::character varying, 'text'::character varying])::text[])))
 );
 
@@ -7864,6 +7865,7 @@ SET search_path TO "$user", public;
 INSERT INTO "schema_migrations" (version) VALUES
 ('20261209000002'),
 ('20261209000001'),
+('20261208000004'),
 ('20261208000003'),
 ('20261208000001'),
 ('20261207000002'),

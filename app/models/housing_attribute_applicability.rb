@@ -26,6 +26,12 @@ class HousingAttributeApplicability < ApplicationRecord
     load_allowed_values(field)
   end
 
+  # What a new definition applies to until an admin chooses otherwise, in the form
+  # HousingAttributeDefinition#sync_applicabilities! takes.
+  def self.default_selections
+    { 'match_route_id' => MatchRoutes::Base.active.pluck(:id).map(&:to_s) }
+  end
+
   def self.memoizing_allowed_values
     return yield if Thread.current[:housing_attribute_allowed_values]
 

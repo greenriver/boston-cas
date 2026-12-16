@@ -15,7 +15,8 @@ module CasSeeds
         next if HousingAttributeDefinition.exists?(['lower(name) = ?', name.downcase])
 
         group = HousingAttributeGroup.find_or_create_by_name!(GROUP_NAME)
-        HousingAttributeDefinition.create!(name: name, group: group, value_type: 'none')
+        definition = HousingAttributeDefinition.create!(name: name, group: group, value_type: 'none')
+        definition.sync_applicabilities!(HousingAttributeApplicability.default_selections)
       end
     end
   end

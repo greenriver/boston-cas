@@ -20,7 +20,8 @@ RSpec.describe HousingAttributeDefinition, type: :model do
     let!(:route_three) { create(:default_route) }
     let!(:route_four) { create(:route_four) }
 
-    let!(:everywhere) { create(:housing_attribute_definition, name: 'Everywhere') }
+    let!(:everywhere) { create(:housing_attribute_definition, :applies_everywhere, name: 'Everywhere') }
+    let!(:nowhere) { create(:housing_attribute_definition, name: 'Nothing chosen') }
     let!(:only_route_three) { create(:housing_attribute_definition, name: 'Route 3') }
     let!(:project_based) { create(:housing_attribute_definition, name: 'Project-Based') }
     let!(:route_three_or_four_tenant) { create(:housing_attribute_definition, name: 'R3/4 Tenant') }
@@ -33,7 +34,14 @@ RSpec.describe HousingAttributeDefinition, type: :model do
       create(:housing_attribute_applicability, definition: route_three_or_four_tenant, field: 'program_type', value: 'Tenant-Based')
     end
 
-    it 'returns unrestricted definitions plus those matching every restricted field' do
+    it 'leaves out a definition with nothing chosen, even when every field is ignored' do
+      context = { 'match_route_id' => route_three.id.to_s, 'program_type' => 'Project-Based' }
+
+      expect(described_class.applicable_to(context)).not_to include(nowhere)
+      expect(described_class.applicable_to(context, ignore: HousingAttributeApplicability::FIELDS)).to contain_exactly(everywhere, only_route_three, project_based, route_three_or_four_tenant)
+    end
+
+    it 'returns definitions whose chosen fields all match' do
       result = described_class.applicable_to({ 'match_route_id' => route_four.id.to_s, 'program_type' => 'Tenant-Based' })
       expect(result).to contain_exactly(everywhere, route_three_or_four_tenant)
     end
@@ -54,7 +62,7 @@ RSpec.describe HousingAttributeDefinition, type: :model do
     let!(:building_one) { create(:building) }
     let!(:building_two) { create(:building) }
     let!(:one_building) { create(:housing_attribute_definition, name: 'Only b1') }
-    let!(:anywhere) { create(:housing_attribute_definition, name: 'Anywhere') }
+    let!(:anywhere) { create(:housing_attribute_definition, :applies_everywhere, name: 'Anywhere') }
     let(:context) { { 'match_route_id' => route.id.to_s, 'program_type' => 'Project-Based' } }
 
     before do
@@ -76,13 +84,20 @@ RSpec.describe HousingAttributeDefinition, type: :model do
       end
 
       it 'still filters the fields that are not ignored' do
-        create(:housing_attribute_applicability, definition: anywhere, field: 'program_type', value: 'Tenant-Based')
+        anywhere.sync_applicabilities!('program_type' => ['Tenant-Based'])
 
         expect(described_class.applicable_to(context, ignore: ['building_id'])).to contain_exactly(one_building)
       end
     end
 
     describe '#applies_to?' do
+      it 'is false when nothing is chosen, even when every field is ignored' do
+        nothing_chosen = create(:housing_attribute_definition)
+
+        expect(nothing_chosen.applies_to?(context)).to be(false)
+        expect(nothing_chosen.applies_to?(context, ignore: HousingAttributeApplicability::FIELDS)).to be(false)
+      end
+
       it 'checks the building in memory' do
         definition = described_class.includes(:applicabilities).find(one_building.id)
 
@@ -124,26 +139,26 @@ RSpec.describe HousingAttributeDefinition, type: :model do
     let(:context) { { 'match_route_id' => '1', 'program_type' => 'Project-Based' } }
 
     it 'is false for a retired definition' do
-      expect(create(:housing_attribute_definition, :inactive).vacancy_checkable?(context)).to be(false)
+      expect(create(:housing_attribute_definition, :inactive, :applies_everywhere).vacancy_checkable?(context)).to be(false)
     end
 
     it 'is false for a list whose values are all retired' do
-      list = create(:housing_attribute_definition, :with_values)
+      list = create(:housing_attribute_definition, :with_values, :applies_everywhere)
       list.definition_values.update_all(active: false)
 
       expect(list.reload.vacancy_checkable?(context)).to be(false)
     end
 
     it 'is true for an active list with one active value' do
-      list = create(:housing_attribute_definition, :with_values)
+      list = create(:housing_attribute_definition, :with_values, :applies_everywhere)
       list.definition_values.where(value: 'Two').update_all(active: false)
 
       expect(list.reload.vacancy_checkable?(context)).to be(true)
     end
 
     it 'is true for an active free-text or value-less definition' do
-      expect(create(:housing_attribute_definition, :free_text).vacancy_checkable?(context)).to be(true)
-      expect(create(:housing_attribute_definition).vacancy_checkable?(context)).to be(true)
+      expect(create(:housing_attribute_definition, :free_text, :applies_everywhere).vacancy_checkable?(context)).to be(true)
+      expect(create(:housing_attribute_definition, :applies_everywhere).vacancy_checkable?(context)).to be(true)
     end
 
     it 'is false when the context does not fit' do
@@ -243,13 +258,13 @@ RSpec.describe HousingAttributeDefinition, type: :model do
         expect([rule.match_route_ids, rule.program_types, rule.definition_id]).to eq([[], ['Tenant-Based'], amount.id])
       end
 
-      it 'rejects a rule that reaches outside Applies to and leaves the rows unchanged' do
+      it 'rejects a rule that reaches outside Applicability and leaves the rows unchanged' do
         create(:housing_attribute_applicability, definition: amount, field: 'match_route_id', value: hsa.id.to_s)
         stored
 
         expect { amount.sync_required_when_rules!([row('match_route_ids' => [other_route.id.to_s])]) }.to raise_error(ActiveRecord::RecordInvalid)
 
-        expect(amount.errors[:base]).to eq(["Required when rule 1: #{other_route.title} is not in Applies to"])
+        expect(amount.errors[:base]).to eq(["Required when rule 1: #{other_route.title} is not in Applicability"])
         expect(amount.required_when_rules.reload.map(&:id)).to match_array(stored.map(&:id))
       end
 
@@ -284,12 +299,12 @@ RSpec.describe HousingAttributeDefinition, type: :model do
         expect(amount.required_when_rules.reload.map(&:building_ids)).to eq([[second.id.to_s]])
       end
 
-      it 'names the program type label when a rule reaches outside Applies to' do
+      it 'names the program type label when a rule reaches outside Applicability' do
         create(:housing_attribute_applicability, definition: amount, field: 'program_type', value: 'Project-Based')
 
         expect { amount.sync_required_when_rules!([row('program_types' => ['Sponsor-Based'])]) }.to raise_error(ActiveRecord::RecordInvalid)
 
-        expect(amount.errors[:base]).to eq(['Required when rule 1: Sponsor-Based (mobile) is not in Applies to'])
+        expect(amount.errors[:base]).to eq(['Required when rule 1: Sponsor-Based (mobile) is not in Applicability'])
       end
 
       it 'rejects rules on a value-less attribute' do
@@ -319,7 +334,7 @@ RSpec.describe HousingAttributeDefinition, type: :model do
         expect(building_selects).to eq(1)
       end
 
-      it 'allows a rule inside Applies to' do
+      it 'allows a rule inside Applicability' do
         create(:housing_attribute_applicability, definition: amount, field: 'match_route_id', value: hsa.id.to_s)
 
         amount.sync_required_when_rules!([row('match_route_ids' => [hsa.id.to_s])])
@@ -631,6 +646,61 @@ RSpec.describe HousingAttributeDefinition, type: :model do
       expect(too_long).not_to be_valid
       expect(too_long.errors[:hint]).to eq(['is too long (maximum is 500 characters)'])
       expect(build(:housing_attribute_definition, hint: 'a' * 500)).to be_valid
+    end
+  end
+
+  describe 'allow_multiple' do
+    let(:heating) { create(:housing_attribute_definition, :with_values, :allow_multiple, name: 'Heating') }
+    let(:values) { heating.definition_values.order(:sort_order).to_a }
+    let(:message) { 'Allow multiple values cannot be turned off while a building, unit (including deleted units) or vacancy submission holds more than one value.' }
+
+    def draft_holding(*unit_values)
+      submission = create(:vacancy_submission)
+      units = unit_values.each_with_index.map do |held, index|
+        submission.units.first.merge('uid' => "u#{index}", 'housing_attributes' => held.map { |value| { 'definition_id' => heating.id, 'definition_value_id' => value.id } })
+      end
+      submission.update_column(:draft_data, submission.draft_data.merge('units' => units))
+    end
+
+    it 'defaults to off' do
+      expect(create(:housing_attribute_definition, :with_values).allow_multiple).to be(false)
+    end
+
+    it 'is cleared on types that take no list of values' do
+      expect(create(:housing_attribute_definition, :free_text, :allow_multiple).reload.allow_multiple).to be(false)
+      expect(create(:housing_attribute_definition, :allow_multiple).reload.allow_multiple).to be(false)
+    end
+
+    it 'cannot be turned off while one unit holds two values' do
+      unit = create(:unit, building: create(:building))
+      values.each { |value| create(:housing_attribute, housingable: unit, definition: heating, definition_value: value) }
+
+      expect(heating.update(allow_multiple: false)).to be(false)
+      expect(heating.errors[:base]).to eq([message])
+      expect(heating.reload.allow_multiple).to be(true)
+    end
+
+    it 'cannot be turned off while one vacancy unit holds two values' do
+      draft_holding(values)
+
+      expect(heating.update(allow_multiple: false)).to be(false)
+      expect(heating.errors[:base]).to eq([message])
+    end
+
+    it 'can be turned off when each record and vacancy unit holds one value' do
+      building = create(:building)
+      unit = create(:unit, building: building)
+      create(:housing_attribute, housingable: building, definition: heating, definition_value: values.first)
+      create(:housing_attribute, housingable: unit, definition: heating, definition_value: values.second)
+      draft_holding([values.first], [values.second])
+
+      expect(heating.update(allow_multiple: false)).to be(true)
+      expect(heating.reload.allow_multiple).to be(false)
+    end
+
+    it 'names multiple-value lists in the type label' do
+      expect(heating.value_type_label).to eq('List of values (multiple)')
+      expect(create(:housing_attribute_definition, :with_values).value_type_label).to eq('List of values')
     end
   end
 end

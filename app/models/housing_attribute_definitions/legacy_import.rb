@@ -42,11 +42,13 @@ module HousingAttributeDefinitions
 
     def call
       base_sort_order = HousingAttributeGroup.maximum(:sort_order).to_i
-      HousingAttribute.transaction do
-        import_rows
-        ensure_shared_spaces
-        rewrite_drafts
-        rank_created_groups(base_sort_order)
+      HousingAttributeApplicability.memoizing_allowed_values do
+        HousingAttribute.transaction do
+          import_rows
+          ensure_shared_spaces
+          rewrite_drafts
+          rank_created_groups(base_sort_order)
+        end
       end
       log_result
       @result
@@ -120,7 +122,7 @@ module HousingAttributeDefinitions
     def find_or_create_definition(key:, name:, valued:, group:, active:)
       @definitions[[key, valued]] ||=
         existing_definition(name, valued) ||
-        create_definition(name: name, value_type: valued ? 'list' : 'none', group: group, active: active)
+        create_definition(name: name, value_type: valued ? 'list' : 'none', allow_multiple: valued, group: group, active: active)
     end
 
     def existing_definition(name, valued)
@@ -142,7 +144,11 @@ module HousingAttributeDefinitions
 
     def create_definition(**attributes)
       @result[:definitions_created] += 1
-      HousingAttributeDefinition.create!(**attributes)
+      HousingAttributeDefinition.create!(**attributes).tap { |definition| definition.sync_applicabilities!(default_applicabilities) }
+    end
+
+    def default_applicabilities
+      @default_applicabilities ||= HousingAttributeApplicability.default_selections
     end
 
     def find_or_create_value(definition, text, active)

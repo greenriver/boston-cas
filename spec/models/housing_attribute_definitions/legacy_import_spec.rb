@@ -69,6 +69,26 @@ RSpec.describe HousingAttributeDefinitions::LegacyImport do
     definition = HousingAttributeDefinition.find_by!(name: 'Utilities')
     expect(definition.definition_values.pluck(:value)).to contain_exactly('Heat', 'Electric')
     expect([heat.reload.definition_value.value, elec.reload.definition_value.value]).to eq(['Heat', 'Electric'])
+    expect(definition.allow_multiple).to be(true)
+  end
+
+  it 'applies every definition it creates to the active match routes only' do
+    active_routes = [create(:default_route), create(:route_four)]
+    create(:provider_route, active: false)
+    legacy(housingable: unit, name: 'Utilities', value: 'Heat', include_value: true)
+    legacy(housingable: unit, name: 'Laundry', include_value: false)
+    legacy(housingable: unit, name: 'Sauna', include_value: false).destroy
+    submission = create(:vacancy_submission)
+    draft_unit = { 'uid' => 'u1', 'amenities' => ['Dishwasher'] }
+    submission.update_column(:draft_data, submission.draft_data.merge('units' => [draft_unit]))
+    active_route_ids = MatchRoutes::Base.active.pluck(:id).map(&:to_s)
+
+    described_class.new.call
+
+    applicabilities = HousingAttributeDefinition.includes(:applicabilities).to_h { |definition| [definition.name, definition.applicabilities.map { |row| [row.field, row.value] }] }
+    expect(active_route_ids).to include(*active_routes.map { |route| route.id.to_s })
+    expect(applicabilities.keys).to contain_exactly('Utilities', 'Laundry', 'Sauna', 'Dishwasher', 'Kitchen', 'Living Room', 'Bathroom')
+    expect(applicabilities.values).to all(match_array(active_route_ids.map { |id| ['match_route_id', id] }))
   end
 
   it 'renames the value-less side of a name used both ways and reports it' do
