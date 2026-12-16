@@ -348,6 +348,21 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect(response.body).to match(/value="#{building.id}"[^>]*selected|selected[^>]*value="#{building.id}"/)
     end
 
+    it 'ties the more than four bedrooms option to the unit notes' do
+      sub_program = create(:sub_program, program: program, program_type: 'Project-Based', building: building)
+      get_vacancy_section(sub_program)
+      card = Nokogiri::HTML(response.body).at_css('[data-unit-entry]')
+      bedrooms = card.at_css('select[name="vacancy_submission[units][0][bedrooms]"]')
+      notes = card.at_css('textarea[name="vacancy_submission[units][0][notes]"]')
+
+      expect(card['data-controller'].split).to include('vacancy-unit-notes')
+      expect(bedrooms.css('option').map { |option| option['value'] }).to include(card['data-vacancy-unit-notes-required-for-value'])
+      expect(bedrooms['data-vacancy-unit-notes-target']).to eq('bedrooms')
+      expect(card.at_css("##{bedrooms['aria-describedby']}").text.strip).to eq('If you choose "Other/More than four", you must describe the unit in Unit Notes.')
+      expect(notes['data-vacancy-unit-notes-target']).to eq('notes')
+      expect(card.at_css("label[for='#{notes['id']}'] abbr[hidden]")['data-vacancy-unit-notes-target']).to eq('marker')
+    end
+
     it 'shows the confidential warning when the sub-program is confidential' do
       sub_program = create(:sub_program, program: program, program_type: 'Project-Based', building: building, confidential: true)
       get_vacancy_section(sub_program)

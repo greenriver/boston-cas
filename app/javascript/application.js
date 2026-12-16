@@ -15,6 +15,7 @@ import RequirementsController from './controllers/requirements_controller'
 import VacancyUnitBuildingController from './controllers/vacancy_unit_building_controller'
 import VacancyUnitHousingAttributesController from './controllers/vacancy_unit_housing_attributes_controller'
 import VacancyUnitMediaLinksController from './controllers/vacancy_unit_media_links_controller'
+import VacancyUnitNotesController from './controllers/vacancy_unit_notes_controller'
 import VacancyUnitRequirementsController from './controllers/vacancy_unit_requirements_controller'
 import VacancyUnitsController from './controllers/vacancy_units_controller'
 
@@ -60,5 +61,6 @@ application.register('requirements', RequirementsController)
 application.register('vacancy-unit-building', VacancyUnitBuildingController)
 application.register('vacancy-unit-housing-attributes', VacancyUnitHousingAttributesController)
 application.register('vacancy-unit-media-links', VacancyUnitMediaLinksController)
+application.register('vacancy-unit-notes', VacancyUnitNotesController)
 application.register('vacancy-unit-requirements', VacancyUnitRequirementsController)
 application.register('vacancy-units', VacancyUnitsController)

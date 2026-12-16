@@ -5,7 +5,7 @@
 - default_building_id = local_assigns.fetch(:default_building_id, nil)
 - confidential = local_assigns.fetch(:confidential, false)
 - unit_context = readonly ? {} : vacancy_unit_context(local_assigns.fetch(:applicability_context, {}), unit, default_building_id)
-.c-card.mb-2{data: (readonly ? {} : { 'unit-entry': '', controller: 'vacancy-unit-housing-attributes' })}
+.c-card.mb-2{data: (readonly ? {} : { 'unit-entry': '', controller: 'vacancy-unit-housing-attributes vacancy-unit-notes', 'vacancy-unit-notes-required-for-value': VacancySubmission::MORE_THAN_FOUR_BEDROOMS })}
   .c-card__header
     - if readonly && unit['unit_id'].present? && can_edit_units?
       .d-flex.justify-content-between.align-items-center
@@ -32,8 +32,11 @@
             %dd.vs-field-value.mb-0= simple_format(h(unit['notes']))
     - else
       .mb-3
-        %label.form-label Unit Notes
-        %textarea.form-control{name: "vacancy_submission[units][#{index}][notes]", rows: 3, placeholder: 'Any notes about this unit...'}= unit['notes']
+        - notes_id = "unit_#{index}_notes"
+        %label.form-label{ for: notes_id }
+          Unit Notes
+          %abbr{ title: 'required', hidden: true, data: { 'vacancy-unit-notes-target' => 'marker' } } *
+        %textarea.form-control{id: notes_id, data: { 'vacancy-unit-notes-target' => 'notes' }, name: "vacancy_submission[units][#{index}][notes]", rows: 3, placeholder: 'Any notes about this unit...'}= unit['notes']
   - unless readonly
     .d-flex.justify-content-end.mt-2
       %button.btn.btn-sm.btn-outline-danger{type: 'button', data: { action: 'vacancy-units#removeUnit' }} Remove

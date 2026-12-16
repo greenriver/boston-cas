@@ -31,7 +31,9 @@
         %label.form-label
           Number of bedrooms
           %abbr{title: 'required'} *
-        %select.form-select.select2{ name: "vacancy_submission[units][#{index}][bedrooms]", required: true }
+        - bedrooms_hint_id = "unit_#{index}_bedrooms_hint"
+        %select.form-select.select2{ name: "vacancy_submission[units][#{index}][bedrooms]", required: true, aria: { describedby: bedrooms_hint_id }, data: { 'vacancy-unit-notes-target' => 'bedrooms' } }
           %option{value: ''} Select...
           - VacancySubmission::BEDROOM_OPTIONS.each_key do |opt|
             %option{value: opt, selected: unit['bedrooms'] == opt}= opt
+        .form-text{ id: bedrooms_hint_id } If you choose "#{VacancySubmission::MORE_THAN_FOUR_BEDROOMS}", you must describe the unit in Unit Notes.
