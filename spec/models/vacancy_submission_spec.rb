@@ -173,6 +173,42 @@ RSpec.describe VacancySubmission, type: :model do
       end
     end
 
+    context 'when a unit has more than four bedrooms' do
+      let(:submission) do
+        described_class.new(
+          status: 'awaiting_approval',
+          draft_data: {
+            'program_id' => program.id,
+            'sub_program_id' => sub_program.id,
+            'is_voucher' => false,
+            'units' => [
+              { **unit_details, 'building_id' => building.id, 'unit_number' => '1A', 'bedrooms' => 'Four bedrooms' },
+              { **unit_details, 'building_id' => building.id, 'unit_number' => '1B', 'bedrooms' => 'Other/More than four', 'notes' => notes },
+            ],
+          },
+        )
+      end
+
+      context 'with a blank unit note' do
+        let(:notes) { ' ' }
+
+        it 'requires a note on that unit only' do
+          expect(submission).not_to be_valid
+          expect(unit_errors(submission)).to contain_exactly(
+            unit_index: 1, field: 'notes', field_message: 'Enter the number of bedrooms', full_message: 'Unit 2 needs a note with the number of bedrooms',
+          )
+        end
+      end
+
+      context 'with a unit note' do
+        let(:notes) { 'Six bedrooms' }
+
+        it 'is valid' do
+          expect(submission).to be_valid
+        end
+      end
+    end
+
     it 'is invalid when one of multiple physical units is missing its building or unit number' do
       vs = described_class.new(
         status: 'awaiting_approval',
@@ -1593,11 +1629,13 @@ RSpec.describe VacancySubmission, type: :model do
 
         context 'bedrooms' do
           {
-            'SRO' => { rule: :sro_ok_rule, variable: nil },
+            'Single Room Occupancy (SRO)' => { rule: :sro_ok_rule, variable: nil },
             'Studio' => { rule: :bedroom_exact_rule, variable: '1' },
             'One bedroom' => { rule: :bedroom_exact_rule, variable: '1' },
             'Two bedrooms' => { rule: :bedroom_exact_rule, variable: '2' },
-            'Three or more bedrooms' => { rule: :bedroom_exact_rule, variable: '3' },
+            'Three bedrooms' => { rule: :bedroom_exact_rule, variable: '3' },
+            'Four bedrooms' => { rule: :bedroom_exact_rule, variable: '4' },
+            'Other/More than four' => { rule: :bedroom_exact_rule, variable: '5' },
           }.each do |bedroom_option, expectation|
             it "creates the expected Requirement for bedrooms: #{bedroom_option}" do
               physical_submission.units = [
@@ -1606,6 +1644,7 @@ RSpec.describe VacancySubmission, type: :model do
                   'building_id' => building.id,
                   'unit_number' => '1A',
                   'bedrooms' => bedroom_option,
+                  'notes' => 'Bedroom details',
                 },
               ]
               physical_submission.save!

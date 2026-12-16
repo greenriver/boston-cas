@@ -33,14 +33,18 @@ class VacancySubmission < ApplicationRecord
     'Wheelchair accessible building' => Rules::Wheelchair,
   }.merge(ELEVATOR_ACCESSIBILITY_OPTIONS.index_with { nil }).freeze
 
-  # Studio and 3+ bedrooms don't have a dedicated Rule yet, so we approximate
-  # with Rules::BedroomExact until product decides how they should be modeled.
+  MORE_THAN_FOUR_BEDROOMS = 'Other/More than four'
+
+  # Rules::BedroomExact has no Studio option, so Studio matches as one bedroom.
+  # Pathways assessments offer at most five bedrooms, so more than four matches as exactly five.
   BEDROOM_OPTIONS = {
-    'SRO' => { rule_class: Rules::SroOk, variable: nil },
-    'Studio' => { rule_class: Rules::BedroomExact, variable: 1 }, # approximation; TBD with product team
+    'Single Room Occupancy (SRO)' => { rule_class: Rules::SroOk, variable: nil },
+    'Studio' => { rule_class: Rules::BedroomExact, variable: 1 },
     'One bedroom' => { rule_class: Rules::BedroomExact, variable: 1 },
     'Two bedrooms' => { rule_class: Rules::BedroomExact, variable: 2 },
-    'Three or more bedrooms' => { rule_class: Rules::BedroomExact, variable: 3 }, # collapses 3+ to exactly 3 for now
+    'Three bedrooms' => { rule_class: Rules::BedroomExact, variable: 3 },
+    'Four bedrooms' => { rule_class: Rules::BedroomExact, variable: 4 },
+    MORE_THAN_FOUR_BEDROOMS => { rule_class: Rules::BedroomExact, variable: 5 },
   }.freeze
 
   AGE_LIMIT_OPTIONS = {
@@ -402,6 +406,7 @@ class VacancySubmission < ApplicationRecord
         add_unit_error(index, 'date_ready', 'needs a ready date', 'Enter the date the unit will be ready') if unit['date_ready'].blank?
         add_unit_error(index, 'age_limit', 'needs an age limit', 'Select an age limit') if unit['age_limit'].blank?
         add_unit_error(index, 'bedrooms', 'needs a number of bedrooms', 'Select the number of bedrooms') if unit['bedrooms'].blank?
+        add_unit_error(index, 'notes', 'needs a note with the number of bedrooms', 'Enter the number of bedrooms') if unit['bedrooms'] == MORE_THAN_FOUR_BEDROOMS && unit['notes'].blank?
       end
       validate_requirement_variables(unit, index)
       validate_media_link_urls(unit, index)
