@@ -1,0 +1,9 @@
+- title = 'Add a Housing Attribute'
+- content_for :title, title
+= content_for :crumbs do
+  = link_to action: :index do
+    &laquo; Manage Housing Attributes
+
+%h1= content_for :title
+
+= render 'form'

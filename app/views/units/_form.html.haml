@@ -1,5 +1,6 @@
 = simple_form_for [@unit] do |f|
   = f.error_notification
+  = f.error :base
   - disabled = false
   - hint = ''
   .form-inputs.margin-top-02
@@ -19,10 +20,9 @@
     = f.association :building, as: :select2, label_method: :name, disabled: disabled, label: "#{Building.model_name.human}"
     = f.input :name
     - if ! @unit.persisted? && @unit&.building&.housing_attributes.present?
-      = render 'housing_attributes/attributes', housing_object: @unit.building, mode: 'read', heading: 'Default Building Attributes', subheading: 'The following attributes will be applied on unit creation'
+      = render 'housing_attributes/grouped', housing_object: @unit.building, mode: 'read', heading: 'Default Building Attributes', subheading: 'The following attributes will be applied on unit creation'
     - if @unit.persisted?
-      = render 'housing_attributes/attributes', housing_object: @unit, mode: 'edit'
-      = render 'housing_attributes/amenities', housing_object: @unit, mode: 'edit'
+      = render 'housing_attributes/grouped', housing_object: @unit, mode: 'edit', heading: 'Attributes'
       = render 'housing_media_links/links', housing_object: @unit, mode: 'edit'
       = render 'requirement_manager/form_fields', form: f, selected_requirements_heading: "Rules for this #{Unit.model_name.human}", on_unit: true
       = f.input :notes, as: :text, label: 'Notes', hint: 'Notes about this unit'

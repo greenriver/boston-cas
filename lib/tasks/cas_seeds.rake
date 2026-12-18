@@ -14,6 +14,7 @@ namespace :cas_seeds do
     :create_match_decision_reasons,
     :seed_match_decision_reason_assignments,
     :create_mitigation_reasons,
+    :create_housing_attribute_shared_spaces,
     :create_admin_user,
     :ensure_all_users_have_contacts,
   ]
@@ -46,6 +47,11 @@ namespace :cas_seeds do
   desc 'create mitigation reasons'
   task create_mitigation_reasons: [:environment, 'log:info_to_stdout'] do
     CasSeeds::MitigationReasons.new.run!
+  end
+
+  desc 'create the Shared Spaces housing attribute definitions'
+  task create_housing_attribute_shared_spaces: [:environment, 'log:info_to_stdout'] do
+    CasSeeds::HousingAttributeSharedSpaces.new.run!
   end
 
   desc 'import vouchers'
