@@ -37,8 +37,10 @@ class VacancySubmission < ApplicationRecord
 
   # Rules::BedroomExact has no Studio option, so Studio matches as one bedroom.
   # Pathways assessments offer at most five bedrooms, so more than four matches as exactly five.
+  # Keys are stored in draft units and read back at approval; change the wording shown to users
+  # with a Translation for the key, not by renaming the key.
   BEDROOM_OPTIONS = {
-    'Single Room Occupancy (SRO)' => { rule_class: Rules::SroOk, variable: nil },
+    'SRO' => { rule_class: Rules::SroOk, variable: nil },
     'Studio' => { rule_class: Rules::BedroomExact, variable: 1 },
     'One bedroom' => { rule_class: Rules::BedroomExact, variable: 1 },
     'Two bedrooms' => { rule_class: Rules::BedroomExact, variable: 2 },

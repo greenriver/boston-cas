@@ -1629,7 +1629,7 @@ RSpec.describe VacancySubmission, type: :model do
 
         context 'bedrooms' do
           {
-            'Single Room Occupancy (SRO)' => { rule: :sro_ok_rule, variable: nil },
+            'SRO' => { rule: :sro_ok_rule, variable: nil },
             'Studio' => { rule: :bedroom_exact_rule, variable: '1' },
             'One bedroom' => { rule: :bedroom_exact_rule, variable: '1' },
             'Two bedrooms' => { rule: :bedroom_exact_rule, variable: '2' },

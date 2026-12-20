@@ -7863,6 +7863,7 @@ ALTER TABLE ONLY public.vouchers
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261220000001'),
 ('20261209000002'),
 ('20261209000001'),
 ('20261208000004'),

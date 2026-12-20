@@ -363,6 +363,17 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect(card.at_css("label[for='#{notes['id']}'] abbr[hidden]")['data-vacancy-unit-notes-target']).to eq('marker')
     end
 
+    it 'labels bedroom options and the notes hint with their translations and posts the stored values' do
+      Translation.create!(key: 'SRO', text: 'Single room')
+      Translation.create!(key: 'Other/More than four', text: 'Five or more')
+      sub_program = create(:sub_program, program: program, program_type: 'Project-Based', building: building)
+      get_vacancy_section(sub_program)
+      bedrooms = Nokogiri::HTML(response.body).at_css('select[name="vacancy_submission[units][0][bedrooms]"]')
+
+      expect(bedrooms.css('option').map { |option| [option['value'], option.text] }).to include(['SRO', 'Single room'], ['Other/More than four', 'Five or more'], ['Studio', 'Studio'])
+      expect(Nokogiri::HTML(response.body).at_css("##{bedrooms['aria-describedby']}").text.strip).to eq('If you choose "Five or more", you must describe the unit in Unit Notes.')
+    end
+
     it 'shows the confidential warning when the sub-program is confidential' do
       sub_program = create(:sub_program, program: program, program_type: 'Project-Based', building: building, confidential: true)
       get_vacancy_section(sub_program)
@@ -910,6 +921,31 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       note2 = create(:vacancy_submission_note, vacancy_submission: submission, created_at: 1.minute.ago)
       get :show, params: { id: submission.id }
       expect(assigns(:notes).to_a).to eq([note1, note2])
+    end
+
+    context 'when a unit stores the SRO bedroom option' do
+      render_views
+
+      before do
+        Translation.create!(key: 'SRO', text: 'Single room')
+        submission.units = [submission.units.first.merge('bedrooms' => 'SRO')]
+        submission.save!
+      end
+
+      it 'shows the translated bedroom label' do
+        get :show, params: { id: submission.id }
+        bedrooms = Nokogiri::HTML(response.body).xpath("//dt[normalize-space()='Bedrooms']/following-sibling::dd[1]").text.strip
+        expect(bedrooms).to eq('Single room')
+      end
+
+      it 'shows a stored value that is not a bedroom option as stored, without adding a translation key' do
+        submission.units = [submission.units.first.merge('bedrooms' => 'Six bedrooms')]
+        submission.save!
+
+        expect { get :show, params: { id: submission.id } }.not_to(change { Translation.where(key: 'Six bedrooms').count })
+        bedrooms = Nokogiri::HTML(response.body).xpath("//dt[normalize-space()='Bedrooms']/following-sibling::dd[1]").text.strip
+        expect(bedrooms).to eq('Six bedrooms')
+      end
     end
 
     context 'when the submission is active and has a linked unit' do
