@@ -60,6 +60,55 @@ RSpec.describe 'Admin::MatchDecisionReasons', type: :request do
       expect(reason.referral_result).to eq(MatchDecisionReasons::Base::PROVIDER_REJECTED)
       expect(reason.active).to eq(false)
     end
+
+    it 're-renders the edit form without renaming a reason the application looks up by name' do
+      reason = create(:match_decision_reason, name: 'Vacancy filled by other client')
+
+      patch admin_match_decision_reason_path(reason), params: { match_decision_reason: { name: 'Unit filled' } }
+
+      expect(response).to render_template(:edit)
+      expect(reason.reload.name).to eq('Vacancy filled by other client')
+    end
+
+    it 'updates the active flag on a locked reason when the form omits the disabled name field' do
+      reason = create(:match_decision_reason, name: 'Vacancy filled by other client', active: true)
+
+      patch admin_match_decision_reason_path(reason), params: { match_decision_reason: { active: false } }
+
+      expect(response).to redirect_to(admin_match_decision_reasons_path)
+      expect(reason.reload.active).to eq(false)
+    end
+  end
+
+  describe 'locked names' do
+    let!(:locked_reason) { create(:match_decision_reason, name: 'Vacancy filled by other client') }
+    let!(:unlocked_reason) { create(:match_decision_reason, name: 'Client Deceased') }
+
+    it 'disables the name field and explains why on the edit form of a locked reason' do
+      get edit_admin_match_decision_reason_path(locked_reason)
+
+      name_input = Nokogiri::HTML(response.body).at_css('input[name="match_decision_reason[name]"]')
+      expect(name_input['disabled']).to eq('disabled')
+      expect(response.body).to include('used in application logic')
+    end
+
+    it 'leaves the name field editable on the edit form of an unlocked reason' do
+      get edit_admin_match_decision_reason_path(unlocked_reason)
+
+      name_input = Nokogiri::HTML(response.body).at_css('input[name="match_decision_reason[name]"]')
+      expect(name_input['disabled']).to be_nil
+      expect(response.body).not_to include('used in application logic')
+    end
+
+    it 'marks only locked reasons on the index' do
+      get admin_match_decision_reasons_path
+
+      rows = Nokogiri::HTML(response.body).css('tbody tr')
+      locked_row = rows.find { |row| row.text.include?('Vacancy filled by other client') }
+      unlocked_row = rows.find { |row| row.text.include?('Client Deceased') }
+      expect(locked_row.at_css('.icon-lock')).not_to be_nil
+      expect(unlocked_row.at_css('.icon-lock')).to be_nil
+    end
   end
 
   describe 'authorization' do

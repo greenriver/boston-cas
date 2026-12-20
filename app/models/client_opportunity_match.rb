@@ -881,7 +881,7 @@ class ClientOpportunityMatch < ApplicationRecord
               decision_id: match.current_decision.id,
               action: :canceled,
             )
-            reason = MatchDecisionReasons::AdministrativeCancel.find_by(name: 'Client received another housing opportunity')
+            reason = MatchDecisionReasons::AdministrativeCancel.find_by(name: MatchDecisionReasons::Base::CLIENT_HOUSED_ELSEWHERE_NAME)
             match.current_decision.update! status: 'canceled', administrative_cancel_reason_id: reason.id
             match.poached!
           else
@@ -910,7 +910,7 @@ class ClientOpportunityMatch < ApplicationRecord
               action: :canceled,
             )
             opportunity.notify_contacts_opportunity_taken(match)
-            reason = MatchDecisionReasons::AdministrativeCancel.find_by(name: 'Vacancy filled by other client')
+            reason = MatchDecisionReasons::AdministrativeCancel.find_by(name: MatchDecisionReasons::Base::VACANCY_FILLED_NAME)
             match.current_decision.update! status: 'canceled', administrative_cancel_reason_id: reason.id
             match.poached!
           elsif ! match.closed?
@@ -938,7 +938,7 @@ class ClientOpportunityMatch < ApplicationRecord
                                          decision_id: match.current_decision.id,
                                          action: :canceled)
       opportunity.notify_contacts_opportunity_taken(match)
-      reason = MatchDecisionReasons::AdministrativeCancel.find_by(name: 'Vacancy filled by other client')
+      reason = MatchDecisionReasons::AdministrativeCancel.find_by(name: MatchDecisionReasons::Base::VACANCY_FILLED_NAME)
       match.current_decision.update! status: 'canceled', administrative_cancel_reason_id: reason.id
       match.poached!
     end

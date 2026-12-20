@@ -15,6 +15,11 @@
     link on that
     = link_to("route's admin page", admin_match_routes_path)
 
+  %p.text-muted
+    Reasons marked with
+    %span.icon-lock
+    are used in application logic, so their names can’t be changed.
+
   .table-responsive
     .c-card.c.card__flush.mb-4
       .c-card__content.p-0
@@ -28,7 +33,10 @@
           %tbody
             - @match_decision_reasons.each do |reason|
               %tr
-                %td= link_to reason.name, edit_admin_match_decision_reason_path(reason)
+                %td
+                  = link_to reason.name, edit_admin_match_decision_reason_path(reason)
+                  - if reason.name_locked?
+                    %span.icon-lock{ title: 'Name is used in application logic and can’t be changed', aria: { label: 'Name is used in application logic and can’t be changed' } }
                 %td= reason.referral_result_text
                 %td= checkmark reason.active
                 %td

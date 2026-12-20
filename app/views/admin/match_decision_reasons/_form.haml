@@ -3,7 +3,10 @@
   = simple_form_for @match_decision_reason, as: :match_decision_reason, url: url do |f|
     = f.error_notification
     .form-inputs
-      = f.input :name
+      - if @match_decision_reason.name_locked?
+        = f.input :name, disabled: true, hint: 'This name can’t be changed because it is used in application logic.'
+      - else
+        = f.input :name
       = f.input :referral_result, as: :select, collection: { 'None' => nil, 'Client Rejected' => MatchDecisionReasons::Base::CLIENT_REJECTED, 'Provider Rejected' => MatchDecisionReasons::Base::PROVIDER_REJECTED }, include_blank: false
       = f.input :active
 

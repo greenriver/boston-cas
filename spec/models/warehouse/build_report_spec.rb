@@ -453,7 +453,8 @@ RSpec.describe Warehouse::BuildReport, type: :model do
     it 'still appends the historical explanation after the catalog reason is renamed away from "Other"' do
       reason = create(:dnd_staff_decline_reason, name: 'Other')
       decision.update!(decline_reason: reason, decline_reason_other_explanation: 'Custom explanation')
-      reason.update!(name: 'Something else entirely')
+      # Skips the rename lock to simulate a rename made before the lock existed.
+      reason.update_column(:name, 'Something else entirely')
 
       result = build_report.explain(decision.reload, :decline_reason)
 
