@@ -9,6 +9,7 @@
 class UnitForBuildingController < ApplicationController
   before_action :authenticate_user!
   before_action :require_can_add_vacancies!
+  before_action :require_can_edit_units!, only: [:edit, :update]
   before_action :set_program
   before_action :set_sub_program
   include AjaxModalRails::Controller

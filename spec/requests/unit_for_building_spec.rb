@@ -101,6 +101,8 @@ RSpec.describe 'UnitForBuilding', type: :request do
     end
 
     it 'returns not found and leaves the unit alone when the user cannot see the program' do
+      submitter.roles << create(:role, can_edit_units: true)
+
       patch program_sub_program_unit_for_building_path(program, sub_program, unit), params: { unit_for_building: { name: 'Unit 5C' } }
 
       expect(response).to have_http_status(:not_found)
@@ -116,7 +118,7 @@ RSpec.describe 'UnitForBuilding', type: :request do
     end
 
     it 'returns not found when the sub-program belongs to another program' do
-      submitter.roles << create(:role, can_view_programs: true)
+      submitter.roles << create(:role, can_view_programs: true, can_edit_units: true)
       other_sub_program = create(:sub_program, program: create(:program, match_route: route))
 
       patch program_sub_program_unit_for_building_path(program, other_sub_program, unit), params: { unit_for_building: { name: 'Unit 5C' } }
@@ -125,12 +127,38 @@ RSpec.describe 'UnitForBuilding', type: :request do
       expect(unit.reload.name).to eq('Unit 4B')
     end
 
-    it 'updates the unit when the user can see the program' do
+    it 'redirects to root and leaves the unit alone when the user cannot edit units' do
       submitter.roles << create(:role, can_view_programs: true)
+
+      get edit_program_sub_program_unit_for_building_path(program, sub_program, unit)
+      expect(response).to redirect_to(root_path)
+
+      patch program_sub_program_unit_for_building_path(program, sub_program, unit), params: { unit_for_building: { name: 'Unit 5C' } }
+
+      expect(response).to redirect_to(root_path)
+      expect(unit.reload.name).to eq('Unit 4B')
+    end
+
+    it 'updates the unit when the user can see the program and edit units' do
+      submitter.roles << create(:role, can_view_programs: true, can_edit_units: true)
 
       patch program_sub_program_unit_for_building_path(program, sub_program, unit), params: { unit_for_building: { name: 'Unit 5C' } }
 
       expect(unit.reload.name).to eq('Unit 5C')
+    end
+
+    it 'offers Edit on the vouchers page only to users who can edit units' do
+      sub_program.update!(program_type: 'Project-Based', building: building)
+      create(:voucher, sub_program: sub_program, unit: unit)
+      submitter.roles << create(:role, can_view_programs: true, can_view_vouchers: true, can_edit_vouchers: true)
+      edit_links = -> { Nokogiri::HTML(response.body).css('a.jEditUnit').size }
+
+      get program_sub_program_vouchers_path(program, sub_program)
+      expect([Nokogiri::HTML(response.body).css('a.jAddUnit').size, edit_links.call]).to eq([1, 0])
+
+      submitter.roles << create(:role, can_edit_units: true)
+      get program_sub_program_vouchers_path(program, sub_program)
+      expect(edit_links.call).to eq(1)
     end
   end
 end
