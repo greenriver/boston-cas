@@ -103,7 +103,7 @@ RSpec.describe Menu::Menu do
               ['Translations', '/admin/translation_keys'],
               ['Match Routes', '/admin/match_routes'],
               ['Decline & Cancel Reasons', '/admin/match_decision_reasons'],
-              ['Housing Attributes', '/admin/housing_attribute_names'],
+              ['Housing Attributes', '/admin/housing_attribute_definitions'],
               ['Tags', '/tags'],
             ],
             'Status' => [['Sessions', '/admin/sessions']],

@@ -6,11 +6,7 @@
     %dt.vs-field-label Age Limit
     %dd.vs-field-value.mb-2= unit['age_limit'].presence || '—'
     %dt.vs-field-label Bedrooms
-    %dd.vs-field-value.mb-2= unit['bedrooms'].presence || '—'
-  - shared = Array(unit['shared_spaces']).select(&:present?)
-  - if shared.any?
-    %dt.vs-field-label Shared Spaces
-    %dd.vs-field-value.mb-2= shared.join(', ')
+    %dd.vs-field-value.mb-2= VacancySubmission.bedrooms_label(unit['bedrooms'].presence) || '—'
 - else
   %fieldset.mb-4
     %legend
@@ -35,14 +31,9 @@
         %label.form-label
           Number of bedrooms
           %abbr{title: 'required'} *
-        %select.form-select.select2{ name: "vacancy_submission[units][#{index}][bedrooms]", required: true }
+        - bedrooms_hint_id = "unit_#{index}_bedrooms_hint"
+        %select.form-select.select2{ name: "vacancy_submission[units][#{index}][bedrooms]", required: true, aria: { describedby: bedrooms_hint_id }, data: { 'vacancy-unit-notes-target' => 'bedrooms' } }
           %option{value: ''} Select...
           - VacancySubmission::BEDROOM_OPTIONS.each_key do |opt|
-            %option{value: opt, selected: unit['bedrooms'] == opt}= opt
-    .mb-3
-      %label.form-label Shared spaces
-      .d-flex.gap-4
-        - VacancySubmission::SHARED_SPACE_OPTIONS.each do |space|
-          .form-check
-            %input.form-check-input{ type: 'checkbox', name: "vacancy_submission[units][#{index}][shared_spaces][]", value: space, id: "unit_#{index}_shared_#{space.parameterize}", checked: Array(unit['shared_spaces']).include?(space) }
-            %label.form-check-label{ for: "unit_#{index}_shared_#{space.parameterize}" }= space
+            %option{value: opt, selected: unit['bedrooms'] == opt}= Translation.translate(opt)
+        .form-text{ id: bedrooms_hint_id } If you choose "#{Translation.translate(VacancySubmission::MORE_THAN_FOUR_BEDROOMS)}", you must describe the unit in Unit Notes.

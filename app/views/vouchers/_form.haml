@@ -47,6 +47,7 @@
       else {
         $(this).closest('.row').find('.jAddUnit').hide();
         var jUnit = $(this).closest('.row').find('.jEditUnit');
+        if (!jUnit.length) return;
         var href = jUnit.attr('href').replace(/\/unit_for_building\/\d+\/edit/, '/unit_for_building/' + $(this).val() + '/edit');
         jUnit.attr('href', href)
         jUnit.show();

@@ -1,0 +1,9 @@
+- title = 'Add a Group'
+- content_for :title, title
+= content_for :crumbs do
+  = link_to admin_housing_attribute_groups_path do
+    &laquo; Housing Attribute Groups
+
+%h1= content_for :title
+
+= render 'form'

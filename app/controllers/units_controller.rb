@@ -9,7 +9,7 @@
 class UnitsController < ApplicationController
   before_action :authenticate_user!
   before_action :require_can_view_units!
-  before_action :require_can_edit_units!, only: [:update, :destroy, :create]
+  before_action :require_can_edit_units!, only: [:update, :destroy, :create, :restore, :deactivate]
   before_action :set_unit, only: [:show, :edit, :update, :destroy]
   helper_method :sort_column, :sort_direction
   include AjaxModalRails::Controller
@@ -46,8 +46,7 @@ class UnitsController < ApplicationController
   def new
     @unit = Unit.new
     set_building
-    @unit.elevator_accessible = @unit.building.elevator_accessible_default
-    set_building
+    @unit.elevator_accessible = @unit.building&.elevator_accessible_default
   end
 
   # GET /hmis/units/1/edit
@@ -57,14 +56,13 @@ class UnitsController < ApplicationController
   # POST /hmis/units
   def create
     @unit = Unit.new(unit_params)
-    if @unit.save
+    if @unit.save_with_default_housing_attributes
       if @unit[:available]
         # make sure we have an opportunity with the associated unit
         # Or not, since we don't want to double up on opportunities with vouchers that
         # might also include this unit
         # op = Opportunity.where(unit_id: @unit[:id]).first_or_create(unit: @unit, available: true)
       end
-      @unit.apply_default_housing_attributes
       redirect_to building_path(@unit.building)
       flash[:notice] = "Unit #{@unit[:name]} in #{@unit.building.name} was successfully created."
     else

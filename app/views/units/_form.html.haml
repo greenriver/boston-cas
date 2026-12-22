@@ -1,5 +1,6 @@
 = simple_form_for [@unit] do |f|
   = f.error_notification
+  = f.error :base
   - disabled = false
   - hint = ''
   .form-inputs.margin-top-02
@@ -12,17 +13,17 @@
       - disabled = true
       .alert.alert-info.d-flex.justify-content-between.align-items-center.mb-6
         This unit has been deactivated.
-        = link_to "Restore Unit", restore_unit_path(@unit), method: :post, class: 'btn btn-secondary mr-2'
+        - if can_edit_units?
+          = link_to "Restore Unit", restore_unit_path(@unit), method: :post, class: 'btn btn-secondary mr-2'
     %label.margin-bottom-00 Is the Unit Available?
     = f.input :available, disabled: disabled
     = f.input :elevator_accessible, label: 'Is this unit elevator accessible, or a ground floor unit?', hint: 'If un-checked, matches involving this unit will exclude clients who require a ground floor or elevator accessible unit', disabled: disabled
     = f.association :building, as: :select2, label_method: :name, disabled: disabled, label: "#{Building.model_name.human}"
     = f.input :name
     - if ! @unit.persisted? && @unit&.building&.housing_attributes.present?
-      = render 'housing_attributes/attributes', housing_object: @unit.building, mode: 'read', heading: 'Default Building Attributes', subheading: 'The following attributes will be applied on unit creation'
+      = render 'housing_attributes/grouped', housing_object: @unit.building, mode: 'read', heading: 'Default Building Attributes', subheading: 'The following attributes will be applied on unit creation'
     - if @unit.persisted?
-      = render 'housing_attributes/attributes', housing_object: @unit, mode: 'edit'
-      = render 'housing_attributes/amenities', housing_object: @unit, mode: 'edit'
+      = render 'housing_attributes/grouped', housing_object: @unit, mode: 'edit', heading: 'Attributes'
       = render 'housing_media_links/links', housing_object: @unit, mode: 'edit'
       = render 'requirement_manager/form_fields', form: f, selected_requirements_heading: "Rules for this #{Unit.model_name.human}", on_unit: true
       = f.input :notes, as: :text, label: 'Notes', hint: 'Notes about this unit'

@@ -128,16 +128,22 @@ export default class extends Controller {
     let url = `/vacancy_submissions/sub_program_section?sub_program_id=${subProgramId}&section=${section}`
     if (this.vacancySubmissionIdValue) url += `&vacancy_submission_id=${this.vacancySubmissionIdValue}`
 
+    // Forwarded unit data goes in the POST body, not the URL.
+    let body = new URLSearchParams()
     const rawForward = this[containerProp].dataset.forwardParams
     if (rawForward) {
-      const encoded = this.encodeParams(JSON.parse(rawForward))
-      if (encoded) url += `&${encoded}`
+      body = new URLSearchParams(this.encodeParams(JSON.parse(rawForward)))
       delete this[containerProp].dataset.forwardParams
     }
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content
 
     let html
     try {
-      const response = await fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+      const response = await fetch(url, {
+        method: 'POST',
+        body,
+        headers: { 'X-CSRF-Token': csrfToken, 'X-Requested-With': 'XMLHttpRequest' },
+      })
       if (!response.ok) throw new Error(`${section} section request failed with status ${response.status}`)
       html = await response.text()
     } catch (error) {

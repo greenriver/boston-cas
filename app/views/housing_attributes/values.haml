@@ -1,2 +1,2 @@
-- @data.each do |name|
-  %option{value: name}= name
+- @options.each do |value|
+  %option{value: value.id, selected: @selected_ids.include?(value.id)}= value.active? ? value.value : "#{value.value} (retired)"

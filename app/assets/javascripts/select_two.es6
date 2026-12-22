@@ -44,6 +44,14 @@ App.Form.Select2Input = class Select2Input {
       // Init!
       this.$select.select2(options)
 
+      // Select2 hides the select and doesn't copy aria-describedby to the element that takes focus.
+      const describedBy = field.getAttribute('aria-describedby')
+      if (describedBy) {
+        const $container = this.$select.next('.select2-container')
+        const $focusable = field.multiple ? $container.find('.select2-search__field') : $container.find('.select2-selection')
+        $focusable.attr('aria-describedby', describedBy)
+      }
+
       // Add select all functionality if has `multiple` attribute
       if (field.hasAttribute('multiple') && !this.$select.data('disableselectall')) {
         this.initToggleSelectAll()
