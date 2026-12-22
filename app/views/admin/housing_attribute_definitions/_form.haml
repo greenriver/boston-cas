@@ -1,10 +1,11 @@
 - url = @definition.persisted? ? admin_housing_attribute_definition_path(@definition) : admin_housing_attribute_definitions_path
 - applicable = @definition.applicabilities.group_by(&:field).transform_values { |rows| rows.map(&:value) }.merge(@applicability_selections || {})
 - route_options = MatchRoutes::Base.order(:weight).map { |route| [route.title, route.id.to_s] }
-- type_options = SubProgram.types.map { |type| [type[:label], type[:value]] }
 - building_options = Building.order(:name).map { |building| [building.name, building.id.to_s] }
 - takes_rules = @definition.new_record? || !@definition.no_value?
 - rule_rows = @posted_required_when_rules || @definition.required_when_rules.sort_by(&:id).map { |rule| { 'match_route_ids' => rule.match_route_ids, 'program_types' => rule.program_types, 'building_ids' => rule.building_ids, 'trigger_definition_id' => rule.trigger_definition_id.to_s, 'trigger_value_id' => rule.trigger_value_id.to_s } }
+- chosen_types = Array(applicable['program_type']) + rule_rows.flat_map { |row| Array(row['program_types']) }
+- type_options = SubProgram.types.select { |type| type[:building] || chosen_types.include?(type[:value]) }.map { |type| [type[:label], type[:value]] }
 - trigger_ids = rule_rows.map { |row| row['trigger_definition_id'].to_s.to_i }.select(&:positive?)
 - trigger_definitions = HousingAttributeDefinition.where(active: true).or(HousingAttributeDefinition.where(id: trigger_ids)).where.not(id: @definition.id).ordered.includes(:definition_values).to_a
 - trigger_options = trigger_definitions.map { |definition| [definition.active? ? definition.name : "#{definition.name} (retired)", definition.id.to_s] }

@@ -15,7 +15,7 @@ class HousingAttributeGroup < ApplicationRecord
 
   has_many :definitions, class_name: 'HousingAttributeDefinition', foreign_key: :group_id, inverse_of: :group, dependent: :restrict_with_error
 
-  normalizes :name, with: lambda(&:strip)
+  normalizes :name, with: lambda(&:squish)
 
   validates :name, presence: true, uniqueness: { case_sensitive: false, conditions: -> { where(deleted_at: nil) } }
   validates :sort_order, presence: true
@@ -33,7 +33,7 @@ class HousingAttributeGroup < ApplicationRecord
   end
 
   def self.find_or_create_by_name!(name)
-    name = name.to_s.strip
+    name = name.to_s.squish
     find_by('lower(name) = ?', name.downcase) || create!(name: name, sort_order: next_sort_order)
   end
 end

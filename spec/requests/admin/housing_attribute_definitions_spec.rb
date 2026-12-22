@@ -488,6 +488,52 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
       end
     end
 
+    describe 'value sort order' do
+      let(:heating) { create(:housing_attribute_definition, :with_values, name: 'Heating', group: unit_group) }
+      let(:value) { heating.definition_values.find_by!(value: 'One') }
+
+      {
+        '' => 'be blank',
+        '3000000000' => 'must be less than or equal to 1000000',
+        '-5' => 'must be greater than or equal to 0',
+        'abc' => 'is not a number',
+      }.each do |sort_order, message|
+        it "re-renders the form with an error when it is #{sort_order.inspect}" do
+          patch admin_housing_attribute_definition_path(heating), params: {
+            housing_attribute_definition: { name: 'Heat source', definition_values_attributes: { '0' => { id: value.id, value: 'One', sort_order: sort_order } } },
+          }
+
+          expect(response).to have_http_status(:ok)
+          expect(response.body).to include(message)
+          expect(page.at_css('input[name="housing_attribute_definition[name]"]')['value']).to eq('Heat source')
+          expect([heating.reload.name, value.reload.sort_order]).to eq(['Heating', 1])
+        end
+      end
+    end
+
+    describe 'program type choices' do
+      let(:with_buildings) { ['Project-Based', 'Sponsor-Based-With-Site', 'Set-Aside'] }
+
+      def offered(select_name)
+        page.at_css("select[name='#{select_name}']").css('option').map { |option| option['value'] }
+      end
+
+      it 'offers only types that have buildings' do
+        get new_admin_housing_attribute_definition_path
+
+        expect(offered('housing_attribute_definition[applicabilities][program_type][]')).to match_array(with_buildings)
+      end
+
+      it 'keeps offering types already chosen under Applicability or Required when' do
+        definition = create(:housing_attribute_definition, :free_text, name: 'Rent', group: unit_group)
+        definition.sync_applicabilities!('program_type' => ['Navigation'])
+        create(:housing_attribute_required_rule, definition: definition, program_types: ['Tenant-Based'])
+        get edit_admin_housing_attribute_definition_path(definition)
+
+        expect(offered('housing_attribute_definition[applicabilities][program_type][]')).to match_array(with_buildings + ['Navigation', 'Tenant-Based'])
+      end
+    end
+
     describe 'hint' do
       let(:hint_param) { 'housing_attribute_definition[hint]' }
 

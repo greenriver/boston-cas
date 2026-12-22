@@ -33,6 +33,13 @@ RSpec.describe HousingAttributeGroup do
     expect(create(:housing_attribute_group, name: 'amenities').name).to eq('amenities')
   end
 
+  it 'treats runs of inner spaces in a name as one space' do
+    group = create(:housing_attribute_group, name: 'Shared  Spaces')
+
+    expect(group.name).to eq('Shared Spaces')
+    expect(described_class.find_or_create_by_name!('shared   spaces')).to eq(group)
+  end
+
   it 'requires an integer sort order' do
     expect(build(:housing_attribute_group, sort_order: nil).tap(&:valid?).errors[:sort_order]).to eq(["can't be blank"])
     expect(build(:housing_attribute_group, sort_order: 'abc').tap(&:valid?).errors[:sort_order]).to eq(['is not a number'])
