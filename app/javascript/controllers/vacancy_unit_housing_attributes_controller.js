@@ -11,7 +11,8 @@ const MARKER_SELECTOR = '[data-vacancy-unit-housing-attributes-target="marker"]'
 
 // Per unit card: hides housing attribute fields that do not apply to the
 // selected building, shows a required mark on fields whose Required when
-// rules fit, and keeps the "(not applicable)" suffix on held fields current.
+// rules fit, keeps the "(not applicable)" suffix on held fields current, and
+// offers only the held values of a held list outside its buildings.
 // The server decides; this only marks. select2 announces changes with a
 // jQuery-triggered `change`, which native listeners never receive.
 export default class extends Controller {
@@ -51,6 +52,7 @@ export default class extends Controller {
       if (!suffix) return
 
       const outsideBuilding = !this.buildingFits(this.parse(field.dataset.ownBuildingIds), buildingId)
+      this.offerValues(field, outsideBuilding)
       suffix.hidden = !(field.dataset.notApplicableOther === 'true' || outsideBuilding)
     })
     this.groupTargets.forEach((group) => {
@@ -67,6 +69,23 @@ export default class extends Controller {
       const rules = this.parse(field.dataset.requiredRules)
       marker.hidden = !(visible && rules.some((rule) => this.buildingFits(rule.building_ids, buildingId) && this.triggered(rule, held)))
     })
+  }
+
+  // Options are removed rather than disabled because select2 caches each
+  // option's disabled state.
+  offerValues(field, heldOnly) {
+    const select = field.querySelector('select')
+    if (!select) return
+
+    this.valueOptions ||= new WeakMap()
+    if (!this.valueOptions.has(select)) this.valueOptions.set(select, Array.from(select.options))
+    const offered = this.valueOptions.get(select).filter((option) => !(heldOnly && 'unheld' in option.dataset))
+    if (offered.length === select.options.length) return
+
+    const chosen = Array.from(select.selectedOptions).map((option) => option.value)
+    select.replaceChildren(...offered)
+    offered.forEach((option) => { option.selected = chosen.includes(option.value) })
+    if (typeof $ !== 'undefined') $(select).trigger('change.select2')
   }
 
   buildingId() {
