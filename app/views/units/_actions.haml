@@ -1,7 +1,8 @@
 - if unit.active
   = link_to 'Edit', edit_unit_path(unit), class: ['btn', 'btn-sm', 'btn-secondary']
-  .ml-2= link_to 'Deactivate', unit_deactivate_path(unit), method: :post, class: ['btn', 'btn-sm', 'btn-secondary']
-- else
+  - if can_edit_units?
+    .ml-2= link_to 'Deactivate', unit_deactivate_path(unit), method: :post, class: ['btn', 'btn-sm', 'btn-secondary']
+- elsif can_edit_units?
   .ml-2= link_to 'Restore', restore_unit_path(unit), method: :post, class: ['btn', 'btn-sm', 'btn-secondary']
 - if unit.in_use?
   .ml-2{ data: { bs_toggle: :tooltip, bs_title: 'Unit is in use' } }

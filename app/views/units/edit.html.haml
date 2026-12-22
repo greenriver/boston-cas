@@ -19,5 +19,5 @@
               %span.icon-cross
               = "Delete unit: #{@unit.name}"
         .mb-2
-          - if @unit.active?
+          - if @unit.active? && can_edit_units?
             = link_to "Deactivate Unit", unit_deactivate_path(@unit), method: :post, class: 'btn btn-secondary'

@@ -10,7 +10,7 @@ MatchRoutes::<Name>              ordered steps, actor labels, reveal rules
        ├─ Notifications::<Name>::*   who is emailed when a step starts
        │    └─ NotificationsMailer#<notification_type> + text.haml template
        └─ app/views/match_decisions/<name>/_<step>.haml   the decision page
-db/seeds/match_decision_reason_assignments.csv           decline/cancel reasons per step
+MatchDecisionReasonAssignment rows                       decline/cancel reasons per step (admin UI)
 StalledResponse.all_responses                            stall responses per stallable step
 ```
 
@@ -30,7 +30,7 @@ The route row is created inactive by `MatchRoutes::Base.ensure_all` (run by `rak
 | 8 | Mailer methods | `app/mailers/route_<name>_mailer_methods.rb` + `include` in `app/mailers/notifications_mailer.rb` | `route_fourteen_mailer_methods.rb` | 18 methods |
 | 9 | Mail templates | `app/views/notifications_mailer/<notification_type>.text.haml` (flat, no subfolder) | `fourteen_eligibility_screening_hsp.text.haml` | 18 |
 | 10 | Decision pages | `app/views/match_decisions/<name>/_<partial>.haml`, one per `to_partial_path` | see "Views" below | 12 |
-| 11 | Reasons | rows in `db/seeds/match_decision_reason_assignments.csv`, then `rake cas_seeds:seed_match_decision_reason_assignments` | route 14 rows | 12 |
+| 11 | Reasons | Admin → Match Routes → the route → reasons, in each environment after deploy (see "Reasons and stall responses") | | |
 | 12 | Stall responses | add stallable step class names to `steps:` arrays in `app/models/stalled_response.rb`, then `StalledResponse.ensure_all` | route 14 entries | 10 arrays |
 | 13 | Docs | this file: add a "Route N specifics" section | | |
 
@@ -91,7 +91,14 @@ A decision with no partial passes every model spec and returns 500 in the browse
 
 ## Reasons and stall responses
 
-Decline and cancel reasons are data: `MatchDecisionReasonAssignment` rows keyed on route, decision type and kind, seeded from `db/seeds/match_decision_reason_assignments.csv` (header `route_type,decision_type,kind,reason_name,position,requires_explanation,audience`; `reason_name` must exist in `db/seeds/match_decision_reasons.csv`). The seeder is create-only, so removed rows must be deleted by hand in existing databases. Admins can edit reasons afterward in Admin → Match Routes → the route → reasons.
+Decline and cancel reasons are data: `MatchDecisionReasonAssignment` rows keyed on route, decision type and kind. Declining a step requires a reason, so a new route can't be declined until its steps have reasons assigned.
+
+Seeding runs once. `db/seeds/match_decision_reasons.csv` and `db/seeds/match_decision_reason_assignments.csv` fill an empty database (a new install, dev, or specs), and each seeder does nothing once its table has any row, soft-deleted included. Editing either CSV does not change an existing database. In existing databases:
+
+- Add or rename catalog reasons in Admin → Decline & Cancel Reasons.
+- Assign reasons to a new route's steps in Admin → Match Routes → the route → reasons.
+
+`rake cas_seeds:seed_match_decision_reason_assignments` still creates the new route's row and its `MatchDecisionStep` rows on every deploy; only the reason assignments are left to admins. Specs that need a route's reasons seed them from the CSVs (`CasSeeds::MatchDecisionReasons.new.run!` then `CasSeeds::MatchDecisionReasonAssignments.new.run!`), so add CSV rows only when a spec depends on them.
 
 Stall responses come from `StalledResponse.all_responses`; a step with no rows falls back to `decision_type: 'DEFAULT'`.
 
@@ -120,4 +127,4 @@ Specs use `MatchRoutes::<Name>.first` (seeded by `spec_helper`), not a factory. 
 | 6 | Unit Offered to Client | Shelter Agency | yes | yes | |
 | 7 | Confirm Client Moves In / Success | CoC (DND staff) | no | yes | |
 
-Initiate Match embeds the contact picker and cannot be accepted without a shelter agency, HSA, and HSP contact. Cancel is available on every step for users with `can_reject_matches?`. Translation keys: `CoC Fourteen`, `Shelter Agency Fourteen`, `HSA Fourteen`, `Housing Search Provider Fourteen`, `Stabilization Service Providers Fourteen`, `Match Route Fourteen`. Decline and cancel reasons are seeded as a single `Other` placeholder per step pending curation. Route 14 has no release-of-information gate on the client reveal.
+Initiate Match embeds the contact picker and cannot be accepted without a shelter agency, HSA, and HSP contact. Cancel is available on every step for users with `can_reject_matches?`. Translation keys: `CoC Fourteen`, `Shelter Agency Fourteen`, `HSA Fourteen`, `Housing Search Provider Fourteen`, `Stabilization Service Providers Fourteen`, `Match Route Fourteen`. Decline and cancel reasons were seeded as a single `Other` placeholder per step pending curation. Route 14 has no release-of-information gate on the client reveal.

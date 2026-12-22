@@ -4,6 +4,8 @@
 # License detail: https://github.com/greenriver/boston-cas/blob/stable/LICENSE.md
 ###
 
+# frozen_string_literal: true
+
 class HousingMediaLinksController < ApplicationController
   before_action :authenticate_user!
   before_action :set_housingable # Must be defined on the child class
@@ -31,7 +33,7 @@ class HousingMediaLinksController < ApplicationController
   end
 
   def set_media_link
-    @media_link = HousingMediaLink.find(params[:id].to_i)
+    @media_link = @housingable.housing_media_links.find(params[:id].to_i)
   end
 
   def media_link_params

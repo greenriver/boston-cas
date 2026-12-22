@@ -1,7 +1,7 @@
-= simple_form_for :unit_for_building, url: program_sub_program_unit_for_building_index_path, class: :unit_for_building do |f|
+= simple_form_for @unit, as: :unit_for_building, url: program_sub_program_unit_for_building_index_path, class: :unit_for_building do |f|
   = f.error_notification
   .form-inputs.margin-top-02
-    = f.input :building_id, collection: @buildings, label: "Where is this unit located?", selected: params[:building_id], class: 'has-dependent'
+    = f.input :building_id, collection: @buildings, label: "Where is this unit located?", selected: @unit.building_id, class: 'has-dependent'
     = f.input :available, as: :hidden, input_html: {value: true}
     =# debug @buildings
     

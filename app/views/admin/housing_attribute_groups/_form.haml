@@ -1,0 +1,14 @@
+- url = @group.persisted? ? admin_housing_attribute_group_path(@group) : admin_housing_attribute_groups_path
+.col-6
+  = simple_form_for @group, as: :housing_attribute_group, url: url do |f|
+    = f.error_notification
+    .form-inputs
+      = f.input :name
+      = f.input :sort_order, hint: 'Lower numbers appear first.'
+
+      %h2.h5.mt-4 Vacancy Submissions
+      = f.input :vacancy_placement, label: 'Placement', as: :select2, collection: HousingAttributeGroup::VACANCY_PLACEMENTS.invert, include_blank: false, hint: 'Where this group appears in each unit on the vacancy submission form.'
+
+    .form_actions.text-right
+      = link_to 'Cancel', admin_housing_attribute_groups_path, class: 'btn btn-secondary'
+      = f.button :submit, (@group.persisted? ? 'Save' : 'Create Group'), class: 'btn btn-primary'
