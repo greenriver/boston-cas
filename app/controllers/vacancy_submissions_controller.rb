@@ -31,7 +31,7 @@ class VacancySubmissionsController < ApplicationController
     },
   }.freeze
   before_action :authenticate_user!
-  before_action :require_can_view_opportunities!, only: [:index, :new, :create, :sub_program_section]
+  before_action :require_can_view_opportunities!, only: [:index, :new, :create]
   before_action :require_can_submit_or_review_vacancies!, only: [:show]
   before_action :require_can_review_vacancies!, only: [:approve, :return_submission]
   before_action :require_can_add_vacancies!, only: [:resubmit, :edit, :update]
@@ -142,9 +142,10 @@ class VacancySubmissionsController < ApplicationController
     config = SECTIONS[params[:section]]
     return head :not_found unless config
 
-    return not_authorized! if params[:vacancy_submission_id].present? && !(can_add_vacancies? || can_review_vacancies?)
+    stored = params[:vacancy_submission_id].present?
+    return not_authorized! unless stored ? can_add_vacancies? || can_review_vacancies? : can_view_opportunities?
 
-    vacancy_submission = if params[:vacancy_submission_id].present?
+    vacancy_submission = if stored
       visible_submissions.find(params[:vacancy_submission_id])
     else
       VacancySubmission.new

@@ -31,4 +31,28 @@ RSpec.describe 'POST /vacancy_submissions/sub_program_section', type: :request d
     expect([log.method, log.path]).to eq(['POST', "/vacancy_submissions/sub_program_section?section=vacancy&sub_program_id=#{sub_program.id}"])
     expect(log.path).not_to include('secret')
   end
+
+  context 'when the user can add vacancies but not view opportunities' do
+    let(:submitter) { create(:user) }
+
+    before do
+      submitter.roles << create(:role, can_add_vacancies: true, can_view_programs: true)
+      sign_in submitter
+    end
+
+    it 'renders the section for a stored submission' do
+      submission = create(:vacancy_submission, :changes_requested, user: submitter, the_program: program, the_sub_program: sub_program)
+
+      post sub_program_section_vacancy_submissions_path(section: 'vacancy', sub_program_id: sub_program.id, vacancy_submission_id: submission.id)
+
+      expect(response).to have_http_status(:ok)
+      expect(Nokogiri::HTML(response.body).at_css("select[name='vacancy_submission[units][0][building_id]']")).to be_present
+    end
+
+    it 'redirects to root without a stored submission' do
+      post sub_program_section_vacancy_submissions_path(section: 'vacancy', sub_program_id: sub_program.id)
+
+      expect(response).to redirect_to(root_path)
+    end
+  end
 end
