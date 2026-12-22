@@ -138,7 +138,19 @@ RSpec.describe HousingAttributeDefinitions::LegacyImport do
     expect([kitchen.value_type, kitchen.group.name]).to eq(['list', 'Attributes'])
     expect(row.reload.definition_value.value).to eq('Galley')
     expect(HousingAttributeDefinition.where('lower(name) = ?', 'kitchen').count).to eq(1)
-    expect(result[:collisions]).to include('Kitchen')
+    expect(result[:collisions]).to eq(['Kitchen'])
+  end
+
+  it 'offers a shared space under its own name when a valued attribute holds the plain name' do
+    legacy(housingable: unit, name: 'Kitchen', value: 'Galley', include_value: true)
+    submission = create(:vacancy_submission)
+    submission.update_column(:draft_data, submission.draft_data.merge('units' => [{ 'uid' => 'u1', 'shared_spaces' => ['Kitchen'] }]))
+
+    described_class.new.call
+
+    shared = HousingAttributeDefinition.find_by!(name: 'Kitchen (shared space)')
+    expect([shared.value_type, shared.group.name, shared.active]).to eq(['none', 'Shared Spaces', true])
+    expect(submission.reload.draft_data['units'].first['housing_attributes']).to eq([{ 'definition_id' => shared.id, 'definition_value_id' => nil }])
   end
 
   it 'keeps a shared space offered when all of its legacy rows are deleted' do
@@ -217,6 +229,37 @@ RSpec.describe HousingAttributeDefinitions::LegacyImport do
       { 'definition_id' => utilities.id, 'definition_value_id' => utilities.definition_values.find_by!(value: 'Heat').id },
     )
     expect(unit_hash.keys).not_to include('shared_spaces', 'amenities', 'attributes')
+  end
+
+  it 'keeps a draft attribute that has a name and no value as Unspecified' do
+    submission = create(:vacancy_submission)
+    submission.update_column(:draft_data, submission.draft_data.merge('units' => [{ 'uid' => 'u1', 'attributes' => [{ 'name' => 'Furnished', 'value' => ' ' }] }]))
+
+    described_class.new.call
+
+    furnished = HousingAttributeDefinition.find_by!(name: 'Furnished')
+    unspecified = furnished.definition_values.sole
+    expect([unspecified.value, unspecified.active]).to eq(['Unspecified', true])
+    expect(submission.reload.draft_data['units'].first['housing_attributes']).to eq([{ 'definition_id' => furnished.id, 'definition_value_id' => unspecified.id }])
+  end
+
+  {
+    'awaiting_approval' => true,
+    'return_changes_requested' => true,
+    'active' => false,
+  }.each do |status, active|
+    it "leaves attributes whose rows are all deleted #{active ? 'active' : 'inactive'} when a draft with status #{status} uses them" do
+      legacy(housingable: unit, name: 'Sauna', include_value: false).destroy
+      legacy(housingable: unit, name: 'Utilities', value: 'Heat', include_value: true).destroy
+      submission = create(:vacancy_submission)
+      draft_unit = { 'uid' => 'u1', 'amenities' => ['Sauna'], 'attributes' => [{ 'name' => 'Utilities', 'value' => 'Heat' }] }
+      submission.update_columns(status: status, draft_data: submission.draft_data.merge('units' => [draft_unit]))
+
+      described_class.new.call
+
+      utilities = HousingAttributeDefinition.find_by!(name: 'Utilities')
+      expect([HousingAttributeDefinition.find_by!(name: 'Sauna'), utilities, utilities.definition_values.sole].map(&:active)).to all(be(active))
+    end
   end
 
   it 'strips the legacy keys from a voucher draft and writes no housing_attributes' do

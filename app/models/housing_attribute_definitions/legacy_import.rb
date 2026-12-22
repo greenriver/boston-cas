@@ -191,13 +191,11 @@ module HousingAttributeDefinitions
     def ensure_shared_spaces
       SHARED_SPACE_NAMES.each do |name|
         definition = @definitions[[name.downcase, false]] || existing_definition(name, false)
-        if definition.nil? && HousingAttributeDefinition.exists?(['lower(name) = ?', name.downcase])
-          @result[:collisions] << name
-          next
-        end
+        name_taken = definition.nil? && HousingAttributeDefinition.exists?(['lower(name) = ?', name.downcase])
+        @result[:collisions] << name if name_taken
 
         shared_spaces = group_for(SHARED_SPACES_GROUP)
-        definition ||= create_definition(name: name, value_type: 'none', group: shared_spaces)
+        definition ||= create_definition(name: name_taken ? "#{name} (shared space)" : name, value_type: 'none', group: shared_spaces)
         # Active even when every legacy row is deleted: shared spaces are fixed vacancy form options, not derived from rows.
         definition.update!(group: shared_spaces, active: true) unless definition.group_id == shared_spaces.id && definition.active?
         @definitions[[name.downcase, false]] ||= definition
@@ -209,7 +207,9 @@ module HousingAttributeDefinitions
         draft = submission.draft_data
         next unless draft.is_a?(Hash) && draft['units'].is_a?(Array)
 
-        units = draft['units'].map { |unit| unit.is_a?(Hash) ? rewrite_unit(unit, voucher: ActiveModel::Type::Boolean.new.cast(draft['is_voucher']) == true) : unit }
+        voucher = ActiveModel::Type::Boolean.new.cast(draft['is_voucher']) == true
+        queued = submission.status.in?(VacancySubmission::REVIEW_QUEUE_STATUSES)
+        units = draft['units'].map { |unit| unit.is_a?(Hash) ? rewrite_unit(unit, voucher: voucher, queued: queued) : unit }
         next if units == draft['units']
 
         submission.update_column(:draft_data, draft.merge('units' => units))
@@ -217,7 +217,7 @@ module HousingAttributeDefinitions
       end
     end
 
-    def rewrite_unit(unit, voucher:)
+    def rewrite_unit(unit, voucher:, queued:)
       return unit unless unit.keys.intersect?(LEGACY_UNIT_KEYS)
       return unit.except(*LEGACY_UNIT_KEYS) if voucher
 
@@ -231,7 +231,15 @@ module HousingAttributeDefinitions
         pairs << pair if pair
       end
 
+      activate(pairs) if queued
       unit.except(*LEGACY_UNIT_KEYS).merge('housing_attributes' => pairs.uniq)
+    end
+
+    def activate(pairs)
+      [
+        HousingAttributeDefinition.where(id: pairs.pluck('definition_id')),
+        HousingAttributeDefinitionValue.where(id: pairs.pluck('definition_value_id')),
+      ].each { |used| used.where(active: false).find_each { |record| record.update!(active: true) } }
     end
 
     def draft_attribute_entries(attributes)
@@ -242,9 +250,13 @@ module HousingAttributeDefinitions
     def draft_attribute_pair(entry)
       definition = draft_definition(entry['name'], true)
       value_text = entry['value'].to_s.squish
-      return unless definition && value_text.present?
+      return unless definition
 
-      value = @values[[definition.id, value_text.downcase]] ||= find_or_create_value(definition, value_text, true)
+      value = if value_text.blank?
+        unspecified_value(definition)
+      else
+        @values[[definition.id, value_text.downcase]] ||= find_or_create_value(definition, value_text, true)
+      end
       { 'definition_id' => definition.id, 'definition_value_id' => value.id }
     end
 
