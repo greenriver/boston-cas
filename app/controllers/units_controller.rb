@@ -9,7 +9,7 @@
 class UnitsController < ApplicationController
   before_action :authenticate_user!
   before_action :require_can_view_units!
-  before_action :require_can_edit_units!, only: [:update, :destroy, :create]
+  before_action :require_can_edit_units!, only: [:update, :destroy, :create, :restore, :deactivate]
   before_action :set_unit, only: [:show, :edit, :update, :destroy]
   helper_method :sort_column, :sort_direction
   include AjaxModalRails::Controller
@@ -46,8 +46,7 @@ class UnitsController < ApplicationController
   def new
     @unit = Unit.new
     set_building
-    @unit.elevator_accessible = @unit.building.elevator_accessible_default
-    set_building
+    @unit.elevator_accessible = @unit.building&.elevator_accessible_default
   end
 
   # GET /hmis/units/1/edit
