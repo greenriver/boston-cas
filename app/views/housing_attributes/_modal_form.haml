@@ -62,7 +62,7 @@
             App.remoteSelectLoad.init($(this).closest('form'));
           } else if (valueType === 'text') {
             textWrapper.removeClass('d-none');
-            textInput.val($(this).find(':selected').data('text') || '').prop('disabled', false);
+            textInput.val($(this).find(':selected').attr('data-text') || '').prop('disabled', false);
             wrapper.addClass('d-none');
             input.val(null).prop('disabled', true).trigger('change');
           } else {
