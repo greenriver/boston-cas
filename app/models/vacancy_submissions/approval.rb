@@ -102,7 +102,7 @@ module VacancySubmissions
     end
 
     def attach_bedroom_requirement!(unit, unit_hash)
-      mapping = VacancySubmission::BEDROOM_OPTIONS[unit_hash['bedrooms']]
+      mapping = VacancySubmission::BEDROOM_OPTIONS[unit_hash['bedrooms']] || VacancySubmission::LEGACY_BEDROOM_OPTIONS[unit_hash['bedrooms']]
       return if mapping.nil?
 
       Requirement.create!(

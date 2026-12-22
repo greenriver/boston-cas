@@ -49,6 +49,9 @@ class VacancySubmission < ApplicationRecord
     MORE_THAN_FOUR_BEDROOMS => { rule_class: Rules::BedroomExact, variable: 5 },
   }.freeze
 
+  # Stored in some drafts but not offered on the form.
+  LEGACY_BEDROOM_OPTIONS = { 'Three or more bedrooms' => BEDROOM_OPTIONS['Three bedrooms'] }.freeze
+
   AGE_LIMIT_OPTIONS = {
     'N/A' => nil,
     '50+' => Rules::AgeGreaterThanFifty,
@@ -238,6 +241,11 @@ class VacancySubmission < ApplicationRecord
     link.errors[:url].empty?
   end
 
+  # Looking up a translation creates a record for an unknown key, so only the fixed options are translated.
+  def self.bedrooms_label(bedrooms)
+    BEDROOM_OPTIONS.key?(bedrooms) ? Translation.translate(bedrooms) : bedrooms
+  end
+
   def program_id
     super&.to_i
   end
@@ -302,7 +310,7 @@ class VacancySubmission < ApplicationRecord
   def bedrooms_display
     return ['—'] if voucher?
 
-    Array(units).map { |u| u['bedrooms'] }.compact.reject(&:blank?)
+    Array(units).pluck('bedrooms').compact_blank.map { |bedrooms| self.class.bedrooms_label(bedrooms) }
   end
 
   def changes_requested_display

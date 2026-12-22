@@ -6,8 +6,7 @@
     %dt.vs-field-label Age Limit
     %dd.vs-field-value.mb-2= unit['age_limit'].presence || '—'
     %dt.vs-field-label Bedrooms
-    - bedrooms = unit['bedrooms'].presence
-    %dd.vs-field-value.mb-2= VacancySubmission::BEDROOM_OPTIONS.key?(bedrooms) ? Translation.translate(bedrooms) : (bedrooms || '—')
+    %dd.vs-field-value.mb-2= VacancySubmission.bedrooms_label(unit['bedrooms'].presence) || '—'
 - else
   %fieldset.mb-4
     %legend

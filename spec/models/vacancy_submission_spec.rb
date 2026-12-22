@@ -1636,6 +1636,7 @@ RSpec.describe VacancySubmission, type: :model do
             'Three bedrooms' => { rule: :bedroom_exact_rule, variable: '3' },
             'Four bedrooms' => { rule: :bedroom_exact_rule, variable: '4' },
             'Other/More than four' => { rule: :bedroom_exact_rule, variable: '5' },
+            'Three or more bedrooms' => { rule: :bedroom_exact_rule, variable: '3' },
           }.each do |bedroom_option, expectation|
             it "creates the expected Requirement for bedrooms: #{bedroom_option}" do
               physical_submission.units = [
@@ -1998,6 +1999,18 @@ RSpec.describe VacancySubmission, type: :model do
       vs = create(:vacancy_submission)
       create(:vacancy_submission_note, vacancy_submission: vs)
       expect { vs.destroy }.to change(VacancySubmissionNote, :count).by(-1)
+    end
+  end
+
+  describe '#bedrooms_display' do
+    it 'translates the stored options and leaves unknown stored text as it is' do
+      Translation.where(key: 'SRO').destroy_all
+      Translation.create!(key: 'SRO', text: 'Single room')
+      Translation.invalidate_translation_cache('SRO')
+      submission = build(:vacancy_submission)
+      submission.units = [{ 'bedrooms' => 'SRO' }, { 'bedrooms' => 'Six bedrooms' }, { 'bedrooms' => '' }]
+
+      expect(submission.bedrooms_display).to eq(['Single room', 'Six bedrooms'])
     end
   end
 end
