@@ -340,6 +340,13 @@ class ClientOpportunityMatch < ApplicationRecord
     client&.accessible_by_user?(contact.user)
   end
 
+  # The match list's rule for showing a client's name, also the basis for notification emails.
+  def client_name_listed_for?(contact, show_confidential: false)
+    return false if confidential? && !show_confidential
+
+    !!(contact&.user_can_reject_matches? || on_or_after_first_client_step?)
+  end
+
   # Get visibility from the associated Program
   delegate :visible_by?, to: :program
   delegate :editable_by?, to: :program
