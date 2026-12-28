@@ -43,6 +43,13 @@ RSpec.describe ClientOpportunityMatch, '#client_name_listed_for?', type: :model 
     expect(match.client_name_listed_for?(contact)).to be(true)
   end
 
+  # Holding closed matches to the first client step applies to emails only.
+  it 'is true for a match closed before the first client step' do
+    match.update!(active: false, closed: true, closed_reason: 'canceled')
+
+    expect(ClientOpportunityMatch.find(match.id).client_name_listed_for?(contact)).to be(true)
+  end
+
   context 'with a confidential client' do
     before { client.update!(confidential: true) }
 

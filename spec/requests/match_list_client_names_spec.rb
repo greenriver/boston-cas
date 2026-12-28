@@ -28,8 +28,8 @@ RSpec.describe 'Client names on the match list', type: :request do
     sign_in user
   end
 
-  def listed_names(params = {})
-    get active_matches_path, params: { current_route: 'MatchRoutes::Default' }.merge(params)
+  def listed_names(path = active_matches_path, **params)
+    get path, params: { current_route: 'MatchRoutes::Default' }.merge(params)
     expect(response).to have_http_status(:ok)
     Nokogiri::HTML(response.body).css('.clients__client-name').map { |node| node.text.strip }
   end
@@ -52,6 +52,14 @@ RSpec.describe 'Client names on the match list', type: :request do
     end
   end
 
+  context 'on the closed list, for a match closed before the first client step' do
+    before { match.update!(active: false, closed: true, closed_reason: 'canceled') }
+
+    it 'shows the name to a user who cannot reject matches' do
+      expect(listed_names(closed_matches_path)).to eq(['Zelda Quimby'])
+    end
+  end
+
   context 'at the first client step' do
     before { reach_first_client_step }
 
@@ -68,6 +76,14 @@ RSpec.describe 'Client names on the match list', type: :request do
 
       it 'shows the name when confidential names are turned on' do
         expect(listed_names(confidential_override: '1')).to eq(['Zelda Quimby'])
+      end
+
+      context 'as a user who cannot view confidential names' do
+        let(:role) { rejecter_role }
+
+        it 'keeps the name hidden when confidential names are requested' do
+          expect(listed_names(confidential_override: '1')).to eq(['(name hidden)'])
+        end
       end
     end
   end

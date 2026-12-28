@@ -75,6 +75,22 @@ RSpec.describe Notifications::Base, 'client name in emails about closed matches'
   # What a contact with no access to the client is sent.
   let(:withheld) { ['Client Name', "(name withheld — #{match.id})"] }
 
+  def reject_at(step_name)
+    start(step_name)
+    decision = current_step
+    decision.assign_attributes(status: 'declined', decline_reason_id: MatchDecisionReasons::All.create!(name: 'Unit not suitable').id)
+    # Not every route's first client step offers a decline.
+    decision.save!(validate: false)
+    ClientOpportunityMatch.find(match.id).rejected!
+    Notifications::MatchRejected.create_for_match!(ClientOpportunityMatch.find(match.id))
+  end
+
+  def succeed
+    match.public_send(route.success_decision).initialize_decision!
+    ClientOpportunityMatch.find(match.id).succeeded!
+    Notifications::MatchSuccessConfirmed.create_for_match!(ClientOpportunityMatch.find(match.id))
+  end
+
   MatchRoutes::Base.all_routes.each do |route_class|
     describe route_class.name do
       let(:route) { route_class.first }
@@ -111,6 +127,18 @@ RSpec.describe Notifications::Base, 'client name in emails about closed matches'
           expect(cancel_email_line(rejecter)).to eq(full_name)
           expect(cancel_email_line(approver)).to eq(full_name)
         end
+      end
+
+      it 'names the client to a shelter contact when rejected at the first client step' do
+        reject_at(first_client_step)
+
+        expect(email_line(shelter, Notifications::MatchRejected)).to eq(full_name)
+      end
+
+      it 'names the client to a shelter contact when closed as success' do
+        succeed
+
+        expect(email_line(shelter, Notifications::MatchSuccessConfirmed)).to eq(full_name)
       end
     end
   end
@@ -217,6 +245,24 @@ RSpec.describe Notifications::Base, 'client name in emails about closed matches'
       it 'hides the name from the subsidy administrator' do
         expect(rejected_email_line(hsa)).to eq(withheld)
       end
+    end
+  end
+
+  describe 'MatchRoutes::Four, declined at its first step' do
+    let(:route) { MatchRoutes::Four.first }
+
+    before do
+      start('MatchDecisions::Four::MatchRecommendationDndStaff')
+      respond('declined')
+    end
+
+    it 'hides the name from a shelter contact' do
+      expect(email_line(shelter, Notifications::Four::MatchRejected)).to eq(hidden)
+    end
+
+    it 'names the client to contacts who can reject or approve matches' do
+      expect(email_line(rejecter, Notifications::Four::MatchRejected)).to eq(full_name)
+      expect(email_line(approver, Notifications::Four::MatchRejected)).to eq(full_name)
     end
   end
 
