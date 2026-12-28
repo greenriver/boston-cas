@@ -92,9 +92,10 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
   end
 
   # Posts what the rendered form holds as a browser would, without running any JavaScript.
-  def post_rendered_form(button)
+  # filled_in adds what the user types on that page, keyed by field name.
+  def post_rendered_form(button, filled_in = {})
     form = page.at_css('#vacancy_submission_form')
-    pairs = rendered_pairs(form) + [['commit', button]]
+    pairs = rendered_pairs(form) + filled_in.to_a + [['commit', button]]
 
     post form['action'], params: Rack::Utils.parse_nested_query(URI.encode_www_form(pairs))
   end
@@ -499,7 +500,7 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
       end
 
       def stored_entries(draft)
-        [draft.units.map { |unit| unit.values_at('uid', 'date_ready') }, draft.required_document_names]
+        [draft.units.map { |unit| unit.values_at('uid', 'building_id', 'date_ready') }, draft.required_document_names]
       end
 
       it 'stores the typed units and documents of a new vacancy' do
@@ -509,7 +510,7 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
         post_rendered_form('Save Draft')
 
         expect(flash[:notice]).to eq('Draft saved.')
-        expect(stored_entries(VacancySubmission.sole)).to eq([[['u1', '2030-01-01']], ['ID Card']])
+        expect(stored_entries(VacancySubmission.sole)).to eq([[['u1', building.id.to_s, '2030-01-01']], ['ID Card']])
       end
 
       it 'stores the typed units and documents of an existing draft' do
@@ -521,7 +522,18 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
         post_rendered_form('Save Draft')
 
         expect(flash[:notice]).to eq('Draft saved.')
-        expect(stored_entries(draft.reload)).to eq([[['u1', '2030-01-01']], ['ID Card']])
+        expect(stored_entries(draft.reload)).to eq([[['u1', building.id.to_s, '2030-01-01']], ['ID Card']])
+      end
+
+      it 'submits the typed units and documents once the missing unit number is filled in' do
+        draft = draft_with
+        submit(draft, **typed)
+        expect(response).to have_http_status(:unprocessable_entity)
+
+        post_rendered_form('Submit Vacancy', 'vacancy_submission[units][0][unit_number]' => '1A')
+
+        expect(draft.reload.status).to eq('awaiting_approval')
+        expect(stored_entries(draft)).to eq([[['u1', building.id.to_s, '2030-01-01']], ['ID Card']])
       end
     end
 
