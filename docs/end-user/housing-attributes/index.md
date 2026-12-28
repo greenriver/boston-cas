@@ -42,4 +42,4 @@ Clear **Active** to stop offering one. Buildings and units that already have it 
 
 ## Deleting an Attribute
 
-An attribute can be deleted only while no building, unit or vacancy submission counted under **Usage** has it. Deleted units also block a delete, although the Usage page does not list them; the edit page says when an attribute cannot be deleted. An attribute used as the **When attribute** in another attribute's rule cannot be deleted until that rule is changed. To change the type of an unused attribute, delete it and create a new one.
+An attribute can be deleted only while no building, unit or vacancy submission counted under **Usage** has it. Deleted units also block a delete, although the Usage page does not list them; the edit page says when this applies. An attribute used as the **When attribute** in another attribute's rule cannot be deleted until that rule is changed; the message naming that attribute appears after you click **Delete**. To change the type of an unused attribute, delete it and create a new one.
