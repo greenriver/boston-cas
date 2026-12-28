@@ -41,6 +41,7 @@ class VacancySubmissionsController < ApplicationController
   before_action :require_can_add_vacancies!, only: [:resubmit, :edit, :update]
   before_action :load_submission, only: [:approve, :return_submission, :resubmit, :archive, :restore, :destroy]
   before_action :load_editable_submission, only: [:edit, :update]
+  helper_method :submission_params
 
   def index
     @vacancy_submissions = visible_submissions
@@ -443,8 +444,8 @@ class VacancySubmissionsController < ApplicationController
     end
   end
 
-  # The form posts definition and value ids; units forwarded back after a failed save or on edit
-  # carry housing_attributes as a numeric-keyed hash of pairs. Both end up as cleaned pairs.
+  # The form posts definition and value ids. A unit may instead carry housing_attributes as a
+  # numeric-keyed hash of pairs. Both end up as cleaned pairs.
   def posted_housing_attributes(unit_hash)
     definition_ids = unit_hash.delete('housing_attribute_definition_ids')
     value_ids = unit_hash.delete('housing_attribute_value_ids')
@@ -458,8 +459,8 @@ class VacancySubmissionsController < ApplicationController
     VacancySubmission.normalize_housing_attributes(definition_ids: definition_ids, value_ids: value_ids, texts: texts || {})
   end
 
-  # requirements_attributes comes from the form submit; requirements (as a
-  # numeric-keyed hash) comes from forward-params on re-render after failure.
+  # The form posts requirements_attributes. A unit may instead carry requirements as a
+  # numeric-keyed hash.
   def posted_unit_requirements(unit_hash)
     return normalize_requirements(unit_hash.delete('requirements_attributes')) if unit_hash.key?('requirements_attributes')
 

@@ -22,6 +22,17 @@ module VacancySubmissionsHelper
     content_tag(:span, submission.status_display, class: "badge #{css}")
   end
 
+  # The posted entries as hidden fields, for a refused save with no sub-program to show them under.
+  def vacancy_posted_fields(*keys)
+    return if params[:vacancy_submission].blank?
+
+    entries = submission_params.slice(*keys)
+    return if entries.blank?
+
+    query = Rack::Utils.build_nested_query('vacancy_submission' => entries.to_h)
+    safe_join(URI.decode_www_form(query).map { |name, value| hidden_field_tag(name, value, id: nil) })
+  end
+
   # Options for the unit's building select2 dropdown. The visible label is
   # "Name (street address)" so type-ahead matches on either the name or the
   # street; each option carries the name and full address as data attributes so

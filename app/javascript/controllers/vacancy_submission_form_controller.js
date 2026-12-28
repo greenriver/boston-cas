@@ -21,11 +21,13 @@ export default class extends Controller {
     initialProgram: Number,
     initialSubProgram: Number,
     vacancySubmissionId: Number,
+    keepEntries: Boolean,
   }
 
   connect() {
     this.isInitializing = true
     this.sectionRequestIds = {}
+    this.entries = {}
     this.programMap = {}
     this.programsValue.forEach((p) => {
       this.programMap[p.id] = p
@@ -139,6 +141,9 @@ export default class extends Controller {
     const requestId = (this.sectionRequestIds[target] || 0) + 1
     this.sectionRequestIds[target] = requestId
 
+    const container = this[containerProp]
+    if (this.keepEntriesValue && this.hasPostedMarker(container)) this.rememberEntries(target, container)
+
     const subProgramId = this.subProgramSelectTarget.value
     if (!subProgramId) {
       this[containerProp].innerHTML = emptyHtml
@@ -149,12 +154,11 @@ export default class extends Controller {
     let url = `/vacancy_submissions/sub_program_section?sub_program_id=${subProgramId}&section=${section}`
     if (this.vacancySubmissionIdValue) url += `&vacancy_submission_id=${this.vacancySubmissionIdValue}`
 
-    // Forwarded unit data goes in the POST body, not the URL.
-    let body = new URLSearchParams()
-    const rawForward = this[containerProp].dataset.forwardParams
-    if (rawForward) {
-      body = new URLSearchParams(this.encodeParams(JSON.parse(rawForward)))
-    }
+    // Entries go in the POST body, not the URL.
+    const isVoucher = this.subProgramSelectTarget.selectedOptions[0].dataset.isVoucher
+    const body = new URLSearchParams(this.entries[`${target}-${isVoucher}`] || this.entries[target])
+    // Emptying the section removes its posted marker, which disables the save buttons until it loads.
+    container.innerHTML = '<p class="text-muted">Loading…</p>'
     const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content
 
     let html
@@ -164,39 +168,32 @@ export default class extends Controller {
         body,
         headers: { 'X-CSRF-Token': csrfToken, 'X-Requested-With': 'XMLHttpRequest' },
       })
-      if (!response.ok) throw new Error(`${section} section request failed with status ${response.status}`)
+      if (!response.ok || response.redirected) throw new Error(`${section} section request failed with status ${response.status}`)
       html = await response.text()
     } catch (error) {
       if (this.sectionRequestIds[target] !== requestId) return
       console.error(error)
-      this[containerProp].innerHTML = '<p class="text-danger">This section could not be loaded. Reload the page to try again.</p>'
+      container.innerHTML = '<p class="text-danger" role="alert">This section could not be loaded. <button type="button" class="btn btn-sm btn-outline-secondary">Try again</button></p>'
+      container.querySelector('button').addEventListener('click', () => this.refreshSection({ target, section, emptyHtml }))
       this.updateSubmitButtons()
       return
     }
     if (this.sectionRequestIds[target] !== requestId) return
 
-    delete this[containerProp].dataset.forwardParams
     this[containerProp].innerHTML = html
     this.applyErrors(this[containerProp])
     this.updateSubmitButtons()
   }
 
-  encodeParams(obj, prefix = '') {
-    return Object.entries(obj).flatMap(([key, value]) => {
-      const fullKey = prefix ? `${prefix}[${key}]` : key
-      if (Array.isArray(value)) {
-        if (value.length === 0) return []
-        if (typeof value[0] === 'object' && value[0] !== null) {
-          return value.flatMap((item, i) => this.encodeParams(item, `${fullKey}[${i}]`))
-        }
-        return value.map(v => `${encodeURIComponent(fullKey)}[]=${encodeURIComponent(v)}`)
-      }
-      if (typeof value === 'object' && value !== null) {
-        return this.encodeParams(value, fullKey)
-      }
-      if (value === null || value === undefined || value === '') return []
-      return [`${encodeURIComponent(fullKey)}=${encodeURIComponent(value)}`]
-    }).join('&')
+  // Unit and voucher forms have different fields, so each type keeps its own copy;
+  // otherwise visiting the voucher form would lose what was typed for units.
+  rememberEntries(target, container) {
+    const names = new Set(Array.from(container.querySelectorAll('[name]'), el => el.name))
+    const entries = [...new FormData(this.element)]
+      .filter(([name]) => names.has(name))
+      .map(([name, value]) => [name.replace(/^vacancy_submission\[(\w+)\]/, '$1'), value])
+    const isVoucher = !container.querySelector('[name$="[building_id]"]')
+    this.entries[target] = this.entries[`${target}-${isVoucher}`] = entries
   }
 
   applyErrors(container) {

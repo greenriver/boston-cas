@@ -1,9 +1,8 @@
 - editing = vacancy_submission.persisted?
 - drafting = !editing || vacancy_submission.draft?
-- posted = params[:vacancy_submission] || {}
 - initial_program = vacancy_submission.program_id || 0
 - initial_sub = vacancy_submission.sub_program_id || 0
-- stimulus_data = { controller: 'vacancy-submission-form', 'vacancy-submission-form-programs-value' => @programs_data.to_json, 'vacancy-submission-form-initial-program-value' => initial_program, 'vacancy-submission-form-initial-sub-program-value' => initial_sub, 'vacancy-submission-form-vacancy-submission-id-value' => vacancy_submission.id.to_i }
+- stimulus_data = { controller: 'vacancy-submission-form', 'vacancy-submission-form-programs-value' => @programs_data.to_json, 'vacancy-submission-form-initial-program-value' => initial_program, 'vacancy-submission-form-initial-sub-program-value' => initial_sub, 'vacancy-submission-form-vacancy-submission-id-value' => vacancy_submission.id.to_i, 'vacancy-submission-form-keep-entries-value' => params[:vacancy_submission].present? }
 
 = simple_form_for vacancy_submission, html: { id: 'vacancy_submission_form', data: stimulus_data } do |f|
   = f.error_notification
@@ -40,17 +39,20 @@
         %p.text-muted Select a sub-program to see inherited requirements.
 
   / ── Required Documents ──
-  %div{data: { 'vacancy-submission-form-target': 'documentsContainer', 'forward-params': { required_document_names: Array(vacancy_submission.required_document_names), required_documents_posted: posted[:required_documents_posted] }.compact.to_json }}
+  %div{data: { 'vacancy-submission-form-target': 'documentsContainer' }}
     - if (section = @form_sections['required_documents'])
       = render partial: section[:partial], locals: section[:locals]
+    - else
+      = vacancy_posted_fields(:required_document_names, :required_documents_posted)
 
   / ── Section 2: Vacancy ──
   - units_errors = vacancy_submission.errors.where(:units).map { |e| { message: e.full_message, unit_index: e.options[:unit_index], field: e.options[:field], field_message: e.options[:field_message] }.compact }
-  %div{data: { 'vacancy-submission-form-target': 'vacancyContainer', 'field-errors': units_errors.to_json, 'forward-params': { units: vacancy_submission.units_with_uids, units_posted: posted[:units_posted] }.compact.to_json }}
+  %div{data: { 'vacancy-submission-form-target': 'vacancyContainer', 'field-errors': units_errors.to_json }}
     - if (section = @form_sections['vacancy'])
       = render partial: section[:partial], locals: section[:locals]
     - else
       %p.text-muted Select a sub-program to see unit type information.
+      = vacancy_posted_fields(:units, :units_posted)
 
   / ── General Notes ──
   .c-card.mb-4

@@ -71,8 +71,16 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
     page.css('#vacancy_submission_form input[type=submit]').map { |button| button['value'] }
   end
 
-  def forward_params(target)
-    JSON.parse(page.at_css("[data-vacancy-submission-form-target=#{target}]")['data-forward-params'])
+  def section_container(target)
+    page.at_css("[data-vacancy-submission-form-target=#{target}]")
+  end
+
+  def input_value(path)
+    page.at_css("input[name='vacancy_submission#{path}']")['value']
+  end
+
+  def checked_documents
+    page.css("input[name='vacancy_submission[required_document_names][]'][checked]").map { |box| box['value'] }
   end
 
   def typed_notes
@@ -86,11 +94,14 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
   # Posts what the rendered form holds as a browser would, without running any JavaScript.
   def post_rendered_form(button)
     form = page.at_css('#vacancy_submission_form')
-    fields = form.css('input[name], select[name], textarea[name]').reject { |field| field['disabled'] || field.ancestors('template').any? }
-    pairs = fields.flat_map { |field| posted_values(field).map { |value| [field['name'], value] } }
-    pairs << ['commit', button]
+    pairs = rendered_pairs(form) + [['commit', button]]
 
     post form['action'], params: Rack::Utils.parse_nested_query(URI.encode_www_form(pairs))
+  end
+
+  def rendered_pairs(scope)
+    fields = scope.css('input[name], select[name], textarea[name]').reject { |field| field['disabled'] || field.ancestors('template').any? }
+    fields.flat_map { |field| posted_values(field).map { |value| [field['name'], value] } }
   end
 
   def posted_values(field)
@@ -169,7 +180,7 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
       expect(stored(draft)).to eq(before)
       expect(draft.vacancy_submission_notes).to be_empty
       expect(typed_notes).to eq('Keep me')
-      expect(forward_params('vacancyContainer')['units'].sole['date_ready']).to eq('2030-01-01')
+      expect(input_value('[units][0][date_ready]')).to eq('2030-01-01')
       errors = JSON.parse(page.at_css('[data-vacancy-submission-form-target=vacancyContainer]')['data-field-errors'])
       expect(errors.map { |error| error['field'] }).to eq(['unit_number'])
       expect(form_buttons).to eq(['Save Draft', 'Submit Vacancy'])
@@ -195,7 +206,8 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
         expect(response).to have_http_status(:unprocessable_entity)
         expect(VacancySubmission.count).to eq(0)
         expect(typed_notes).to eq('Keep me')
-        expect(forward_params('vacancyContainer')['units'].sole['unit_number']).to eq('1A')
+        expect(input_value('[units][0][unit_number]')).to eq('1A')
+        expect(input_value('[units_posted]')).to eq('1')
       end
     end
 
@@ -208,7 +220,66 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
       expect(response).to have_http_status(:unprocessable_entity)
       expect(stored(draft)).to eq(before)
       expect(typed_notes).to eq('Keep me')
-      expect(forward_params('vacancyContainer')['units'].sole['unit_number']).to eq('7C')
+      expect(input_value('[units][0][unit_number]')).to eq('7C')
+    end
+
+    it 'renders only permitted entries, escaped, as hidden fields on a refused page with no sub-program' do
+      markup = '"><script>alert(1)</script>&lt;'
+      key = '"><img src=x>&lt;'
+      unit = { 'unit_number' => markup, 'housing_attribute_texts' => { key => markup }, 'unlisted' => 'x' }
+
+      post vacancy_submissions_path, params: form_params('Submit Vacancy', program_id: '', sub_program_id: '', status: 'active', units: { '0' => unit }, units_posted: '1', required_document_names: [markup], required_documents_posted: '1')
+
+      fields = ->(target) { section_container(target).css('input').map { |field| ['type', 'name', 'value'].map { |attribute| field[attribute] } } }
+      expect(fields.call('vacancyContainer')).to contain_exactly(
+        ['hidden', 'vacancy_submission[units_posted]', '1'],
+        ['hidden', 'vacancy_submission[units][0][unit_number]', markup],
+        ['hidden', "vacancy_submission[units][0][housing_attribute_texts][#{key}]", markup],
+      )
+      expect(fields.call('documentsContainer')).to contain_exactly(
+        ['hidden', 'vacancy_submission[required_documents_posted]', '1'],
+        ['hidden', 'vacancy_submission[required_document_names][]', markup],
+      )
+      expect(['documentsContainer', 'vacancyContainer'].flat_map { |target| section_container(target).css('script, img').to_a }).to be_empty
+      expect(response.body).not_to include('<script>alert(1)</script>', key)
+    end
+
+    it 'keeps entries across sub-programs only on a page shown after a refused save' do
+      keep_entries = -> { page.at_css('#vacancy_submission_form')['data-vacancy-submission-form-keep-entries-value'] }
+      draft = draft_with
+
+      opened = [new_vacancy_submission_path, edit_vacancy_submission_path(draft)].map do |path|
+        get path
+        keep_entries.call
+      end
+      submit(draft, units: { '0' => complete_unit.merge(unit_number: '') })
+
+      expect([*opened, keep_entries.call]).to eq(['false', 'false', 'true'])
+    end
+
+    it 'shows the entries of a refused page under another sub-program' do
+      other = create(:sub_program, program: program, program_type: 'Project-Based', building: building)
+      rent = create(:housing_attribute_definition, :free_text, :applies_everywhere, name: 'Rent')
+      [sub_program, other].product(['ID Card', 'Pay Stub']).each { |record, name| record.file_tags.create!(name: name) }
+      unit = complete_unit.merge(unit_number: '7C', date_ready: '', housing_attribute_texts: { rent.id => '900' })
+
+      post vacancy_submissions_path, params: form_params('Submit Vacancy', units: { '0' => unit }, units_posted: '1', required_document_names: ['ID Card'], required_documents_posted: '1')
+      expect(response).to have_http_status(:unprocessable_entity)
+
+      # The form's JavaScript sends each section's fields under these unprefixed names.
+      entries = ['documentsContainer', 'vacancyContainer'].to_h do |target|
+        pairs = rendered_pairs(section_container(target)).map { |name, value| [name.sub(/\Avacancy_submission\[(\w+)\]/, '\1'), value] }
+        [target, Rack::Utils.parse_nested_query(URI.encode_www_form(pairs))]
+      end
+
+      post sub_program_section_vacancy_submissions_path(section: 'vacancy', sub_program_id: other.id), params: entries['vacancyContainer']
+
+      expect(input_value('[units][0][unit_number]')).to eq('7C')
+      expect(input_value("[units][0][housing_attribute_texts][#{rent.id}]")).to eq('900')
+
+      post sub_program_section_vacancy_submissions_path(section: 'required_documents', sub_program_id: other.id), params: entries['documentsContainer']
+
+      expect(checked_documents).to eq(['ID Card'])
     end
 
     describe 'sections the form did not load' do
@@ -270,17 +341,19 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
       end
 
       it 'keeps a section emptied before a failed submit empty on screen' do
+        sub_program.file_tags.create!(name: 'ID Card')
         draft = with_documents(draft_with)
 
         submit(draft, units_posted: '1', required_documents_posted: '1')
 
-        units_forward = forward_params('vacancyContainer')
-        documents_forward = forward_params('documentsContainer')
-        expect([units_forward['units_posted'], documents_forward['required_documents_posted']]).to eq(['1', '1'])
+        expect(input_value('[units][0][unit_number]')).to eq('')
+        expect(page.css("input[name='vacancy_submission[required_document_names][]']").size).to eq(1)
+        expect(checked_documents).to be_empty
+        expect([input_value('[units_posted]'), input_value('[required_documents_posted]')]).to eq(['1', '1'])
 
         post sub_program_section_vacancy_submissions_path(section: 'vacancy', sub_program_id: sub_program.id, vacancy_submission_id: draft.id), params: { units_posted: '1' }
 
-        expect(page.at_css("input[name='vacancy_submission[units][0][unit_number]']")['value']).to eq('')
+        expect(input_value('[units][0][unit_number]')).to eq('')
       end
     end
 
