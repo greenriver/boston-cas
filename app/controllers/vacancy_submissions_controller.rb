@@ -142,7 +142,7 @@ class VacancySubmissionsController < ApplicationController
     end
     sub_program = allowed_sub_programs(vacancy_submission).find(params[:sub_program_id])
     vacancy_submission.required_document_names = Array(params[:required_document_names]) if documents_posted?(params)
-    vacancy_submission.units = normalize_units(params[:units], stored_submission: vacancy_submission) if units_posted?(params)
+    vacancy_submission.units = units_to_show(params, vacancy_submission) if units_posted?(params)
 
     locals = config.call(sub_program, vacancy_submission)
     render partial: locals.delete(:partial), locals: locals
@@ -358,8 +358,16 @@ class VacancySubmissionsController < ApplicationController
   # Puts the typed notes and loaded sections on the record for a re-render that saves nothing.
   def assign_posted_entries(submission)
     submission.notes = submission_params[:notes]
-    submission.units = normalize_units(submission_params[:units], stored_submission: submission) if units_posted?(submission_params)
+    submission.units = units_to_show(submission_params, submission) if units_posted?(submission_params)
     submission.required_document_names = Array(submission_params[:required_document_names]) if documents_posted?(submission_params)
+  end
+
+  # Posted units for a form that may now show another sub-program. A building that only matches
+  # the default the form was rendered with is cleared, so the new sub-program's default is used.
+  def units_to_show(source, submission)
+    normalize_units(source[:units], stored_submission: submission).each do |unit|
+      unit['building_id'] = nil if unit['building_id'].to_s == source[:default_building_id].to_s
+    end
   end
 
   def detect_changed_sections(old_data, new_data)
@@ -411,7 +419,7 @@ class VacancySubmissionsController < ApplicationController
 
   def submission_params
     params.require(:vacancy_submission).permit(
-      :program_id, :sub_program_id, :notes, :units_posted, :required_documents_posted,
+      :program_id, :sub_program_id, :notes, :units_posted, :default_building_id, :required_documents_posted,
       units: [
         :uid, :name, :building_id, :unit_number,
         :date_ready, :age_limit, :bedrooms, :notes,

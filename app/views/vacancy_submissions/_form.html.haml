@@ -52,7 +52,7 @@
       = render partial: section[:partial], locals: section[:locals]
     - else
       %p.text-muted Select a sub-program to see unit type information.
-      = vacancy_posted_fields(:units, :units_posted)
+      = vacancy_posted_fields(:units, :units_posted, :default_building_id)
 
   / ── General Notes ──
   .c-card.mb-4
