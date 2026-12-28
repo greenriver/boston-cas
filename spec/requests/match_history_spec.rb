@@ -62,4 +62,54 @@ RSpec.describe 'MatchHistory', type: :request do
     expect(note_sent_row).to be_present
     expect(note_sent_row.at_css('td.history--contact-name').text).to include('Rhea Recipient')
   end
+
+  describe 'the client-informed row' do
+    let(:client) { create(:client, first_name: 'Zelda', last_name: 'Quimby') }
+    let(:match) { create(:client_opportunity_match, match_route: route, client: client) }
+    let(:hsp_user) { create(:user) }
+    let!(:non_hmis_data_source) { create(:data_source, :deidentified) }
+    let(:client_viewer_role) { create(:role, can_view_all_clients: true, can_view_all_matches: true) }
+
+    before do
+      match.match_recommendation_shelter_agency_decision.initialize_decision!(send_notifications: false)
+      ClientOpportunityMatchContact.create!(match: match, contact: hsp_user.contact, hsp: true)
+      MatchEvents::ClientInformed.create!(match: match)
+    end
+
+    def client_informed_contact
+      row = history_doc.css('tr.history-row').find do |history_row|
+        history_row.at_css('td.history--event-name').text.include?('Client was informed of match status')
+      end
+      row.at_css('td.history--contact-name').text.strip
+    end
+
+    context 'as a contact without access to the client' do
+      before { sign_in hsp_user }
+
+      it 'says "Client" on the history page' do
+        get match_history_path(match)
+
+        expect(client_informed_contact).to eq('Client')
+        expect(response.body).not_to include('Quimby')
+      end
+
+      it 'says "Client" on the match page' do
+        get match_path(match)
+
+        expect(client_informed_contact).to eq('Client')
+        expect(response.body).not_to include('Quimby')
+      end
+    end
+
+    context 'as a user who can view the client' do
+      before { approver.roles << client_viewer_role }
+
+      it 'says "Client" in the row and names the client in the match details' do
+        get match_path(match)
+
+        expect(client_informed_contact).to eq('Client')
+        expect(history_doc.css('.detail-box--value').text).to include('Zelda Quimby')
+      end
+    end
+  end
 end
