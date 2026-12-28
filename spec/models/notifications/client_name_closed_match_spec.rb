@@ -355,6 +355,33 @@ RSpec.describe Notifications::Base, 'client name in emails about closed matches'
     end
   end
 
+  # Canceling at Record Voucher Date leaves no event, so the last event is still the step back or reopen.
+  describe 'MatchRoutes::Nine, canceled at Record Voucher Date' do
+    let(:route) { MatchRoutes::Nine.first }
+
+    before do
+      start('MatchDecisions::Nine::NineMatchRecommendation')
+      respond('accepted')
+    end
+
+    it 'names the client to a shelter contact after a step back to that step' do
+      respond('accepted', rfta_submitted: true)
+      respond('back')
+      expect(current_step).to be_a(MatchDecisions::Nine::NineRecordVoucherDate)
+      cancel
+
+      expect(cancel_email_line(shelter)).to eq(full_name)
+    end
+
+    it 'names the client to a shelter contact after a reopen' do
+      cancel
+      reopen
+      cancel
+
+      expect(cancel_email_line(shelter)).to eq(full_name)
+    end
+  end
+
   describe 'MatchRoutes::Four, declined at its first step' do
     let(:route) { MatchRoutes::Four.first }
 

@@ -102,7 +102,9 @@ module Notifications
 
       return match.current_decision.present? && match.client_name_listed_for?(recipient) unless match.closed?
 
-      reached = closed_at_step
+      # With no known closing step, use the route's first step, which passes only on
+      # routes where every step would.
+      reached = closed_at_step || match.public_send(match.match_route.initial_decision)
       reached.present? && match.match_route.on_or_after_first_client_step?(reached)
     end
 
@@ -124,8 +126,8 @@ module Notifications
 
     # The step of the last response before the match closed. It is read from the
     # events because a step's own status and reasons outlive an override, a step
-    # back, or a reopen. The step is unknown (nil) when nobody has responded since
-    # the match was reopened or stepped back, and then the name is withheld.
+    # back, or a reopen. The step is unknown (nil) when the last event is a reopen
+    # or a step back.
     private def closed_at_step
       last_event = match.events.where(type: ['MatchEvents::DecisionAction', 'MatchEvents::Reopened']).order(:id).last
       return if last_event.nil? || last_event.action == 'back'
