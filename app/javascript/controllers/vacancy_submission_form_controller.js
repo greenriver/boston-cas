@@ -126,6 +126,9 @@ export default class extends Controller {
   updateSubmitButtons() {
     const missing = this.subProgramSelectTarget.value !== '' &&
       [this.documentsContainerTarget, this.vacancyContainerTarget].some(el => !this.hasPostedMarker(el))
+    // jquery_ujs disables the buttons after a submit; a late response must not enable them.
+    if (missing === this.sectionMissing) return
+    this.sectionMissing = missing
     this.element.querySelectorAll('input[type=submit]').forEach((button) => { button.disabled = missing })
   }
 
@@ -146,7 +149,14 @@ export default class extends Controller {
 
     const subProgramId = this.subProgramSelectTarget.value
     if (!subProgramId) {
-      this[containerProp].innerHTML = emptyHtml
+      container.innerHTML = emptyHtml
+      // A refused save shows only what was posted, so keep posting the entries. Voucher fields
+      // lack the unit details, so prefer the unit copy.
+      const kept = this.entries[`${target}-false`] || this.entries[target] || []
+      container.append(...kept.map(([name, value]) => Object.assign(
+        document.createElement('input'),
+        { type: 'hidden', name: name.replace(/^\w+/, 'vacancy_submission[$&]'), value },
+      )))
       this.updateSubmitButtons()
       return
     }
