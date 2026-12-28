@@ -341,6 +341,7 @@ class ClientOpportunityMatch < ApplicationRecord
   end
 
   # The match list's rule for showing a client's name, also the basis for notification emails.
+  # It does not check access: callers must also use show_client_info_to?.
   def client_name_listed_for?(contact, show_confidential: false)
     return false if confidential? && !show_confidential
 

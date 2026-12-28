@@ -46,6 +46,7 @@ RSpec.describe NotificationsMailer, 'client name in rendered notification emails
   let(:client) { create(:client, first_name: 'Zelda', last_name: 'Quimby', housing_release_status: 'Full HAN Release') }
   let(:match) { create(:client_opportunity_match, match_route: route, opportunity: opportunity, client: client) }
   # Has access to the name at every step, so only the setting, the route or step rule, and confidentiality withhold it.
+  # This contact is exempt from the first-client-step rule, which client_name_closed_match_spec covers.
   let(:viewer) do
     user = create(:user)
     user.roles << create(:role, can_view_all_clients: true, can_reject_matches: true)

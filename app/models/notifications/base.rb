@@ -139,8 +139,11 @@ module Notifications
       step.include_client_name_in_notification_for?(recipient)
     end
 
-    # The step that sent this email. Looked up through the match so that another
-    # match's decision id is ignored.
+    # The step whose rule applies. An email created with a decision id uses that
+    # step, looked up through the match so that another match's id is ignored.
+    # Declined, rejected, canceled and success emails have none. They use the current
+    # step at delivery (after a decline with a review step, the review step), or,
+    # once the match is closed, the step it closed at.
     private def client_name_step
       sending_step = match.decisions.find_by(id: decision_id_for_delivery) if decision_id_for_delivery
 
