@@ -10,6 +10,7 @@
       = f.input :notify_all_on_progress_update
       = f.input :require_cori_release, label: "Require CORI Release"
       = f.input :limit_client_names_on_matches
+      = f.input :include_client_name_in_notifications, label: 'Include client names in match notifications', hint: 'Turning this off withholds client names from everyone. When it is on, match access still applies.'
       = f.input :send_match_summary_email_on, collection: Config.send_match_summary_email_on_options, label_method: :first, value_method: :last, include_blank: "Never", as: :select2
       = f.input :warehouse_url, label: 'Warehouse URL'
       = f.input :ami, label: 'Individual Average Median Income'
