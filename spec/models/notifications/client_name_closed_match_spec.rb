@@ -26,10 +26,10 @@ RSpec.describe Notifications::Base, 'client name in emails about closed matches'
     [shelter, rejecter, approver]
   end
 
-  def match_contact(permissions = nil)
+  def match_contact(type = :shelter_agency_contacts, **permissions)
     user = create(:user)
-    user.roles << create(:role, **permissions) if permissions
-    user.contact.tap { |contact| match.shelter_agency_contacts << contact }
+    user.roles << create(:role, **permissions) if permissions.any?
+    user.contact.tap { |contact| match.public_send(type) << contact }
   end
 
   # Each action starts from a freshly loaded match, as each request does.
@@ -60,14 +60,20 @@ RSpec.describe Notifications::Base, 'client name in emails about closed matches'
   end
 
   def cancel_email_line(contact)
+    email_line(contact, Notifications::MatchCanceled)
+  end
+
+  def email_line(contact, notification_class)
     notification = Notifications::Base.where(client_opportunity_match_id: match.id, recipient_id: contact.id).order(:id).last
-    expect(notification).to be_a(Notifications::MatchCanceled)
+    expect(notification).to be_a(notification_class)
 
     [notification.client_reference_label, notification.client_reference]
   end
 
   let(:hidden) { ['Client Name', '(name hidden)'] }
   let(:full_name) { ['Client Name', 'Zelda Quimby'] }
+  # What a contact with no access to the client is sent.
+  let(:withheld) { ['Client Name', "(name withheld — #{match.id})"] }
 
   MatchRoutes::Base.all_routes.each do |route_class|
     describe route_class.name do
@@ -105,6 +111,111 @@ RSpec.describe Notifications::Base, 'client name in emails about closed matches'
           expect(cancel_email_line(rejecter)).to eq(full_name)
           expect(cancel_email_line(approver)).to eq(full_name)
         end
+      end
+    end
+  end
+
+  describe 'MatchRoutes::Fourteen, rejected after contact types get their own reveal steps' do
+    let(:route) { MatchRoutes::Fourteen.first }
+    let(:decline_reason) { MatchDecisionReasons::All.create!(name: 'Unit not suitable') }
+    let(:hsp) { match_contact(:hsp_contacts) }
+    let(:hsa) { match_contact(:housing_subsidy_admin_contacts) }
+    let(:approving_hsp) { match_contact(:hsp_contacts, can_view_all_clients: true, can_approve_matches: true) }
+    # On the match as both the shelter agency and the housing search provider.
+    let(:shelter_hsp) { match_contact.tap { |contact| match.hsp_contacts << contact } }
+
+    before do
+      [hsp, hsa, approving_hsp, shelter_hsp]
+      start('MatchDecisions::Fourteen::FourteenInitiateMatch')
+      respond('accepted')
+    end
+
+    def decline
+      respond('declined', decline_reason_id: decline_reason.id)
+    end
+
+    def step_back_to_acknowledgement
+      respond('back') until current_step.is_a?(MatchDecisions::Fourteen::FourteenMatchAcknowledgement)
+    end
+
+    def decline_at_acknowledgement_and_confirm
+      decline
+      respond('decline_confirmed')
+    end
+
+    def rejected_email_line(contact)
+      email_line(contact, Notifications::MatchRejected)
+    end
+
+    context 'closed before the eligibility screening step, after an overridden decline there' do
+      before do
+        respond('acknowledged')
+        respond('accepted')
+        decline
+        respond('decline_overridden')
+        step_back_to_acknowledgement
+        decline_at_acknowledgement_and_confirm
+      end
+
+      it 'hides the name from a housing search provider' do
+        expect(rejected_email_line(hsp)).to eq(withheld)
+      end
+
+      it 'names the client to the shelter agency and to a provider who can view all clients' do
+        expect(rejected_email_line(shelter)).to eq(full_name)
+        expect(rejected_email_line(approving_hsp)).to eq(full_name)
+      end
+
+      it 'names the client to a shelter agency contact who is also the housing search provider' do
+        expect(rejected_email_line(shelter_hsp)).to eq(full_name)
+      end
+    end
+
+    context 'closed before the subsidy administrator step, after an overridden decline there' do
+      before do
+        respond('acknowledged')
+        respond('accepted')
+        respond('accepted')
+        decline
+        respond('decline_overridden')
+        step_back_to_acknowledgement
+        decline_at_acknowledgement_and_confirm
+      end
+
+      it 'hides the name from a housing subsidy administrator' do
+        expect(rejected_email_line(hsa)).to eq(withheld)
+      end
+    end
+
+    context 'rejected at the last step, after an overridden decline at acknowledgement' do
+      before do
+        decline
+        respond('decline_overridden')
+        # Client review, eligibility screening, subsidy administrator screening, offer unit.
+        4.times { respond('accepted') }
+        respond('rejected')
+      end
+
+      it 'names the client to the housing search provider and subsidy administrator' do
+        expect(rejected_email_line(hsp)).to eq(full_name)
+        expect(rejected_email_line(hsa)).to eq(full_name)
+      end
+    end
+
+    context 'rejected at eligibility screening' do
+      before do
+        respond('acknowledged')
+        respond('accepted')
+        decline
+        respond('decline_confirmed')
+      end
+
+      it 'names the client to the housing search provider' do
+        expect(rejected_email_line(hsp)).to eq(full_name)
+      end
+
+      it 'hides the name from the subsidy administrator' do
+        expect(rejected_email_line(hsa)).to eq(withheld)
       end
     end
   end

@@ -72,6 +72,7 @@ module Notifications
       return false if match.client.blank?
 
       match.show_client_info_to?(recipient) &&
+        revealed_by_closing_step? &&
         client_name_listed? &&
         Config.get(:include_client_name_in_notifications) &&
         step_includes_client_name?
@@ -105,10 +106,30 @@ module Notifications
       reached.present? && match.match_route.on_or_after_first_client_step?(reached)
     end
 
-    # closing_decision goes first: overriding a decline leaves the decline step's
-    # status set, so furthest_decision can be later than where the match closed.
+    # On a closed match, show_client_info_to? judges a contact type's reveal step
+    # by furthest_decision, so apply that step again to where the match closed.
+    private def revealed_by_closing_step?
+      return true unless match.closed?
+      return true if recipient.user_can_view_all_clients? || recipient.in?(match.shelter_agency_contacts)
+
+      reveal_step = [:hsp_contacts, :housing_subsidy_admin_contacts, :ssp_contacts].filter_map do |contact_type|
+        step = match.match_route.client_reveal_step_for(contact_type)
+        step if step && recipient.in?(match.send(contact_type))
+      end.first
+      return true unless reveal_step
+
+      reached = closed_at_step
+      reached.present? && match.match_route.on_or_after_step?(reached, reveal_step)
+    end
+
+    # Overriding a decline leaves the decline step's status and reason set. A final
+    # step that rejects records no reason, so it is looked for first; otherwise
+    # closing_decision would return the overridden step. furthest_decision can be
+    # later than where the match closed, so it goes last.
     private def closed_at_step
-      match.closing_decision || match.furthest_decision
+      rejected = match.initialized_decisions.find_by(status: 'rejected') if match.closed_reason == 'rejected'
+
+      rejected || match.closing_decision || match.furthest_decision
     end
 
     private def step_includes_client_name?
