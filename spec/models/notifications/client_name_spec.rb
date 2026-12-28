@@ -204,6 +204,17 @@ RSpec.describe Notifications::Base, 'client name in emails', type: :model do
     context 'on a route that withholds names by default' do
       before { route_default_off }
 
+      it "applies the closing step's rule to a canceled match that had reached a later step" do
+        later_step = match.confirm_shelter_agency_decline_dnd_staff_decision
+        reach(later_step)
+        later_step.update!(status: 'decline_overridden')
+        dnd_step.update!(status: 'canceled', administrative_cancel_reason_id: MatchDecisionReasons::AdministrativeCancel.create!(name: 'Vacancy withdrawn').id)
+        match.update!(active: false, closed: true, closed_reason: 'canceled')
+        step_allows(MatchDecisions::ConfirmShelterAgencyDeclineDndStaff) { true }
+
+        expect(include_name?(rejecter)).to be(false)
+      end
+
       it 'withholds the name at a step with no override' do
         expect(include_name?(viewer)).to be(false)
       end

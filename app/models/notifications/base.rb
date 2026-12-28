@@ -101,10 +101,14 @@ module Notifications
 
       return match.current_decision.present? && match.client_name_listed_for?(recipient) unless match.closed?
 
-      # closing_decision goes first: overriding a decline leaves the decline step's
-      # status set, so furthest_decision can be later than where the match closed.
-      reached = match.closing_decision || match.furthest_decision
+      reached = closed_at_step
       reached.present? && match.match_route.on_or_after_first_client_step?(reached)
+    end
+
+    # closing_decision goes first: overriding a decline leaves the decline step's
+    # status set, so furthest_decision can be later than where the match closed.
+    private def closed_at_step
+      match.closing_decision || match.furthest_decision
     end
 
     private def step_includes_client_name?
@@ -119,7 +123,7 @@ module Notifications
     private def client_name_step
       sending_step = match.decisions.find_by(id: decision_id_for_delivery) if decision_id_for_delivery
 
-      sending_step || decision || match.current_decision || match.furthest_decision
+      sending_step || decision || match.current_decision || closed_at_step
     end
 
     def event_label
