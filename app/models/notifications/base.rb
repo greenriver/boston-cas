@@ -108,8 +108,7 @@ module Notifications
       reached.present? && match.match_route.on_or_after_first_client_step?(reached)
     end
 
-    # On a closed match, show_client_info_to? judges a contact type's reveal step
-    # by furthest_decision, so apply that step again to where the match closed.
+    # A contact type with its own reveal step is also held to the step the match closed at.
     private def revealed_by_closing_step?
       return true unless match.closed?
       return true if recipient.user_can_view_all_clients? || recipient.in?(match.shelter_agency_contacts)

@@ -69,27 +69,23 @@ Decline review steps copy `fourteen_eligibility_screening_decline.rb`: statuses 
 
 An email shows the client's name only when all of these pass (`Notifications::Base#include_client_name?`):
 
-1. `show_client_info_to?` is true for the recipient.
-2. The match list would show the name (`ClientOpportunityMatch#client_name_listed_for?` with confidential names off): the match is not confidential, and it has reached the first client step or the recipient can reject matches. Two differences from the list:
-   - Contacts who can approve matches also get the name before the first client step. Confidential names stay hidden from them.
-   - A closed match is judged by the step of the last response before it closed, read from its events. If the last event is a reopen or a step back, the closing step is unknown and this check uses the route's first step instead. That withholds the name from contacts who can't reject or approve matches on routes where the first client step comes later. One closed before the first client step gives the name only to contacts who can reject or approve matches.
-3. The Site Config setting "Include client names in match notifications" is on. Turning it off takes up to 30 seconds to apply and does not change messages already stored.
-4. The step allows it (`include_client_name_in_notification_for?(contact)`). An email created with a decision id uses that step. Declined, rejected, canceled and success emails have none: they use the current step when the email is delivered (after a decline with a review step, that is the review step), or, once the match is closed, the step of the last response before it closed. If that step is unknown, the route's default applies.
-
-On a closed match, a contact type with its own reveal step (`client_reveal_step_for`) also gets the name only if the match closed at or after that step. Shelter agency contacts and contacts who can view all clients are exempt.
+1. `show_client_info_to?` is true for the recipient. On a closed match, a contact type with its own reveal step gets the name only if the match is known to have closed at or after that step, unless the recipient is also a shelter agency contact or can view all clients.
+2. The match is not confidential, and it has reached the first client step or the recipient can reject or approve matches. A closed match is judged by the step of the last recorded response before it closed.
+3. The Site Config setting "Include client names in match notifications" is on. Turning it off does not change messages already stored.
+4. The step allows it (`include_client_name_in_notification_for?(contact)`). A step's own emails use that step. Declined, rejected, canceled and success emails use the current step when the email is delivered (after a decline with a review step, that is the review step) or, once the match is closed, the step of the last recorded response before it closed. A step that can skip recording a response (`record_action_event!`) must record every response that closes the match before it overrides `include_client_name_in_notification_for?`, so that the closing email uses that step's rule.
 
 Routes have two hooks, both defaulting to `true`. Neither can get past checks 1-3.
 
 - `MatchRoutes::Base#include_client_name_in_notifications_by_default?` sets the default for every step on the route.
 - `MatchDecisions::Base#include_client_name_in_notification_for?(contact)` overrides it for one step.
 
-When check 2 fails the email shows what the match list shows: usually `(name hidden)`, or `(name withheld — <match id>)` for a contact without access when the client has no non-HMIS identifier. When another check fails it shows the non-HMIS identifier, or `(name withheld — <match id>)`.
+When a check fails, the email shows `(name hidden)`, the client's non-HMIS identifier, or `(name withheld — <match id>)` instead.
 
-Print the name only with `= render 'client_details'`. A spec fails any notification mail template that reads the client's name itself.
+Print the name only with `= render 'client_details'`. `spec/mailers/notifications_mailer_client_name_spec.rb` checks the templates for direct uses of the client's name.
 
 ## Notifications and mail
 
-`Notifications::Base#notification_type` is the demodulized underscored class name unless a class overrides it (routes Six and Eleven add a prefix). It is used three ways, so names must be globally unique across routes:
+`Notifications::Base#notification_type` is the demodulized underscored class name unless a class overrides it, as most route Six and Eleven classes do to add a prefix. It is used three ways, so names must be globally unique across routes:
 
 1. `NotificationsMailer#<notification_type>(notification)` must exist (the `Route<Name>MailerMethods` concern).
 2. `app/views/notifications_mailer/<notification_type>.text.haml` must exist, flat in that directory. Rails resolves templates by mailer method name; a per-route subfolder does not work.
@@ -134,9 +130,7 @@ Stall responses come from `StalledResponse.all_responses`; a step with no rows f
 | `spec/mailers/notifications_mailer_route_fourteen_spec.rb` | one real email renders |
 | `spec/requests/route_fourteen_decision_views_spec.rb` | every decision page renders; decline control present/absent where expected |
 | `spec/models/client_opportunity_match_route_fourteen_visibility_spec.rb` | reveal boundaries per contact type; an existing route unchanged |
-| `spec/mailers/notifications_mailer_client_name_spec.rb` | the name rules in every route's rendered emails; a new route or email is picked up automatically. A route or step that withholds the name is listed in `withheld_by_rule` |
-| `spec/models/notifications/client_name_spec.rb` | each check of the email rule |
-| `spec/models/notifications/client_name_closed_match_spec.rb` | matches closed before and at the first client step, on every route |
+| `spec/mailers/notifications_mailer_client_name_spec.rb` | nothing to copy: covers every route's emails, new ones included. For each step that withholds the name, add its `[route, step]` pair to `withheld_by_rule` |
 
 Specs use `MatchRoutes::<Name>.first` (seeded by `spec_helper`), not a factory. Do not run two rspec processes at once: `after(:suite)` truncates `match_routes`, so a finishing run wipes the other's route.
 

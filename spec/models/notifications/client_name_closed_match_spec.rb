@@ -355,7 +355,7 @@ RSpec.describe Notifications::Base, 'client name in emails about closed matches'
     end
   end
 
-  # Canceling at Record Voucher Date leaves no event, so the last event is still the step back or reopen.
+  # The closing step is unknown here, so the route's first step decides.
   describe 'MatchRoutes::Nine, canceled at Record Voucher Date' do
     let(:route) { MatchRoutes::Nine.first }
 
