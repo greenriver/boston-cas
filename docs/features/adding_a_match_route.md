@@ -72,9 +72,9 @@ An email shows the client's name only when all of these pass (`Notifications::Ba
 1. `show_client_info_to?` is true for the recipient.
 2. The match list would show the name (`ClientOpportunityMatch#client_name_listed_for?` with confidential names off): the match is not confidential, and it has reached the first client step or the recipient can reject matches. Two differences from the list:
    - Contacts who can approve matches also get the name before the first client step. Confidential names stay hidden from them.
-   - A closed match is judged by the step it closed at: the final step that rejected it, else `closing_decision`, else `furthest_decision`. One closed before the first client step gives the name only to contacts who can reject or approve matches.
+   - A closed match is judged by the step of the last response before it closed, read from its events. If nobody has responded since it was reopened or stepped back, the name is withheld from contacts who can't reject or approve matches. One closed before the first client step gives the name only to contacts who can reject or approve matches.
 3. The Site Config setting "Include client names in match notifications" is on. Turning it off takes up to 30 seconds to apply and does not change messages already stored.
-4. The step allows it (`include_client_name_in_notification_for?(contact)`). An email created with a decision id uses that step. Declined, rejected, canceled and success emails have none: they use the current step when the email is delivered (after a decline with a review step, that is the review step), or, once the match is closed, the step it closed at.
+4. The step allows it (`include_client_name_in_notification_for?(contact)`). An email created with a decision id uses that step. Declined, rejected, canceled and success emails have none: they use the current step when the email is delivered (after a decline with a review step, that is the review step), or, once the match is closed, the step of the last response before it closed. If that step is unknown, the route's default applies.
 
 On a closed match, a contact type with its own reveal step (`client_reveal_step_for`) also gets the name only if the match closed at or after that step. Shelter agency contacts and contacts who can view all clients are exempt.
 
