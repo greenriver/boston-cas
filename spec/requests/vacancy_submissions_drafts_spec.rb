@@ -83,6 +83,33 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
     page.css(".vacancy_submission_#{name}.has-error").text.squish
   end
 
+  # Posts what the rendered form holds as a browser would, without running any JavaScript.
+  def post_rendered_form(button)
+    form = page.at_css('#vacancy_submission_form')
+    fields = form.css('input[name], select[name], textarea[name]').reject { |field| field['disabled'] || field.ancestors('template').any? }
+    pairs = fields.flat_map { |field| posted_values(field).map { |value| [field['name'], value] } }
+    pairs << ['commit', button]
+
+    post form['action'], params: Rack::Utils.parse_nested_query(URI.encode_www_form(pairs))
+  end
+
+  def posted_values(field)
+    case field.name
+    when 'textarea'
+      [field.text.delete_prefix("\n")]
+    when 'select'
+      options = field.css('option')
+      chosen = options.select { |option| option['selected'] }
+      chosen = options.first(1) if chosen.empty? && !field['multiple']
+      chosen.map { |option| option['value'] || option.text }
+    else
+      return [] if field['type'].in?(['submit', 'button'])
+      return [] if field['type'].in?(['checkbox', 'radio']) && !field['checked']
+
+      [field['value'].to_s]
+    end
+  end
+
   def delete_form(record)
     page.css("form[action='#{vacancy_submission_path(record)}']").find { |form| form.at_css("input[name='_method'][value='delete']") }
   end
@@ -257,6 +284,47 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
       end
     end
 
+    describe 'saving the page shown after a failed Submit before any section request' do
+      let(:typed) do
+        {
+          units: { '0' => complete_unit.merge(unit_number: '', date_ready: '2030-01-01') },
+          units_posted: '1',
+          required_document_names: ['ID Card'],
+          required_documents_posted: '1',
+        }
+      end
+
+      before do
+        ['ID Card', 'Pay Stub'].each { |name| sub_program.file_tags.create!(name: name) }
+      end
+
+      def stored_entries(draft)
+        [draft.units.map { |unit| unit.values_at('uid', 'date_ready') }, draft.required_document_names]
+      end
+
+      it 'stores the typed units and documents of a new vacancy' do
+        post vacancy_submissions_path, params: form_params('Submit Vacancy', **typed)
+        expect(response).to have_http_status(:unprocessable_entity)
+
+        post_rendered_form('Save Draft')
+
+        expect(flash[:notice]).to eq('Draft saved.')
+        expect(stored_entries(VacancySubmission.sole)).to eq([[['u1', '2030-01-01']], ['ID Card']])
+      end
+
+      it 'stores the typed units and documents of an existing draft' do
+        draft = draft_with
+        draft.update!(draft_data: draft.draft_data.merge('units' => [complete_unit.stringify_keys], 'required_document_names' => ['Pay Stub']))
+        submit(draft, **typed)
+        expect(response).to have_http_status(:unprocessable_entity)
+
+        post_rendered_form('Save Draft')
+
+        expect(flash[:notice]).to eq('Draft saved.')
+        expect(stored_entries(draft.reload)).to eq([[['u1', '2030-01-01']], ['ID Card']])
+      end
+    end
+
     describe 'submitting to a sub-program that is no longer open to the author' do
       {
         'closed' => [-> { sub_program.update!(closed: true) }, 'sub_program_id', 'is closed or not available'],
@@ -298,6 +366,28 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
         expect(response).to have_http_status(:unprocessable_entity)
         expect(response.body).to include('is closed or not available')
         expect(VacancySubmission.with_deleted.count).to eq(0)
+      end
+
+      it 'keeps the closed sub-program selected on New with the typed units under it' do
+        sub_program.update!(closed: true)
+        create(:sub_program, program: program, program_type: 'Project-Based', building: building)
+
+        post vacancy_submissions_path, params: form_params('Submit Vacancy', units: { '0' => complete_unit.merge(unit_number: '7C') })
+
+        programs = JSON.parse(page.at_css('#vacancy_submission_form')['data-vacancy-submission-form-programs-value'])
+        expect(programs.sole['sub_programs'].map { |sp| sp['id'] }).to include(sub_program.id)
+        selected = page.css("select[name='vacancy_submission[sub_program_id]'] option[selected]")
+        expect(selected.map { |option| option['value'] }).to eq([sub_program.id.to_s])
+        expect(page.at_css("input[name='vacancy_submission[units][0][unit_number]']")['value']).to eq('7C')
+      end
+
+      it 'does not offer a posted sub-program of a program the author cannot access' do
+        hidden = create(:sub_program, name: 'Hidden Sub-Program', program: create(:program), program_type: 'Project-Based', building: building)
+
+        post vacancy_submissions_path, params: form_params('Submit Vacancy', program_id: hidden.program_id, sub_program_id: hidden.id, units: { '0' => complete_unit })
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.body).not_to include('Hidden Sub-Program')
       end
     end
 
@@ -369,7 +459,7 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
 
       expect do
         delete vacancy_submission_path(draft), params: { deletion_state: 'draft' }
-      end.not_to have_enqueued_mail(VacancySubmissionsMailer, :submitted_for_review)
+      end.not_to have_enqueued_job
 
       expect(response).to redirect_to(vacancy_submissions_path)
       expect(flash[:notice]).to eq('Draft discarded.')

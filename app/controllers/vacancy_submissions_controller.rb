@@ -80,7 +80,7 @@ class VacancySubmissionsController < ApplicationController
       assign_posted_entries(@vacancy_submission)
       @vacancy_submission.errors.add(:program_id, :blank) unless program
       @vacancy_submission.errors.add(:sub_program_id, :blank) unless sub_program
-      load_form_data
+      load_form_data(@vacancy_submission)
       return render :new, status: :unprocessable_entity
     end
 
@@ -88,7 +88,7 @@ class VacancySubmissionsController < ApplicationController
     draft_data = build_draft_data(program: program, sub_program: sub_program)
     saving_draft ? create_draft(draft_data) : create_submission(draft_data)
   rescue ActiveRecord::RecordInvalid
-    load_form_data
+    load_form_data(@vacancy_submission)
     render :new, status: :unprocessable_entity
   end
 
@@ -478,7 +478,7 @@ class VacancySubmissionsController < ApplicationController
   def load_form_data(submission = nil)
     @programs = allowed_programs(submission).order(:name).includes(:match_route)
     sub_programs = allowed_sub_programs(submission).open
-    sub_programs = sub_programs.or(SubProgram.where(id: submission.sub_program_id)) if submission&.persisted?
+    sub_programs = sub_programs.or(SubProgram.where(id: submission.sub_program_id)) if submission
     sub_programs_by_program = sub_programs.order(:name).group_by(&:program_id)
     @programs_data = @programs.map do |p|
       {
@@ -494,6 +494,20 @@ class VacancySubmissionsController < ApplicationController
           }
         end,
       }
+    end
+    load_form_sections(submission)
+  end
+
+  # These sections hold what the user typed, so the page renders them itself: a save sent
+  # before the form's JavaScript requests them still posts those values.
+  def load_form_sections(submission)
+    @form_sub_program = allowed_sub_programs(submission).find_by(id: submission&.sub_program_id)
+    @form_sections = {}
+    return unless @form_sub_program
+
+    ['required_documents', 'vacancy'].each do |section|
+      locals = SECTIONS[section].call(@form_sub_program, submission)
+      @form_sections[section] = { partial: locals.delete(:partial), locals: locals }
     end
   end
 end

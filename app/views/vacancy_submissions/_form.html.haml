@@ -25,9 +25,9 @@
           input_html: { data: { 'vacancy-submission-form-target': 'programSelect' } }
 
       = f.input :sub_program_id, label: 'Sub-Program', as: :select2,
-          collection: [],
+          collection: [@form_sub_program].compact.map { |sp| [sp.name.presence || '(unnamed)', sp.id] },
           include_blank: false,
-          input_html: { disabled: true, data: { 'vacancy-submission-form-target': 'subProgramSelect' } }
+          input_html: { disabled: @form_sub_program.nil?, data: { 'vacancy-submission-form-target': 'subProgramSelect' } }
 
       %div{data: { 'vacancy-submission-form-target': 'routeContainer' }}
 
@@ -41,11 +41,16 @@
 
   / ── Required Documents ──
   %div{data: { 'vacancy-submission-form-target': 'documentsContainer', 'forward-params': { required_document_names: Array(vacancy_submission.required_document_names), required_documents_posted: posted[:required_documents_posted] }.compact.to_json }}
+    - if (section = @form_sections['required_documents'])
+      = render partial: section[:partial], locals: section[:locals]
 
   / ── Section 2: Vacancy ──
   - units_errors = vacancy_submission.errors.where(:units).map { |e| { message: e.full_message, unit_index: e.options[:unit_index], field: e.options[:field], field_message: e.options[:field_message] }.compact }
   %div{data: { 'vacancy-submission-form-target': 'vacancyContainer', 'field-errors': units_errors.to_json, 'forward-params': { units: vacancy_submission.units_with_uids, units_posted: posted[:units_posted] }.compact.to_json }}
-    %p.text-muted Select a sub-program to see unit type information.
+    - if (section = @form_sections['vacancy'])
+      = render partial: section[:partial], locals: section[:locals]
+    - else
+      %p.text-muted Select a sub-program to see unit type information.
 
   / ── General Notes ──
   .c-card.mb-4

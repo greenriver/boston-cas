@@ -47,9 +47,17 @@ export default class extends Controller {
       this.populateSubPrograms(this.initialProgramValue, this.initialSubProgramValue)
     }
     this.isInitializing = false
-    if (this.initialSubProgramValue) {
-      this.refreshAll()
-    }
+    // The page renders the sections that post entries; request only what it lacks.
+    const showsInitialSubProgram = this.subProgramSelectTarget.value === String(this.initialSubProgramValue)
+    this.constructor.sectionDefs.forEach((def) => {
+      const container = `${def.target}Target`
+      if (showsInitialSubProgram && this.hasPostedMarker(this[container])) {
+        this.applyErrors(this[container])
+      } else {
+        this.refreshSection(def)
+      }
+    })
+    this.updateSubmitButtons()
   }
 
   disconnect() {
@@ -105,6 +113,18 @@ export default class extends Controller {
 
   refreshAll() {
     this.constructor.sectionDefs.forEach(def => this.refreshSection(def))
+    this.updateSubmitButtons()
+  }
+
+  hasPostedMarker(container) {
+    return container.querySelector('[name$="_posted]"]') !== null
+  }
+
+  // A save sent while a section is missing would drop that section's entries.
+  updateSubmitButtons() {
+    const missing = this.subProgramSelectTarget.value !== '' &&
+      [this.documentsContainerTarget, this.vacancyContainerTarget].some(el => !this.hasPostedMarker(el))
+    this.element.querySelectorAll('input[type=submit]').forEach((button) => { button.disabled = missing })
   }
 
   async refreshSection({ target, section, emptyHtml }) {
@@ -122,6 +142,7 @@ export default class extends Controller {
     const subProgramId = this.subProgramSelectTarget.value
     if (!subProgramId) {
       this[containerProp].innerHTML = emptyHtml
+      this.updateSubmitButtons()
       return
     }
 
@@ -133,7 +154,6 @@ export default class extends Controller {
     const rawForward = this[containerProp].dataset.forwardParams
     if (rawForward) {
       body = new URLSearchParams(this.encodeParams(JSON.parse(rawForward)))
-      delete this[containerProp].dataset.forwardParams
     }
     const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content
 
@@ -150,12 +170,15 @@ export default class extends Controller {
       if (this.sectionRequestIds[target] !== requestId) return
       console.error(error)
       this[containerProp].innerHTML = '<p class="text-danger">This section could not be loaded. Reload the page to try again.</p>'
+      this.updateSubmitButtons()
       return
     }
     if (this.sectionRequestIds[target] !== requestId) return
 
+    delete this[containerProp].dataset.forwardParams
     this[containerProp].innerHTML = html
     this.applyErrors(this[containerProp])
+    this.updateSubmitButtons()
   }
 
   encodeParams(obj, prefix = '') {
