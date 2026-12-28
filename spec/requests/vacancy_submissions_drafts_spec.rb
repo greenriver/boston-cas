@@ -211,16 +211,18 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
       end
     end
 
-    it 'keeps typed notes and units when a draft is saved with no program' do
+    it 'keeps typed notes, units and documents when a draft is saved with no program' do
+      sub_program.file_tags.create!(name: 'ID Card')
       draft = draft_with
       before = stored(draft)
 
-      save_draft(draft, program_id: '', sub_program_id: '', notes: 'Keep me', units: { '0' => complete_unit.merge(unit_number: '7C') }, units_posted: '1')
+      save_draft(draft, program_id: '', sub_program_id: '', notes: 'Keep me', units: { '0' => complete_unit.merge(unit_number: '7C') }, units_posted: '1', required_document_names: ['ID Card'], required_documents_posted: '1')
 
       expect(response).to have_http_status(:unprocessable_entity)
       expect(stored(draft)).to eq(before)
       expect(typed_notes).to eq('Keep me')
       expect(input_value('[units][0][unit_number]')).to eq('7C')
+      expect(checked_documents).to eq(['ID Card'])
     end
 
     it 'renders only permitted entries, escaped, as hidden fields on a refused page with no sub-program' do
@@ -523,6 +525,38 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
       expect(VacancySubmission.visible_by(reviewer)).to contain_exactly(record)
     end
 
+    it 'saves a returned submission without resubmitting it when Submit Vacancy is posted' do
+      record = returned_submission
+
+      expect { submit(record, notes: 'From an old page') }.not_to have_enqueued_mail(VacancySubmissionsMailer, :submitted_for_review)
+
+      expect(flash[:notice]).to eq('Submission updated.')
+      expect([record.reload.status, record.notes]).to eq(['return_changes_requested', 'From an old page'])
+    end
+
+    it 'saves a draft without submitting it when no button name is posted' do
+      draft = draft_with
+
+      patch vacancy_submission_path(draft), params: form_params(nil, units: { '0' => complete_unit }, notes: 'No button')
+
+      expect(flash[:notice]).to eq('Draft saved.')
+      expect([draft.reload.status, draft.notes]).to eq(['draft', 'No button'])
+    end
+
+    it 'queues the submit email outside the submit transaction' do
+      draft = draft_with
+      connection = VacancySubmission.connection
+      depth_before = connection.open_transactions
+      depths = []
+      record_depth = ->(*) { depths << connection.open_transactions }
+
+      ActiveSupport::Notifications.subscribed(record_depth, 'enqueue.active_job') do
+        submit(draft, units: { '0' => complete_unit })
+      end
+
+      expect(depths).to eq([depth_before])
+    end
+
     it 'refuses a stale Save Draft of a submission sent to reviewers' do
       record = draft_with
       record.submit!(user: author)
@@ -560,6 +594,15 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
         [row.at_css('.badge').text, row.at_css('td em').text.squish]
       end
       expect(dates).to eq([['Draft', 'Started: Jan 5, 2026'], ['Awaiting Approval', 'Submitted: Feb 7, 2026']])
+    end
+
+    it 'shows the submitted date, not the created date, on the page of a submission' do
+      submitted = create(:vacancy_submission, user: author, the_program: program, the_sub_program: sub_program, created_at: Time.zone.local(2026, 1, 6, 12), submitted_at: Time.zone.local(2026, 2, 7, 12))
+
+      get vacancy_submission_path(submitted)
+
+      label = page.at_css('dt.vs-field-label')
+      expect([label.text, label.next_element.text.squish]).to eq(['Submitted', 'Feb 7, 2026 12:00 PM'])
     end
 
     it 'discards a draft without the review permission' do

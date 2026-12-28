@@ -1158,31 +1158,25 @@ RSpec.describe VacancySubmission, type: :model do
     let!(:changes) { create(:vacancy_submission, status: 'return_changes_requested') }
     let!(:active) { create(:vacancy_submission, status: 'active') }
 
-    it 'returns queue records by default' do
-      result = described_class.filtered(program_id: nil, status_filter: 'queue')
-      expect(result).to include(awaiting, changes)
-      expect(result).not_to include(active)
+    it 'returns queue records for the queue filter and when no filter is given' do
+      ['queue', nil].each do |status_filter|
+        result = described_class.filtered(program_id: nil, status_filter: status_filter)
+
+        expect(result).to contain_exactly(awaiting, changes), "status filter #{status_filter.inspect}"
+      end
     end
 
-    it 'returns all records for all filter' do
+    it 'returns every submission except archived ones for the all filter' do
+      create(:vacancy_submission, :archived)
+
       result = described_class.filtered(program_id: nil, status_filter: 'all')
-      expect(result).to include(awaiting, changes, active)
+
+      expect(result).to contain_exactly(awaiting, changes, active)
     end
 
     it 'returns only the specified status' do
       result = described_class.filtered(program_id: nil, status_filter: 'active')
       expect(result).to contain_exactly(active)
-    end
-
-    ['queue', '', nil, 'all'].each do |status_filter|
-      it "leaves archived submissions out of the #{status_filter.inspect} filter" do
-        archived = create(:vacancy_submission, :archived)
-
-        result = described_class.filtered(program_id: nil, status_filter: status_filter)
-
-        expect(result).to include(awaiting, changes)
-        expect(result).not_to include(archived)
-      end
     end
 
     it 'returns only archived submissions for the archived filter' do
@@ -2425,6 +2419,15 @@ RSpec.describe VacancySubmission, type: :model do
 
     it 'refuses a closed sub-program on the sub-program field' do
       sub_program.update!(closed: true)
+
+      expect { draft.submit!(user: author) }.to raise_error(ActiveRecord::RecordInvalid)
+      expect(draft.errors.attribute_names).to eq([:sub_program_id])
+      expect(stored['status']).to eq('draft')
+    end
+
+    it "refuses another program's sub-program on the sub-program field" do
+      other = create(:sub_program, program: create(:program), program_type: 'Project-Based', building: create(:building))
+      draft.update!(draft_data: draft.draft_data.merge('sub_program_id' => other.id))
 
       expect { draft.submit!(user: author) }.to raise_error(ActiveRecord::RecordInvalid)
       expect(draft.errors.attribute_names).to eq([:sub_program_id])

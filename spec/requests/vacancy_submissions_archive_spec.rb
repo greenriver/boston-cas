@@ -187,12 +187,6 @@ RSpec.describe 'Archiving, restoring and deleting vacancy submissions', type: :r
       )
     end
 
-    it 'shows an archived submission with a gray badge' do
-      get vacancy_submission_path(submission_with(:archived))
-
-      expect(page.at_css('span.badge.badge-secondary').text).to eq('Archived')
-    end
-
     it 'offers Archive and Delete, not Restore, on a submitted submission' do
       get vacancy_submission_path(submission)
 
@@ -212,6 +206,7 @@ RSpec.describe 'Archiving, restoring and deleting vacancy submissions', type: :r
 
       get vacancy_submission_path(archived)
 
+      expect(page.at_css('h1 + span.badge').text).to eq('Archived')
       expect(form_for(restore_vacancy_submission_path(archived))).to be_present
       expect(page.text.squish).to include('Restoring emails the submitter.')
       expect(delete_form(archived)).to be_present
@@ -369,6 +364,15 @@ RSpec.describe 'Archiving, restoring and deleting vacancy submissions', type: :r
   actions.each do |action, (status, request)|
     describe action do
       let!(:submission) { submission_with(status: status, archived_from_status: ('awaiting_approval' if status == 'archived')) }
+
+      it 'is refused to a signed-out visitor' do
+        before = stored
+
+        expect { instance_exec(submission, &request) }.not_to have_enqueued_job
+
+        expect(response).to redirect_to(new_user_session_path)
+        expect(stored).to eq(before)
+      end
 
       it 'is refused to the submitter' do
         sign_in submitter

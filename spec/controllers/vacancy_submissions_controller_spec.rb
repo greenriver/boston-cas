@@ -1080,7 +1080,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect(assigns(:submission)).to eq(submission)
     end
 
-    it 'redirects with alert when submission is not resubmittable' do
+    it 'redirects with alert when submission is not editable' do
       submission.update!(status: 'awaiting_approval')
       get :edit, params: { id: submission.id }
       expect(response).to redirect_to(vacancy_submission_path(submission))
@@ -1200,7 +1200,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect(response).to redirect_to(vacancy_submission_path(submission))
     end
 
-    it 'redirects with alert when submission is not resubmittable' do
+    it 'redirects with alert when submission is not editable' do
       submission.update!(status: 'awaiting_approval')
       patch :update, params: update_params
       expect(response).to redirect_to(vacancy_submission_path(submission))
@@ -1662,6 +1662,28 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect(flash[:alert]).to eq('This submission cannot be edited in its current state.')
       expect(draft.reload.status).to eq('awaiting_approval')
       expect(draft.draft_data).to eq(stored)
+    end
+  end
+
+  describe 'a draft saved after the action loaded it' do
+    let!(:draft) { create(:vacancy_submission, :draft, user: user) }
+
+    it 'submits the units from that save when Submit Vacancy posts no units' do
+      newer_units = draft.units.map { |unit| unit.merge('unit_number' => '2B') }
+      allow(controller).to receive(:load_editable_submission).and_wrap_original do |original|
+        original.call
+        VacancySubmission.find(draft.id).update!(draft_data: draft.draft_data.merge('units' => newer_units))
+      end
+
+      patch :update, params: {
+        id: draft.id,
+        commit: 'Submit Vacancy',
+        vacancy_submission: { program_id: draft.program_id, sub_program_id: draft.sub_program_id },
+      }
+
+      draft.reload
+      expect(draft.status).to eq('awaiting_approval')
+      expect(draft.units.map { |unit| unit['unit_number'] }).to eq(['2B'])
     end
   end
 
