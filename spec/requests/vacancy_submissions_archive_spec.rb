@@ -178,6 +178,7 @@ RSpec.describe 'Archiving, restoring and deleting vacancy submissions', type: :r
         [
           ['queue', 'Queue (Awaiting + Changes Requested)'],
           ['all', 'All Except Archived'],
+          ['draft', 'Draft'],
           ['awaiting_approval', 'Awaiting Approval'],
           ['return_changes_requested', 'Return / Changes Requested'],
           ['active', 'Active'],

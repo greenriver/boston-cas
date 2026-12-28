@@ -10,6 +10,7 @@ FactoryBot.define do
   factory :vacancy_submission do
     association :user
     status { 'awaiting_approval' }
+    submitted_at { Time.current unless status == 'draft' }
 
     transient do
       the_program     { create(:program) }
@@ -38,6 +39,10 @@ FactoryBot.define do
       transient do
         the_sub_program { create(:sub_program, program: the_program, program_type: 'Tenant-Based') }
       end
+    end
+
+    trait :draft do
+      status { 'draft' }
     end
 
     trait :changes_requested do

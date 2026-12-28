@@ -4498,7 +4498,8 @@ CREATE TABLE public.vacancy_submissions (
     created_at timestamp(6) without time zone NOT NULL,
     updated_at timestamp(6) without time zone NOT NULL,
     archived_from_status character varying,
-    deleted_at timestamp(6) without time zone
+    deleted_at timestamp(6) without time zone,
+    submitted_at timestamp(6) without time zone
 );
 
 
@@ -7872,6 +7873,7 @@ ALTER TABLE ONLY public.vouchers
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261228000003'),
 ('20261228000002'),
 ('20261220000001'),
 ('20261209000002'),

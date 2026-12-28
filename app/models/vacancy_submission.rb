@@ -66,6 +66,7 @@ class VacancySubmission < ApplicationRecord
   }.freeze
 
   STATUS_LABELS = {
+    'draft' => 'Draft',
     'awaiting_approval' => 'Awaiting Approval',
     'return_changes_requested' => 'Return / Changes Requested',
     'active' => 'Active',
@@ -75,28 +76,39 @@ class VacancySubmission < ApplicationRecord
   # The statuses a submission can be archived from and restored to.
   SUBMITTED_STATUSES = ['awaiting_approval', 'return_changes_requested', 'active'].freeze
   REVIEW_QUEUE_STATUSES = ['awaiting_approval', 'return_changes_requested'].freeze
+  # The statuses in which the submitter can change the form data.
+  EDITABLE_STATUSES = ['draft', 'return_changes_requested'].freeze
   MAX_ARCHIVE_REASON_LENGTH = 2_000
 
   # Set by the controller on submitter saves; approval and return-for-changes leave it unset.
   attr_accessor :enforce_required_housing_attributes
+  # Set while submit! saves, to check the user can still submit to the program and sub-program.
+  attr_accessor :submitting_user
 
   before_validation :drop_voucher_housing_attributes
 
   validates :status, inclusion: { in: STATUSES }
   validate :required_draft_fields
+  validate :submittable_program, if: :submitting_user
 
   scope :queue,     -> { where(status: REVIEW_QUEUE_STATUSES) }
   scope :by_status, ->(s) { where(status: s) }
+  # Only the author sees a draft.
   scope :visible_by, ->(user) do
-    return current_scope if user.can_view_programs? || user.can_edit_programs?
+    own_or_submitted = arel_table[:status].not_eq('draft').or(arel_table[:user_id].eq(user.id))
+    return where(own_or_submitted) if user.can_view_programs? || user.can_edit_programs?
 
     submitter_ids = user.can_review_vacancies? ? User.where(agency_id: user.agency_id).select(:id) : [user.id]
     where("(draft_data ->> 'program_id')::integer IN (?)", Program.visible_or_editable_by(user).select(:id)).
-      or(where(user_id: submitter_ids))
+      or(where(user_id: submitter_ids)).
+      where(own_or_submitted)
   end
 
+  # The housing attribute scopes leave out drafts, so a draft never blocks an admin's change to
+  # the catalog.
+
   scope :holding_housing_attribute_definition, ->(definition_id) do
-    where(<<~SQL.squish, definition_id)
+    where.not(status: 'draft').where(<<~SQL.squish, definition_id)
       EXISTS (
         SELECT 1
         FROM jsonb_array_elements(CASE WHEN jsonb_typeof(draft_data -> 'units') = 'array' THEN draft_data -> 'units' ELSE '[]'::jsonb END) AS unit,
@@ -107,7 +119,7 @@ class VacancySubmission < ApplicationRecord
   end
 
   scope :holding_multiple_housing_attribute_values, ->(definition_id) do
-    where(<<~SQL.squish, definition_id)
+    where.not(status: 'draft').where(<<~SQL.squish, definition_id)
       EXISTS (
         SELECT 1
         FROM jsonb_array_elements(CASE WHEN jsonb_typeof(draft_data -> 'units') = 'array' THEN draft_data -> 'units' ELSE '[]'::jsonb END) AS unit
@@ -121,7 +133,7 @@ class VacancySubmission < ApplicationRecord
   end
 
   def self.housing_attribute_definition_counts
-    joins(<<~SQL.squish).group(Arel.sql("(pair ->> 'definition_id')::bigint")).distinct.count('vacancy_submissions.id')
+    where.not(status: 'draft').joins(<<~SQL.squish).group(Arel.sql("(pair ->> 'definition_id')::bigint")).distinct.count('vacancy_submissions.id')
       CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(draft_data -> 'units') = 'array' THEN draft_data -> 'units' ELSE '[]'::jsonb END) AS unit
       CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(unit -> 'housing_attributes') = 'array' THEN unit -> 'housing_attributes' ELSE '[]'::jsonb END) AS pair
     SQL
@@ -273,6 +285,19 @@ class VacancySubmission < ApplicationRecord
     is_voucher
   end
 
+  # Rows written without a submitted_at were submitted when they were created.
+  def submitted_at
+    super || (created_at unless draft?)
+  end
+
+  def draft?
+    status == 'draft'
+  end
+
+  def editable?
+    status.in?(EDITABLE_STATUSES)
+  end
+
   # Units have no database id. The form posts each unit's uid so the controller can
   # find the stored unit it came from. A unit saved without a uid gets one from its
   # stored position, which holds until the next successful save.
@@ -363,7 +388,37 @@ class VacancySubmission < ApplicationRecord
 
   # What a delete confirmation tells the user it is deleting.
   def deletion_state
+    return 'draft' if draft?
+
     approved? ? 'approved' : 'not_approved'
+  end
+
+  # Sends a draft to reviewers. On failure the status goes back to draft, and draft_data keeps what
+  # was passed in.
+  def submit!(user:, draft_data: nil)
+    transition!(from: ['draft']) do
+      self.draft_data = draft_data if draft_data
+      self.status = 'awaiting_approval'
+      self.submitted_at = Time.current
+      self.submitting_user = user
+      self.enforce_required_housing_attributes = true
+      save!
+      add_status_note!(user, 'Initial submission.')
+    end
+  rescue ActiveRecord::ActiveRecordError
+    self.status = 'draft'
+    self.submitted_at = nil
+    raise
+  ensure
+    self.submitting_user = nil
+  end
+
+  def discard!(user:)
+    transition!(from: ['draft']) do
+      raise InvalidTransition unless user_id == user.id
+
+      destroy!
+    end
   end
 
   def approve!(user:)
@@ -431,21 +486,23 @@ class VacancySubmission < ApplicationRecord
     end
   end
 
-  # Holds the row lock while the block saves an edit to a returned submission.
+  # Holds the row lock while the block saves an edit to a draft or returned submission.
   def with_edit_lock(&block)
-    transition!(from: ['return_changes_requested'], &block)
+    transition!(from: EDITABLE_STATUSES, &block)
   end
 
   private
 
   # with_lock reloads the row, soft-deleted or not, so the check sees changes made
   # since this copy was loaded. It raises on unsaved changes: assign inside the block.
+  # A new record has no row to lock.
   def transition!(from:)
-    with_lock do
+    checked = proc do
       raise InvalidTransition if deleted? || !status.in?(from)
 
       yield
     end
+    new_record? ? self.class.transaction(&checked) : with_lock(&checked)
   end
 
   def add_status_note!(user, body)
@@ -471,7 +528,17 @@ class VacancySubmission < ApplicationRecord
   def required_draft_fields
     errors.add(:program_id, :blank) if program_id.blank?
     errors.add(:sub_program_id, :blank) if sub_program_id.blank?
-    validate_units
+    validate_units unless draft?
+  end
+
+  # Unlike the form, this gives no exemption to the stored program and sub-program.
+  def submittable_program
+    return if program_id.blank? || sub_program_id.blank?
+
+    program = Program.visible_or_editable_by(submitting_user).find_by(id: program_id)
+    return errors.add(:program_id, 'is not available to you') unless program
+
+    errors.add(:sub_program_id, 'is closed or not available') unless program.sub_programs.open.exists?(id: sub_program_id)
   end
 
   def validate_units
@@ -480,7 +547,8 @@ class VacancySubmission < ApplicationRecord
       errors.add(:units, voucher? ? 'Add at least one voucher' : 'Add at least one unit')
       return
     end
-    held_pairs = held_housing_pairs_by_uid(sub_program_id)
+    # On first submit nothing counts as already held, so every attribute is checked as newly added.
+    held_pairs = status_in_database == 'draft' ? {} : held_housing_pairs_by_uid(sub_program_id)
     sub_program = SubProgram.find_by(id: sub_program_id)
     route_context = self.class.applicability_context(sub_program)
     applicable = voucher? ? {} : HousingAttributeDefinition.active.applicable_to(route_context, ignore: ['building_id']).includes(:applicabilities, :definition_values, required_when_rules: :trigger_definition).index_by(&:id)
