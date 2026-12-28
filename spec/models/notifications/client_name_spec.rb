@@ -36,6 +36,11 @@ RSpec.describe Notifications::Base, 'client name in emails', type: :model do
     step.initialize_decision!(send_notifications: false)
   end
 
+  def close(reason, step, action)
+    step.decision_action_events.create!(match: match, contact: rejecter, action: action)
+    match.update!(active: false, closed: true, closed_reason: reason)
+  end
+
   def set_config(**attributes)
     (Config.first || Config.create!).update!(attributes)
   end
@@ -195,10 +200,10 @@ RSpec.describe Notifications::Base, 'client name in emails', type: :model do
     end
 
     it "applies the last step's rule to a closed match's shared emails" do
-      match.update!(active: false, closed: true, closed_reason: 'rejected')
+      close('rejected', shelter_step, 'declined')
       step_allows(MatchDecisions::MatchRecommendationShelterAgency) { false }
 
-      expect(include_name?(viewer)).to be(false)
+      expect(include_name?(rejecter)).to be(false)
     end
 
     context 'on a route that withholds names by default' do
@@ -209,7 +214,7 @@ RSpec.describe Notifications::Base, 'client name in emails', type: :model do
         reach(later_step)
         later_step.update!(status: 'decline_overridden')
         dnd_step.update!(status: 'canceled', administrative_cancel_reason_id: MatchDecisionReasons::AdministrativeCancel.create!(name: 'Vacancy withdrawn').id)
-        match.update!(active: false, closed: true, closed_reason: 'canceled')
+        close('canceled', dnd_step, 'canceled')
         step_allows(MatchDecisions::ConfirmShelterAgencyDeclineDndStaff) { true }
 
         expect(include_name?(rejecter)).to be(false)
@@ -221,7 +226,7 @@ RSpec.describe Notifications::Base, 'client name in emails', type: :model do
 
       it 'withholds the name from shared emails' do
         shelter
-        match.update!(active: false, closed: true, closed_reason: 'rejected')
+        close('rejected', shelter_step, 'declined')
 
         expect(include_name?(shelter, klass: Notifications::ShelterAgencyDeclineAccepted)).to be(false)
       end

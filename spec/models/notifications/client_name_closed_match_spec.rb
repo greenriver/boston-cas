@@ -32,7 +32,7 @@ RSpec.describe Notifications::Base, 'client name in emails about closed matches'
     user.contact.tap { |contact| match.public_send(type) << contact }
   end
 
-  # Each action starts from a freshly loaded match, as each request does.
+  # Each action starts from a freshly loaded match and records its event, as each request does.
   def current_step
     ClientOpportunityMatch.find(match.id).current_decision
   end
@@ -46,6 +46,7 @@ RSpec.describe Notifications::Base, 'client name in emails about closed matches'
     decision.assign_attributes(status: status, **attributes)
     # Skips the response form's field requirements; the status callbacks still run.
     decision.save!(validate: false)
+    decision.record_action_event!(contact: rejecter)
     decision.run_status_callback!
   end
 
@@ -53,9 +54,11 @@ RSpec.describe Notifications::Base, 'client name in emails about closed matches'
     respond('canceled', administrative_cancel_reason_id: cancel_reason.id)
   end
 
-  def park
+  def park(status: 'canceled', **attributes)
     decision = current_step
-    decision.update!(status: 'canceled', administrative_cancel_reason_id: cancel_reason.id)
+    decision.assign_attributes(status: status, **attributes)
+    decision.save!(validate: false)
+    decision.record_action_event!(contact: rejecter)
     client.unavailable(contact_id: rejecter.id, cancel_specific: decision.match, expires_at: Date.current + 1.week, user: rejecter.user, match: decision.match)
   end
 
@@ -81,12 +84,29 @@ RSpec.describe Notifications::Base, 'client name in emails about closed matches'
     decision.assign_attributes(status: 'declined', decline_reason_id: MatchDecisionReasons::All.create!(name: 'Unit not suitable').id)
     # Not every route's first client step offers a decline.
     decision.save!(validate: false)
+    decision.record_action_event!(contact: rejecter)
     ClientOpportunityMatch.find(match.id).rejected!
     Notifications::MatchRejected.create_for_match!(ClientOpportunityMatch.find(match.id))
   end
 
+  def reopen
+    ClientOpportunityMatch.find(match.id).reopen!(rejecter)
+  end
+
+  def step_back_to(step_name)
+    route.class.match_steps_for_reporting.size.times do
+      break if current_step.class.name == step_name # rubocop:disable Style/ClassEqualityComparison
+
+      respond('back')
+    end
+    expect(current_step.class.name).to eq(step_name)
+  end
+
   def succeed
-    match.public_send(route.success_decision).initialize_decision!
+    decision = match.public_send(route.success_decision)
+    decision.initialize_decision!
+    decision.update_columns(status: 'confirmed')
+    decision.record_action_event!(contact: rejecter)
     ClientOpportunityMatch.find(match.id).succeeded!
     Notifications::MatchSuccessConfirmed.create_for_match!(ClientOpportunityMatch.find(match.id))
   end
@@ -246,6 +266,93 @@ RSpec.describe Notifications::Base, 'client name in emails about closed matches'
         expect(rejected_email_line(hsa)).to eq(withheld)
       end
     end
+
+    context 'rejected at the last step, reopened, then declined at acknowledgement' do
+      before do
+        respond('acknowledged')
+        4.times { respond('accepted') }
+        respond('rejected')
+        reopen
+        step_back_to('MatchDecisions::Fourteen::FourteenMatchAcknowledgement')
+        decline_at_acknowledgement_and_confirm
+      end
+
+      it 'hides the name from the housing search provider and subsidy administrator' do
+        expect(rejected_email_line(hsp)).to eq(withheld)
+        expect(rejected_email_line(hsa)).to eq(withheld)
+      end
+
+      it 'names the client to the shelter agency' do
+        expect(rejected_email_line(shelter)).to eq(full_name)
+      end
+
+      it 'names the client to the housing search provider when next rejected at the last step' do
+        reopen
+        respond('acknowledged')
+        4.times { respond('accepted') }
+        respond('rejected')
+
+        expect(rejected_email_line(hsp)).to eq(full_name)
+        expect(rejected_email_line(hsa)).to eq(full_name)
+      end
+    end
+
+    context 'closed with no response since the last step was rejected and the match reopened' do
+      before do
+        respond('acknowledged')
+        4.times { respond('accepted') }
+        respond('rejected')
+        reopen
+        ClientOpportunityMatch.find(match.id).rejected!
+        Notifications::MatchRejected.create_for_match!(ClientOpportunityMatch.find(match.id))
+      end
+
+      it 'hides the name from the housing search provider' do
+        expect(rejected_email_line(hsp)).to eq(hidden)
+      end
+    end
+  end
+
+  describe 'MatchRoutes::Four, after an overridden shelter decline' do
+    let(:route) { MatchRoutes::Four.first }
+    let(:first_step) { 'MatchDecisions::Four::MatchRecommendationDndStaff' }
+    let(:decline_reason) { MatchDecisionReasons::All.create!(name: 'Unit not suitable') }
+
+    before do
+      start(first_step)
+      respond('accepted')
+      respond('declined', decline_reason_id: decline_reason.id)
+      respond('decline_overridden')
+    end
+
+    it 'hides the name from a shelter contact when rejected at the last step, reopened, then declined at the first step' do
+      respond('accepted')
+      respond('no_hearing')
+      respond('completed')
+      respond('rejected')
+      expect(email_line(shelter, Notifications::Four::MatchRejected)).to eq(full_name)
+
+      reopen
+      step_back_to(first_step)
+      respond('declined', decline_reason_id: decline_reason.id)
+
+      expect(email_line(shelter, Notifications::Four::MatchRejected)).to eq(hidden)
+    end
+
+    it 'hides the name from a shelter contact when closed with no response since a step back to the first step' do
+      step_back_to(first_step)
+      ClientOpportunityMatch.find(match.id).canceled!
+      Notifications::Four::MatchCanceled.create_for_match!(ClientOpportunityMatch.find(match.id))
+
+      expect(cancel_email_line(shelter)).to eq(hidden)
+    end
+
+    it 'hides the name from a shelter contact when the first step is declined with a park date' do
+      step_back_to(first_step)
+      park(status: 'declined', decline_reason_id: decline_reason.id)
+
+      expect(cancel_email_line(shelter)).to eq(hidden)
+    end
   end
 
   describe 'MatchRoutes::Four, declined at its first step' do
@@ -298,7 +405,7 @@ RSpec.describe Notifications::Base, 'client name in emails about closed matches'
       end
 
       it 'hides the name from a shelter contact when the client is parked' do
-        park
+        park(administrative_cancel_reason_id: cancel_reason.id)
 
         expect(cancel_email_line(shelter)).to eq(hidden)
       end

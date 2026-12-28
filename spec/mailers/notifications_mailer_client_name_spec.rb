@@ -178,6 +178,7 @@ RSpec.describe NotificationsMailer, 'client name in rendered notification emails
       decision.assign_attributes(status: 'canceled', administrative_cancel_reason_id: cancel_reason.id)
       # Skips the response form's field requirements; the status callbacks still run.
       decision.save!(validate: false)
+      decision.record_action_event!(contact: viewer)
       decision.run_status_callback!
     end
 

@@ -122,14 +122,15 @@ module Notifications
       reached.present? && match.match_route.on_or_after_step?(reached, reveal_step)
     end
 
-    # Overriding a decline leaves the decline step's status and reason set. A final
-    # step that rejects records no reason, so it is looked for first; otherwise
-    # closing_decision would return the overridden step. furthest_decision can be
-    # later than where the match closed, so it goes last.
+    # The step of the last response before the match closed. It is read from the
+    # events because a step's own status and reasons outlive an override, a step
+    # back, or a reopen. The step is unknown (nil) when nobody has responded since
+    # the match was reopened or stepped back, and then the name is withheld.
     private def closed_at_step
-      rejected = match.initialized_decisions.find_by(status: 'rejected') if match.closed_reason == 'rejected'
+      last_event = match.events.where(type: ['MatchEvents::DecisionAction', 'MatchEvents::Reopened']).order(:id).last
+      return if last_event.nil? || last_event.action == 'back'
 
-      rejected || match.closing_decision || match.furthest_decision
+      last_event.decision
     end
 
     private def step_includes_client_name?
@@ -143,7 +144,8 @@ module Notifications
     # step, looked up through the match so that another match's id is ignored.
     # Declined, rejected, canceled and success emails have none. They use the current
     # step at delivery (after a decline with a review step, the review step), or,
-    # once the match is closed, the step it closed at.
+    # once the match is closed, closed_at_step. With no step, the route's default
+    # applies.
     private def client_name_step
       sending_step = match.decisions.find_by(id: decision_id_for_delivery) if decision_id_for_delivery
 
