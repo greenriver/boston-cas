@@ -184,6 +184,7 @@ RSpec.describe Notifications::Base, 'client name in emails', type: :model do
     end
 
     it "applies the sending step's rule when delivery happens after the match has moved on" do
+      previous_adapter = ActiveJob::Base.queue_adapter
       ActiveJob::Base.queue_adapter = :test
       step_allows(MatchDecisions::MatchRecommendationDndStaff) { false }
       route.update!(send_notifications: true)
@@ -197,6 +198,8 @@ RSpec.describe Notifications::Base, 'client name in emails', type: :model do
       perform_enqueued_jobs
 
       expect(included).to eq([false])
+    ensure
+      ActiveJob::Base.queue_adapter = previous_adapter
     end
 
     it "applies the last step's rule to a closed match's shared emails" do
