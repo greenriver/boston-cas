@@ -7,7 +7,7 @@ Go to **Admin > Configuration > Housing Attributes** in the sidebar menu (`/admi
 Each row shows:
 
 - **Type** — No value (for example, "Dishwasher"), List of values (for example, "Bedrooms: One, Two"), or Free text (for example, "Monthly Rent: $1,200"). Free text is typed on each building, unit or vacancy submission, as a single line of up to 255 characters. Do not enter client information.
-  A list takes one value per building, unit or vacancy submission unit unless **Allow multiple values** is checked on the attribute form; the Type column then reads "List of values (multiple)". The box cannot be cleared while a building, unit (deleted units included) or vacancy submission counted under **Usage** holds more than one value.
+  A list takes one value per building, unit or vacancy submission unit unless **Allow multiple values** is checked on the attribute form; the Type column then reads "List of values (multiple)". The box cannot be cleared while a building, a unit (deleted units included) or a unit on a vacancy submission counted under **Usage** holds more than one value.
 - **Usage** — the number of buildings, units and vacancy submissions using the attribute; click it to see them. Records you cannot open are listed without a link, and the buildings and values on vacancy submissions you cannot open are hidden. Archived vacancy submissions count; drafts and deleted submissions do not.
 
 Renaming an attribute or value changes it everywhere it is used.
@@ -26,7 +26,7 @@ Attributes are shown under group headings, such as "Funding" or "Amenities". Use
 
 Building and unit pages ignore these choices.
 
-The building is chosen for each unit, so the attribute shows or hides as the building changes; an attribute already saved on the unit stays. Voucher submissions do not take housing attributes.
+The building is chosen for each unit, so the attribute shows or hides as the building changes; an attribute already saved on the unit stays. On a draft, remove an attribute that does not apply to the new building before submitting. Voucher submissions do not take housing attributes.
 
 ## Required on Vacancy Submissions
 
@@ -42,4 +42,4 @@ Clear **Active** to stop offering one. Buildings and units that already have it 
 
 ## Deleting an Attribute
 
-An attribute can be deleted only while no building, unit or vacancy submission counted under **Usage** has it. Deleted units also block a delete, although the Usage page does not list them; the edit page says when an attribute cannot be deleted. To change the type of an unused attribute, delete it and create a new one.
+An attribute can be deleted only while no building, unit or vacancy submission counted under **Usage** has it. Deleted units also block a delete, although the Usage page does not list them; the edit page says when an attribute cannot be deleted. An attribute used as the **When attribute** in another attribute's rule cannot be deleted until that rule is changed. To change the type of an unused attribute, delete it and create a new one.
