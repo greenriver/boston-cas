@@ -34,6 +34,21 @@ module VacancySubmissions
       VacancySubmissionsMailer.changes_requested(@vacancy_submission, submitter).deliver_later
     end
 
+    def notify_archived!(note:)
+      submitter = @vacancy_submission.user
+      return if submitter.blank?
+
+      VacancySubmissionsMailer.archived(@vacancy_submission, submitter, note).deliver_later
+    end
+
+    # The status label is passed now, so a later status change does not reword the email.
+    def notify_restored!
+      submitter = @vacancy_submission.user
+      return if submitter.blank?
+
+      VacancySubmissionsMailer.restored(@vacancy_submission, submitter, @vacancy_submission.status_display).deliver_later
+    end
+
     private
 
     def reviewers

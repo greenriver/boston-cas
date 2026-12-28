@@ -63,4 +63,43 @@ RSpec.describe VacancySubmissions::Notifier do
       described_class.new(submission_without_user).notify_changes_requested!
     end
   end
+
+  describe '#notify_archived!' do
+    let(:note) { instance_double(VacancySubmissionNote) }
+
+    it 'enqueues an archived email to the submitter with the archive note' do
+      expect(VacancySubmissionsMailer).to receive(:archived).with(submission, submitter, note).and_return(delivery)
+      expect(delivery).to receive(:deliver_later)
+
+      notifier.notify_archived!(note: note)
+    end
+
+    it 'does nothing when the submission has no submitter' do
+      submission.update_columns(user_id: nil)
+
+      expect(VacancySubmissionsMailer).not_to receive(:archived)
+
+      described_class.new(submission.reload).notify_archived!(note: note)
+    end
+  end
+
+  describe '#notify_restored!' do
+    it 'enqueues a restored email to the submitter with the status it returned to' do
+      submission.archive!(user: reviewer_one)
+      submission.unarchive!(user: reviewer_one)
+
+      expect(VacancySubmissionsMailer).to receive(:restored).with(submission, submitter, 'Awaiting Approval').and_return(delivery)
+      expect(delivery).to receive(:deliver_later)
+
+      notifier.notify_restored!
+    end
+
+    it 'does nothing when the submission has no submitter' do
+      submission.update_columns(user_id: nil)
+
+      expect(VacancySubmissionsMailer).not_to receive(:restored)
+
+      described_class.new(submission.reload).notify_restored!
+    end
+  end
 end
