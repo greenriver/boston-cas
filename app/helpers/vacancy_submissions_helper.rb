@@ -11,6 +11,7 @@ module VacancySubmissionsHelper
     'awaiting_approval' => 'badge-warning',
     'return_changes_requested' => 'badge-danger',
     'active' => 'badge-success',
+    'archived' => 'badge-secondary',
   }.freeze
 
   STATUS_DISPLAY = VacancySubmission::STATUS_LABELS

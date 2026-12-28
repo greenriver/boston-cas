@@ -1,0 +1,16 @@
+.modal.fade#archive-modal{ tabindex: '-1', aria: { labelledby: 'archive-modal-label', hidden: 'true' } }
+  .modal-dialog
+    .modal-content
+      .modal-header
+        %h5.modal-title#archive-modal-label Archive Submission
+        %button.btn-close{ type: 'button', data: { bs_dismiss: 'modal' }, aria: { label: 'Close' } }
+      = form_with url: archive_vacancy_submission_path(@submission), method: :post, local: true do |f|
+        .modal-body
+          %p The submitter will be emailed. The submission can be restored.
+          .mb-3
+            = f.label :reason, 'Reason (optional)', class: 'form-label'
+            = f.text_area :reason, class: 'form-control', rows: 4, maxlength: VacancySubmission::MAX_ARCHIVE_REASON_LENGTH, aria: { describedby: 'archive-reason-help' }
+            .form-text#archive-reason-help Don't include client details in the reason. Anyone who can view this submission can read the reason.
+        .modal-footer
+          %button.btn.btn-outline-secondary{ type: 'button', data: { bs_dismiss: 'modal' } } Cancel
+          = f.submit 'Archive', class: 'btn btn-primary'

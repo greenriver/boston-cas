@@ -33,9 +33,9 @@ class VacancySubmissionsController < ApplicationController
   before_action :authenticate_user!
   before_action :require_can_view_opportunities!, only: [:index, :new, :create]
   before_action :require_can_submit_or_review_vacancies!, only: [:show]
-  before_action :require_can_review_vacancies!, only: [:approve, :return_submission]
+  before_action :require_can_review_vacancies!, only: [:approve, :return_submission, :archive, :restore, :destroy]
   before_action :require_can_add_vacancies!, only: [:resubmit, :edit, :update]
-  before_action :load_submission, only: [:approve, :return_submission, :resubmit]
+  before_action :load_submission, only: [:approve, :return_submission, :resubmit, :archive, :restore, :destroy]
   before_action :load_resubmittable_submission, only: [:edit, :update]
 
   def index
@@ -53,7 +53,7 @@ class VacancySubmissionsController < ApplicationController
     @submission = visible_submissions.includes(user: [:contact, :agency]).find(params[:id])
     @notes = @submission.vacancy_submission_notes.includes(:user).order(created_at: :asc)
     @program = Program.find_by(id: @submission.program_id)
-    @sub_program = @program.sub_programs.find_by(id: @submission.sub_program_id)
+    @sub_program = @program&.sub_programs&.find_by(id: @submission.sub_program_id)
   end
 
   def new
@@ -99,7 +99,7 @@ class VacancySubmissionsController < ApplicationController
 
   def edit
     @program = Program.find_by(id: @submission.program_id)
-    @sub_program = @program.sub_programs.find_by(id: @submission.sub_program_id)
+    @sub_program = @program&.sub_programs&.find_by(id: @submission.sub_program_id)
     load_form_data(@submission)
   end
 
@@ -192,6 +192,33 @@ class VacancySubmissionsController < ApplicationController
     refuse_transition('resubmitted')
   rescue ActiveRecord::RecordInvalid => e
     redirect_to vacancy_submission_path(@submission), alert: "Could not resubmit: #{e.record.errors.full_messages.to_sentence}"
+  end
+
+  def archive
+    reason = params[:reason] if params[:reason].is_a?(String)
+    note = @submission.archive!(user: current_user, reason: reason)
+    VacancySubmissions::Notifier.new(@submission).notify_archived!(note: note)
+    redirect_to vacancy_submission_path(@submission), notice: 'Submission archived.'
+  rescue VacancySubmission::InvalidTransition
+    refuse_transition('archived')
+  rescue VacancySubmission::InvalidReason
+    limit = helpers.number_with_delimiter(VacancySubmission::MAX_ARCHIVE_REASON_LENGTH)
+    redirect_to vacancy_submission_path(@submission), alert: "The reason must be #{limit} characters or fewer."
+  end
+
+  def restore
+    @submission.unarchive!(user: current_user)
+    VacancySubmissions::Notifier.new(@submission).notify_restored!
+    redirect_to vacancy_submission_path(@submission), notice: 'Submission restored.'
+  rescue VacancySubmission::InvalidTransition
+    refuse_transition('restored')
+  end
+
+  def destroy
+    @submission.delete_submission!(user: current_user, seen_state: params[:deletion_state])
+    redirect_to (can_view_opportunities? ? vacancy_submissions_path : root_path), notice: 'Submission deleted.'
+  rescue VacancySubmission::InvalidTransition
+    refuse_transition('deleted')
   end
 
   private

@@ -50,8 +50,11 @@
         %dd.vs-field-value.mb-0= @program&.name || '—'
       .col-sm-6
         %dt.vs-field-label Sub-Program
-        - include_link = @sub_program && (can_edit_programs? || @sub_program&.editable_by?(current_user))
-        %dd.vs-field-value.mb-0= link_to_if include_link, @sub_program&.name || '—', edit_program_sub_program_path(@program, @sub_program)
+        %dd.vs-field-value.mb-0
+          - if @sub_program && (can_edit_programs? || @sub_program.editable_by?(current_user))
+            = link_to @sub_program.name, edit_program_sub_program_path(@program, @sub_program)
+          - else
+            = @sub_program&.name || '—'
       .col-sm-6
         %dt.vs-field-label Route
         %dd.vs-field-value.mb-0= @submission.route || '—'
@@ -113,6 +116,21 @@
         %button.btn.btn-warning{"data-bs-toggle": "modal", "data-bs-target": "#return-modal"}
           Return for Changes
 
+- if can_review_vacancies?
+  .c-card
+    .c-card__header
+      %h2 Manage Submission
+    .c-card__content
+      - if @submission.restorable?
+        %p Restoring emails the submitter.
+      .d-flex.gap-2
+        - if @submission.archivable?
+          %button.btn.btn-outline-secondary{ type: 'button', data: { bs_toggle: 'modal', bs_target: '#archive-modal' } }
+            Archive
+        - if @submission.restorable?
+          = button_to 'Restore', restore_vacancy_submission_path(@submission), method: :post, class: 'btn btn-primary'
+        %button.btn.btn-outline-danger{ type: 'button', data: { bs_toggle: 'modal', bs_target: '#delete-modal' } }
+          Delete
 
 .c-card
   .c-card__header
@@ -142,3 +160,7 @@
         %p.text-muted.mb-0 No activity yet.
 
 = render 'return_modal'
+- if can_review_vacancies?
+  - if @submission.archivable?
+    = render 'archive_modal'
+  = render 'delete_modal'
