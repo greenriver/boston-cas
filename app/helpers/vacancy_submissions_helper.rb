@@ -22,9 +22,13 @@ module VacancySubmissionsHelper
     content_tag(:span, submission.status_display, class: "badge #{css}")
   end
 
+  def vacancy_posted_entries?
+    (request.post? || request.patch?) && params[:vacancy_submission].present?
+  end
+
   # The posted entries as hidden fields, for a refused save with no sub-program to show them under.
   def vacancy_posted_fields(*keys)
-    return if params[:vacancy_submission].blank?
+    return unless vacancy_posted_entries?
 
     entries = submission_params.slice(*keys)
     return if entries.blank?

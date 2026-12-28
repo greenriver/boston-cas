@@ -257,6 +257,41 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
       expect([*opened, keep_entries.call]).to eq(['false', 'false', 'true'])
     end
 
+    describe 'entries in the query of a page request' do
+      let(:query) do
+        {
+          vacancy_submission: {
+            units_posted: '1',
+            units: { '0' => complete_unit.merge(unit_number: '7C') },
+            required_documents_posted: '1',
+            required_document_names: ['ID Card'],
+          },
+        }
+      end
+
+      def request_entries_shown
+        fields = ['documentsContainer', 'vacancyContainer'].flat_map { |target| section_container(target).css('input').map { |field| field['name'] } }
+        [fields, page.at_css('#vacancy_submission_form')['data-vacancy-submission-form-keep-entries-value']]
+      end
+
+      it 'renders none of them on the New form' do
+        get new_vacancy_submission_path, params: query
+
+        expect(response).to have_http_status(:ok)
+        expect(request_entries_shown).to eq([[], 'false'])
+      end
+
+      it 'renders none of them on the Edit form of a draft whose sub-program was deleted' do
+        draft = draft_with
+        sub_program.destroy!
+
+        get edit_vacancy_submission_path(draft), params: query
+
+        expect(response).to have_http_status(:ok)
+        expect(request_entries_shown).to eq([[], 'false'])
+      end
+    end
+
     it 'shows the entries of a refused page under another sub-program' do
       other = create(:sub_program, program: program, program_type: 'Project-Based', building: building)
       rent = create(:housing_attribute_definition, :free_text, :applies_everywhere, name: 'Rent')

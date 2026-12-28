@@ -2,7 +2,7 @@
 - drafting = !editing || vacancy_submission.draft?
 - initial_program = vacancy_submission.program_id || 0
 - initial_sub = vacancy_submission.sub_program_id || 0
-- stimulus_data = { controller: 'vacancy-submission-form', 'vacancy-submission-form-programs-value' => @programs_data.to_json, 'vacancy-submission-form-initial-program-value' => initial_program, 'vacancy-submission-form-initial-sub-program-value' => initial_sub, 'vacancy-submission-form-vacancy-submission-id-value' => vacancy_submission.id.to_i, 'vacancy-submission-form-keep-entries-value' => params[:vacancy_submission].present? }
+- stimulus_data = { controller: 'vacancy-submission-form', 'vacancy-submission-form-programs-value' => @programs_data.to_json, 'vacancy-submission-form-initial-program-value' => initial_program, 'vacancy-submission-form-initial-sub-program-value' => initial_sub, 'vacancy-submission-form-vacancy-submission-id-value' => vacancy_submission.id.to_i, 'vacancy-submission-form-keep-entries-value' => vacancy_posted_entries? }
 
 = simple_form_for vacancy_submission, html: { id: 'vacancy_submission_form', data: stimulus_data } do |f|
   = f.error_notification
