@@ -408,13 +408,17 @@ class ClientOpportunityMatch < ApplicationRecord
   def client_name_for_contact contact, hidden:
     return '' unless client.present?
 
-    if show_client_info_to?(contact)
-      hide_name(name: client.full_name, hidden: hidden)
-    elsif client&.project_client&.non_hmis_client_identifier.blank?
-      "(name withheld — #{id})"
-    else
-      hide_name(name: client&.project_client&.non_hmis_client_identifier, hidden: hidden)
-    end
+    return hide_name(name: client.full_name, hidden: hidden) if show_client_info_to?(contact)
+
+    client_reference_without_name(hidden: hidden)
+  end
+
+  # What stands in for the client's name when it is withheld.
+  def client_reference_without_name(hidden: false)
+    identifier = client&.project_client&.non_hmis_client_identifier
+    return "(name withheld — #{id})" if identifier.blank?
+
+    hide_name(name: identifier, hidden: hidden)
   end
 
   def hide_name name:, hidden:

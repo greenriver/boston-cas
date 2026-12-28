@@ -45,6 +45,8 @@ module Notifications
 
     class DeliverJob < ActiveJob::Base
       def perform(notification, decision_id = nil)
+        # The job reloads the record, which drops this virtual attribute.
+        notification.decision_id_for_delivery = decision_id
         NotificationsMailer.send(notification.notification_type, notification).deliver_now
         notification.record_delivery_event!(decision_id: decision_id)
       end
@@ -63,6 +65,56 @@ module Notifications
 
     def decision
       notification_delivery_events.last&.decision
+    end
+
+    # Whether this email may name the client to its recipient. Every check must pass.
+    def include_client_name?
+      return false if match.client.blank?
+
+      match.show_client_info_to?(recipient) &&
+        client_name_listed? &&
+        Config.get(:include_client_name_in_notifications) &&
+        step_includes_client_name?
+    end
+
+    def client_reference_label
+      return 'Client Name' if include_client_name? || match.client.blank? || !client_name_listed?
+
+      match.client.project_client&.non_hmis_client_identifier.present? ? 'Client Identifier' : 'Client Name'
+    end
+
+    # The client's name, or what stands in for it, for this email's recipient.
+    def client_reference
+      return match.client_reference_without_name if match.client.blank?
+      return match.client_name_for_contact(recipient, hidden: true) unless client_name_listed?
+      return match.client.full_name if include_client_name?
+
+      match.client_reference_without_name
+    end
+
+    # The match list's rule, except that contacts who can approve matches are also
+    # exempt from waiting for the first client step.
+    private def client_name_listed?
+      return false if match.confidential?
+      return true if recipient&.user_can_reject_matches? || recipient&.user_can_approve_matches?
+      return false unless match.closed? || match.current_decision
+
+      match.client_name_listed_for?(recipient)
+    end
+
+    private def step_includes_client_name?
+      step = client_name_step
+      return match.match_route.include_client_name_in_notifications_by_default? unless step
+
+      step.include_client_name_in_notification_for?(recipient)
+    end
+
+    # The step that sent this email. Looked up through the match so that another
+    # match's decision id is ignored.
+    private def client_name_step
+      sending_step = match.decisions.find_by(id: decision_id_for_delivery) if decision_id_for_delivery
+
+      sending_step || decision || match.current_decision || match.furthest_decision
     end
 
     def event_label
