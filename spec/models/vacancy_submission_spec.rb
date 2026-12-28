@@ -2467,6 +2467,16 @@ RSpec.describe VacancySubmission, type: :model do
       end
     end
 
+    it 'selects the row for update when it changes status' do
+      record = draft
+      statements = []
+      collect = ->(*, payload) { statements << payload[:sql] }
+
+      ActiveSupport::Notifications.subscribed(collect, 'sql.active_record') { record.discard!(user: author) }
+
+      expect(statements).to include(a_string_matching(/\ASELECT .+ FROM "vacancy_submissions" .+ FOR UPDATE/))
+    end
+
     it 'discards by soft deleting, adding no note' do
       draft.discard!(user: author)
 
@@ -2505,11 +2515,13 @@ RSpec.describe VacancySubmission, type: :model do
 
     [:awaiting_approval, :archived].each do |state|
       it "counts an #{state} submission as holding a housing attribute" do
-        laundry = create(:housing_attribute_definition, name: 'Laundry')
+        laundry = create(:housing_attribute_definition, :with_values, name: 'Laundry')
         record = state == :archived ? create(:vacancy_submission, :archived) : create(:vacancy_submission)
-        record.update_column(:draft_data, record.draft_data.merge('units' => [{ 'housing_attributes' => [{ 'definition_id' => laundry.id }] }]))
+        pairs = laundry.definition_values.first(2).map { |value| { 'definition_id' => laundry.id, 'definition_value_id' => value.id } }
+        record.update_column(:draft_data, record.draft_data.merge('units' => [{ 'housing_attributes' => pairs }]))
 
         expect(described_class.holding_housing_attribute_definition(laundry.id)).to contain_exactly(record)
+        expect(described_class.holding_multiple_housing_attribute_values(laundry.id)).to contain_exactly(record)
         expect(described_class.housing_attribute_definition_counts).to eq(laundry.id => 1)
         expect(laundry).to be_in_use
       end

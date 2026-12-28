@@ -1642,6 +1642,29 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     end
   end
 
+  describe 'a draft submitted after the action loaded it' do
+    let!(:draft) { create(:vacancy_submission, :draft, user: user) }
+
+    it 'refuses Save Draft and keeps the submitted form data' do
+      allow(controller).to receive(:load_editable_submission).and_wrap_original do |original|
+        original.call
+        VacancySubmission.find(draft.id).submit!(user: user)
+      end
+      stored = draft.draft_data
+
+      patch :update, params: {
+        id: draft.id,
+        commit: 'Save Draft',
+        vacancy_submission: { program_id: stored['program_id'], sub_program_id: stored['sub_program_id'], units_posted: '1' },
+      }
+
+      expect(response).to redirect_to(vacancy_submission_path(draft))
+      expect(flash[:alert]).to eq('This submission cannot be edited in its current state.')
+      expect(draft.reload.status).to eq('awaiting_approval')
+      expect(draft.draft_data).to eq(stored)
+    end
+  end
+
   describe 'required housing attributes and placement on submitter actions' do
     render_views
 
