@@ -1,0 +1,539 @@
+###
+# Copyright Green River Data Group, Inc.
+#
+# License detail: https://github.com/greenriver/boston-cas/blob/stable/LICENSE.md
+###
+
+# frozen_string_literal: true
+
+require 'rails_helper'
+
+RSpec.describe 'Vacancy submission drafts', type: :request do
+  include ActiveJob::TestHelper
+
+  # The app's Delayed Job adapter cannot list queued jobs in a spec.
+  around do |example|
+    original_adapter = ActiveJob::Base.queue_adapter
+    ActiveJob::Base.queue_adapter = :test
+    example.run
+  ensure
+    ActiveJob::Base.queue_adapter = original_adapter
+  end
+
+  def user_with(**permissions)
+    create(:user).tap { |u| u.roles << create(:role, **permissions) }
+  end
+
+  def assign_program(user, to: program)
+    EntityViewPermission.create!(entity: to, agency: user.agency, editable: false)
+  end
+
+  let(:program) { create(:program, name: 'Sunset Housing') }
+  let(:building) { create(:building) }
+  let(:sub_program) { create(:sub_program, program: program, program_type: 'Project-Based', building: building) }
+  let(:author) { user_with(can_add_vacancies: true, can_view_opportunities: true, can_view_assigned_programs: true) }
+  let!(:author_permission) { assign_program(author) }
+  let!(:reviewer) { user_with(can_review_vacancies: true, can_view_programs: true) }
+
+  let(:complete_unit) do
+    { uid: 'u1', building_id: building.id.to_s, unit_number: '1A', date_ready: Date.current.iso8601, age_limit: 'N/A', bedrooms: 'One bedroom' }
+  end
+
+  def draft_with(*traits, **attributes)
+    create(:vacancy_submission, :draft, *traits, user: author, the_program: program, the_sub_program: sub_program, **attributes)
+  end
+
+  def returned_submission
+    create(:vacancy_submission, :changes_requested, user: author, the_program: program, the_sub_program: sub_program)
+  end
+
+  def form_params(commit, program_id: program.id, sub_program_id: sub_program.id, **fields)
+    { commit: commit, vacancy_submission: { program_id: program_id, sub_program_id: sub_program_id, **fields } }
+  end
+
+  def save_draft(record, **options)
+    patch vacancy_submission_path(record), params: form_params('Save Draft', **options)
+  end
+
+  def submit(record, **options)
+    patch vacancy_submission_path(record), params: form_params('Submit Vacancy', **options)
+  end
+
+  def stored(record)
+    VacancySubmission.with_deleted.find(record.id).attributes
+  end
+
+  def page
+    Nokogiri::HTML(response.body)
+  end
+
+  def form_buttons
+    page.css('#vacancy_submission_form input[type=submit]').map { |button| button['value'] }
+  end
+
+  def forward_params(target)
+    JSON.parse(page.at_css("[data-vacancy-submission-form-target=#{target}]")['data-forward-params'])
+  end
+
+  def typed_notes
+    page.at_css("textarea[name='vacancy_submission[notes]']").text.strip
+  end
+
+  def field_errors(name)
+    page.css(".vacancy_submission_#{name}.has-error").text.squish
+  end
+
+  def delete_form(record)
+    page.css("form[action='#{vacancy_submission_path(record)}']").find { |form| form.at_css("input[name='_method'][value='delete']") }
+  end
+
+  context 'when the author is signed in' do
+    before { sign_in author }
+
+    it 'saves an incomplete new vacancy as a draft without emailing anyone' do
+      expect do
+        post vacancy_submissions_path, params: form_params('Save Draft', units: { '0' => { uid: 'u1', unit_number: '' } }, notes: 'So far')
+      end.not_to have_enqueued_mail(VacancySubmissionsMailer, :submitted_for_review)
+
+      draft = VacancySubmission.sole
+      expect(response).to redirect_to(vacancy_submission_path(draft))
+      expect(flash[:notice]).to eq('Draft saved.')
+      expect([draft.status, draft.user, draft.submitted_at, draft.notes]).to eq(['draft', author, nil, 'So far'])
+      expect(draft.units.map { |unit| unit['uid'] }).to eq(['u1'])
+      expect(draft.vacancy_submission_notes).to be_empty
+    end
+
+    it 'saves a draft again without logging activity or emailing anyone' do
+      draft = draft_with
+
+      expect do
+        save_draft(draft, units: { '0' => complete_unit.merge(unit_number: '9Z') }, notes: 'Later')
+      end.not_to have_enqueued_mail(VacancySubmissionsMailer, :submitted_for_review)
+
+      expect(response).to redirect_to(vacancy_submission_path(draft))
+      expect(draft.reload.status).to eq('draft')
+      expect([draft.units.sole['unit_number'], draft.notes]).to eq(['9Z', 'Later'])
+      expect(draft.vacancy_submission_notes).to be_empty
+    end
+
+    it 'emails each reviewer once when a draft is submitted' do
+      draft = draft_with
+
+      expect do
+        submit(draft, units: { '0' => complete_unit })
+      end.to have_enqueued_mail(VacancySubmissionsMailer, :submitted_for_review).once.with(draft, reviewer)
+
+      expect(response).to redirect_to(vacancy_submission_path(draft))
+      expect(flash[:notice]).to eq('Vacancy submitted.')
+      expect(draft.reload.status).to eq('awaiting_approval')
+      expect(draft.submitted_at).to be_within(1.minute).of(Time.current)
+      expect(draft.vacancy_submission_notes.sole.body).to eq('Initial submission.')
+    end
+
+    it 'keeps what was typed after a failed submit and leaves the draft unchanged' do
+      draft = draft_with
+      before = stored(draft)
+
+      expect do
+        submit(draft, units: { '0' => complete_unit.merge(unit_number: '', date_ready: '2030-01-01') }, notes: 'Keep me')
+      end.not_to have_enqueued_mail(VacancySubmissionsMailer, :submitted_for_review)
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(stored(draft)).to eq(before)
+      expect(draft.vacancy_submission_notes).to be_empty
+      expect(typed_notes).to eq('Keep me')
+      expect(forward_params('vacancyContainer')['units'].sole['date_ready']).to eq('2030-01-01')
+      errors = JSON.parse(page.at_css('[data-vacancy-submission-form-target=vacancyContainer]')['data-field-errors'])
+      expect(errors.map { |error| error['field'] }).to eq(['unit_number'])
+      expect(form_buttons).to eq(['Save Draft', 'Submit Vacancy'])
+    end
+
+    it 'leaves no row after a failed direct submit and shows the New form again' do
+      expect do
+        post vacancy_submissions_path, params: form_params('Submit Vacancy', units: { '0' => complete_unit.merge(unit_number: '') })
+      end.not_to have_enqueued_mail(VacancySubmissionsMailer, :submitted_for_review)
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(VacancySubmission.with_deleted.count).to eq(0)
+      form = page.at_css('#vacancy_submission_form')
+      expect(form['action']).to eq(vacancy_submissions_path)
+      expect(form.at_css('input[name=_method]')).to be_nil
+      expect(form_buttons).to eq(['Save Draft', 'Submit Vacancy'])
+    end
+
+    ['Save Draft', 'Submit Vacancy'].each do |commit|
+      it "keeps typed notes and units when #{commit} is posted to New with no program" do
+        post vacancy_submissions_path, params: form_params(commit, program_id: '', sub_program_id: '', notes: 'Keep me', units: { '0' => complete_unit }, units_posted: '1')
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(VacancySubmission.count).to eq(0)
+        expect(typed_notes).to eq('Keep me')
+        expect(forward_params('vacancyContainer')['units'].sole['unit_number']).to eq('1A')
+      end
+    end
+
+    it 'keeps typed notes and units when a draft is saved with no program' do
+      draft = draft_with
+      before = stored(draft)
+
+      save_draft(draft, program_id: '', sub_program_id: '', notes: 'Keep me', units: { '0' => complete_unit.merge(unit_number: '7C') }, units_posted: '1')
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(stored(draft)).to eq(before)
+      expect(typed_notes).to eq('Keep me')
+      expect(forward_params('vacancyContainer')['units'].sole['unit_number']).to eq('7C')
+    end
+
+    describe 'sections the form did not load' do
+      let(:documents) { { 'required_document_names' => ['ID Card'] } }
+
+      def with_documents(record)
+        record.update!(draft_data: record.draft_data.merge(documents))
+        record
+      end
+
+      {
+        'a draft' => -> { draft_with },
+        'a returned submission' => -> { returned_submission },
+      }.each do |description, build|
+        it "keeps the stored units and documents of #{description}" do
+          record = with_documents(instance_exec(&build))
+          units = record.units
+
+          save_draft(record, notes: 'Only notes')
+
+          expect(response).to redirect_to(vacancy_submission_path(record))
+          record.reload
+          expect([record.units, record.required_document_names, record.notes]).to eq([units, ['ID Card'], 'Only notes'])
+        end
+      end
+
+      it 'clears the units and documents of a loaded section that posts none' do
+        draft = with_documents(draft_with)
+
+        save_draft(draft, units_posted: '1', required_documents_posted: '1')
+
+        draft.reload
+        expect([draft.units, draft.required_document_names]).to eq([[], []])
+      end
+
+      it 'does not carry units or documents over to another sub-program' do
+        draft = with_documents(draft_with)
+        other = create(:sub_program, program: program, program_type: 'Project-Based', building: building)
+
+        save_draft(draft, sub_program_id: other.id)
+
+        draft.reload
+        expect([draft.sub_program_id, draft.units, draft.required_document_names]).to eq([other.id, [], []])
+      end
+
+      it 'marks each loaded section' do
+        draft = draft_with
+        voucher_sub_program = create(:sub_program, program: program, program_type: 'Tenant-Based')
+
+        [
+          ['vacancy', sub_program, 'units_posted'],
+          ['vacancy', voucher_sub_program, 'units_posted'],
+          ['required_documents', sub_program, 'required_documents_posted'],
+        ].each do |section, chosen, marker|
+          post sub_program_section_vacancy_submissions_path(section: section, sub_program_id: chosen.id, vacancy_submission_id: draft.id)
+
+          expect(page.at_css("input[type=hidden][name='vacancy_submission[#{marker}]']")['value']).to eq('1'), "#{section} of #{chosen.program_type}"
+        end
+      end
+
+      it 'keeps a section emptied before a failed submit empty on screen' do
+        draft = with_documents(draft_with)
+
+        submit(draft, units_posted: '1', required_documents_posted: '1')
+
+        units_forward = forward_params('vacancyContainer')
+        documents_forward = forward_params('documentsContainer')
+        expect([units_forward['units_posted'], documents_forward['required_documents_posted']]).to eq(['1', '1'])
+
+        post sub_program_section_vacancy_submissions_path(section: 'vacancy', sub_program_id: sub_program.id, vacancy_submission_id: draft.id), params: { units_posted: '1' }
+
+        expect(page.at_css("input[name='vacancy_submission[units][0][unit_number]']")['value']).to eq('')
+      end
+    end
+
+    describe 'submitting to a sub-program that is no longer open to the author' do
+      {
+        'closed' => [-> { sub_program.update!(closed: true) }, 'sub_program_id', 'is closed or not available'],
+        'no longer assigned to their agency' => [-> { author_permission.destroy! }, 'program_id', 'is not available to you'],
+      }.each do |description, (change, field, message)|
+        context "when it is #{description}" do
+          let!(:draft) { draft_with }
+
+          before { instance_exec(&change) }
+
+          it "refuses Submit with an error on #{field}" do
+            before = stored(draft)
+
+            expect { submit(draft, units: { '0' => complete_unit }) }.not_to have_enqueued_mail(VacancySubmissionsMailer, :submitted_for_review)
+
+            expect(response).to have_http_status(:unprocessable_entity)
+            expect(field_errors(field)).to include(message)
+            expect(stored(draft)).to eq(before)
+          end
+
+          it 'still opens and saves the draft' do
+            get edit_vacancy_submission_path(draft)
+            expect(response).to have_http_status(:ok)
+
+            save_draft(draft, units: { '0' => complete_unit }, notes: 'Waiting')
+
+            expect(draft.reload.notes).to eq('Waiting')
+          end
+        end
+      end
+
+      it 'refuses a new vacancy submitted directly to a closed sub-program' do
+        sub_program.update!(closed: true)
+
+        expect do
+          post vacancy_submissions_path, params: form_params('Submit Vacancy', units: { '0' => complete_unit })
+        end.not_to have_enqueued_mail(VacancySubmissionsMailer, :submitted_for_review)
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response.body).to include('is closed or not available')
+        expect(VacancySubmission.with_deleted.count).to eq(0)
+      end
+    end
+
+    it 'puts Save Draft ahead of Submit Vacancy on the new and draft forms' do
+      [new_vacancy_submission_path, edit_vacancy_submission_path(draft_with)].each do |path|
+        get path
+
+        expect(form_buttons).to eq(['Save Draft', 'Submit Vacancy']), path
+      end
+    end
+
+    it 'keeps Save Changes as the only button on a returned submission' do
+      get edit_vacancy_submission_path(returned_submission)
+
+      expect(form_buttons).to eq(['Save Changes'])
+    end
+
+    it 'leaves a returned submission returned when Save Draft is posted' do
+      record = returned_submission
+      before = stored(record)
+
+      save_draft(record, units_posted: '1')
+
+      expect(stored(record)).to eq(before)
+      expect(VacancySubmission.visible_by(reviewer)).to contain_exactly(record)
+    end
+
+    it 'refuses a stale Save Draft of a submission sent to reviewers' do
+      record = draft_with
+      record.submit!(user: author)
+      before = stored(record)
+
+      save_draft(record, notes: 'Stale')
+
+      expect(flash[:alert]).to eq('This submission cannot be edited in its current state.')
+      expect(stored(record)).to eq(before)
+    end
+
+    it 'shows a draft with blank units, offering Edit and Discard Draft' do
+      draft = draft_with
+      draft.update!(draft_data: draft.draft_data.merge('units' => [{ 'uid' => 'u1', 'unit_number' => '', 'bedrooms' => '', 'building_id' => '' }]))
+
+      get vacancy_submission_path(draft)
+
+      expect(response).to have_http_status(:ok)
+      expect(page.at_css("a[href='#{edit_vacancy_submission_path(draft)}']").text.strip).to eq('Edit')
+      expect(page.at_css('#discard-modal .modal-body').text.squish).to eq('This draft has not been submitted. Discarding it removes everything entered in it. This can\'t be undone here.')
+      expect(delete_form(draft).at_css('input[name=deletion_state]')['value']).to eq('draft')
+      expect(page.text).to include('Started')
+      expect(page.text).not_to include('Submitted')
+      expect(page.css('#delete-modal, #archive-modal, #return-modal')).to be_empty
+    end
+
+    it 'dates a draft as started and a submission as submitted in the list' do
+      draft = draft_with(created_at: Time.zone.local(2026, 1, 5, 12))
+      submitted = create(:vacancy_submission, user: author, the_program: program, the_sub_program: sub_program, created_at: Time.zone.local(2026, 1, 6, 12), submitted_at: Time.zone.local(2026, 2, 7, 12))
+
+      get vacancy_submissions_path, params: { status: 'all' }
+
+      dates = [draft, submitted].map do |record|
+        row = page.at_css("tbody a[href='#{vacancy_submission_path(record)}']").ancestors('tr').first
+        [row.at_css('.badge').text, row.at_css('td em').text.squish]
+      end
+      expect(dates).to eq([['Draft', 'Started: Jan 5, 2026'], ['Awaiting Approval', 'Submitted: Feb 7, 2026']])
+    end
+
+    it 'discards a draft without the review permission' do
+      draft = draft_with
+
+      expect do
+        delete vacancy_submission_path(draft), params: { deletion_state: 'draft' }
+      end.not_to have_enqueued_mail(VacancySubmissionsMailer, :submitted_for_review)
+
+      expect(response).to redirect_to(vacancy_submissions_path)
+      expect(flash[:notice]).to eq('Draft discarded.')
+      expect(VacancySubmission.with_deleted.find(draft.id)).to be_deleted
+    end
+
+    ['draft', 'not_approved'].each do |state|
+      it "deletes nothing when #{state} is posted after the draft was submitted" do
+        record = draft_with
+        record.submit!(user: author)
+        before = stored(record)
+
+        delete vacancy_submission_path(record), params: { deletion_state: state }
+
+        expect(flash[:alert]).to be_present
+        expect(stored(record)).to eq(before)
+      end
+    end
+
+    it 'records the author as discarding the draft' do
+      draft = draft_with
+      PaperTrail.enabled = true
+
+      delete vacancy_submission_path(draft), params: { deletion_state: 'draft' }
+
+      expect(draft.versions.reload.map { |version| [version.event, version.whodunnit] }).to eq([['destroy', author.id.to_s]])
+    ensure
+      PaperTrail.enabled = false
+    end
+  end
+
+  context 'when the author is also a reviewer' do
+    let(:author) { user_with(can_add_vacancies: true, can_review_vacancies: true, can_view_opportunities: true, can_view_assigned_programs: true) }
+    let!(:draft) { draft_with }
+
+    before { sign_in author }
+
+    it 'shows no Manage Submission card or delete dialog on their draft' do
+      get vacancy_submission_path(draft)
+
+      expect(page.text).not_to include('Manage Submission')
+      expect(page.at_css('#delete-modal')).to be_nil
+      expect(page.at_css('#discard-modal')).to be_present
+    end
+
+    it 'deletes nothing with a stale Discard after submitting' do
+      draft.submit!(user: author)
+      before = stored(draft)
+
+      delete vacancy_submission_path(draft), params: { deletion_state: 'draft' }
+
+      expect(flash[:alert]).to eq('This submission cannot be discarded in its current state.')
+      expect(stored(draft)).to eq(before)
+    end
+
+    it 'deletes nothing when their draft is posted as a submitted submission' do
+      before = stored(draft)
+
+      delete vacancy_submission_path(draft), params: { deletion_state: 'not_approved' }
+
+      expect(flash[:alert]).to eq('This submission cannot be deleted in its current state.')
+      expect(stored(draft)).to eq(before)
+    end
+  end
+
+  context 'when the submitter cannot add vacancies' do
+    let(:author) { user_with(can_view_opportunities: true, can_view_assigned_programs: true) }
+
+    before { sign_in author }
+
+    it 'offers only Submit Vacancy' do
+      get new_vacancy_submission_path
+
+      expect(form_buttons).to eq(['Submit Vacancy'])
+    end
+
+    it 'stores nothing for a posted Save Draft' do
+      post vacancy_submissions_path, params: form_params('Save Draft', units: { '0' => complete_unit })
+
+      expect(response).to redirect_to(root_path)
+      expect(VacancySubmission.with_deleted.count).to eq(0)
+    end
+
+    it 'still submits' do
+      expect do
+        post vacancy_submissions_path, params: form_params('Submit Vacancy', units: { '0' => complete_unit })
+      end.to have_enqueued_mail(VacancySubmissionsMailer, :submitted_for_review).once
+
+      expect(VacancySubmission.sole.status).to eq('awaiting_approval')
+    end
+
+    it 'cannot discard a draft they made while they could' do
+      draft = draft_with
+
+      delete vacancy_submission_path(draft), params: { deletion_state: 'draft' }
+
+      expect(response).to redirect_to(root_path)
+      expect(VacancySubmission.find(draft.id)).to be_draft
+    end
+  end
+
+  context 'when the author can review but no longer add vacancies' do
+    let(:author) { user_with(can_review_vacancies: true, can_view_opportunities: true, can_view_assigned_programs: true) }
+    let!(:draft) { draft_with }
+
+    before { sign_in author }
+
+    it 'refuses to discard their draft and offers no Discard Draft' do
+      delete vacancy_submission_path(draft), params: { deletion_state: 'draft' }
+
+      expect(response).to redirect_to(root_path)
+      expect(VacancySubmission.find(draft.id)).to be_draft
+
+      get vacancy_submission_path(draft)
+
+      expect(page.at_css('#discard-modal')).to be_nil
+      expect(page.at_css('#delete-modal')).to be_nil
+    end
+  end
+
+  describe 'someone else\'s draft' do
+    let!(:draft) { draft_with }
+    let(:everything) { { can_review_vacancies: true, can_add_vacancies: true, can_view_opportunities: true } }
+    let(:viewers) do
+      {
+        'a program-wide user' => user_with(**everything, can_view_programs: true),
+        'a reviewer at the author\'s agency' => user_with(**everything).tap { |u| u.update!(agency: author.agency) },
+      }
+    end
+
+    {
+      'page' => ->(record) { get vacancy_submission_path(record) },
+      'edit' => ->(record) { get edit_vacancy_submission_path(record) },
+      'update' => ->(record) { patch vacancy_submission_path(record), params: form_params('Save Draft', notes: 'Theirs') },
+      'discard' => ->(record) { delete vacancy_submission_path(record), params: { deletion_state: 'draft' } },
+      'delete' => ->(record) { delete vacancy_submission_path(record), params: { deletion_state: 'not_approved' } },
+      'approve' => ->(record) { post approve_vacancy_submission_path(record) },
+      'return' => ->(record) { post return_submission_vacancy_submission_path(record), params: { body: 'Fix it' } },
+      'resubmit' => ->(record) { post resubmit_vacancy_submission_path(record) },
+      'archive' => ->(record) { post archive_vacancy_submission_path(record) },
+      'restore' => ->(record) { post restore_vacancy_submission_path(record) },
+      'sub_program_section' => ->(record) { post sub_program_section_vacancy_submissions_path(section: 'vacancy', sub_program_id: record.sub_program_id, vacancy_submission_id: record.id) },
+    }.each do |action, request|
+      it "returns a 404 for its #{action}" do
+        before = stored(draft)
+
+        viewers.each do |description, viewer|
+          sign_in viewer
+          expect { instance_exec(draft, &request) }.not_to have_enqueued_mail(VacancySubmissionsMailer, :submitted_for_review)
+
+          expect(response).to have_http_status(:not_found), description
+        end
+        expect(stored(draft)).to eq(before)
+      end
+    end
+
+    it 'is not listed, and its program is not offered as a filter' do
+      viewers.each do |description, viewer|
+        sign_in viewer
+        get vacancy_submissions_path, params: { status: 'all' }
+
+        expect(page.css('tbody a')).to be_empty, description
+        expect(page.css('select#program_id option').map(&:text)).to eq(['All Programs']), description
+      end
+    end
+  end
+end

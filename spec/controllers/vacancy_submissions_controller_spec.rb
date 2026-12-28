@@ -1628,7 +1628,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     end
 
     it 'refuses update and keeps the stored form data' do
-      archive_after(:load_resubmittable_submission)
+      archive_after(:load_editable_submission)
       stored = submission.draft_data
       unit = stored['units'].first
 

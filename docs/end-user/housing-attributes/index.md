@@ -8,7 +8,7 @@ Each row shows:
 
 - **Type** — No value (for example, "Dishwasher"), List of values (for example, "Bedrooms: One, Two"), or Free text (for example, "Monthly Rent: $1,200"). Free text is typed on each building, unit or vacancy submission, as a single line of up to 255 characters. Do not enter client information.
   A list takes one value per building, unit or vacancy submission unit unless **Allow multiple values** is checked on the attribute form; the Type column then reads "List of values (multiple)". The box cannot be cleared while anything holds more than one value.
-- **Usage** — the number of buildings, units and vacancy submissions using the attribute; click it to see them. Records you cannot open are listed without a link, and the buildings and values on vacancy submissions you cannot open are hidden.
+- **Usage** — the number of buildings, units and vacancy submissions using the attribute; click it to see them. Records you cannot open are listed without a link, and the buildings and values on vacancy submissions you cannot open are hidden. Archived vacancy submissions count; drafts and deleted submissions do not.
 
 Renaming an attribute or value changes it everywhere it is used.
 
@@ -33,7 +33,7 @@ The building is chosen for each unit, so the attribute shows or hides as the bui
 List of values and Free text attributes can be required. Set this under **Required when** on the attribute form.
 
 - A rule needs at least one match route, program type, building or **When attribute**. To require an attribute on every route, pick all the routes.
-- Required is checked when the submitter saves or resubmits. Approving or returning a submission does not check it.
+- Required is checked when the submitter submits a vacancy, saves changes to a returned one, or resubmits it. Saving a draft, approving or returning does not check it.
 - A rule whose **When attribute** is not offered on that form never applies.
 
 ## Retiring an Attribute or Value
@@ -42,4 +42,4 @@ Clear **Active** to stop offering one. Buildings and units that already have it 
 
 ## Deleting an Attribute
 
-An attribute can be deleted only while no building, unit or vacancy submission has it. Deleted units still count, and the Usage page lists only current units, buildings and submissions, so a deleted unit you cannot see there can block a delete; the edit page says when an attribute cannot be deleted. To change the type of an unused attribute, delete it and create a new one.
+An attribute can be deleted only while no building, unit or vacancy submission has it. Archived submissions still count; drafts and deleted submissions do not. A deleted submission recovered later will not show an attribute deleted in the meantime. Deleted units still count, and the Usage page lists only current units, buildings and submissions, so a deleted unit you cannot see there can block a delete; the edit page says when an attribute cannot be deleted. To change the type of an unused attribute, delete it and create a new one.

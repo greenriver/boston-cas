@@ -23,8 +23,8 @@
   .c-card__content
     %dl.row.g-3.mb-0
       .col-sm-6
-        %dt.vs-field-label Submitted
-        %dd.vs-field-value.mb-0= @submission.created_at.strftime('%b %-d, %Y %I:%M %p')
+        %dt.vs-field-label= @submission.draft? ? 'Started' : 'Submitted'
+        %dd.vs-field-value.mb-0= (@submission.draft? ? @submission.created_at : @submission.submitted_at).strftime('%b %-d, %Y %I:%M %p')
       .col-sm-6
         %dt.vs-field-label By
         %dd.vs-field-value.mb-0= @submission.user&.name.presence || '—'
@@ -116,7 +116,17 @@
         %button.btn.btn-warning{"data-bs-toggle": "modal", "data-bs-target": "#return-modal"}
           Return for Changes
 
-- if can_review_vacancies?
+- if @submission.draft? && can_add_vacancies?
+  .c-card
+    .c-card__header
+      %h2 Draft
+    .c-card__content
+      .d-flex.gap-2
+        = link_to 'Edit', edit_vacancy_submission_path(@submission), class: 'btn btn-outline-secondary'
+        %button.btn.btn-outline-danger{ type: 'button', data: { bs_toggle: 'modal', bs_target: '#discard-modal' } }
+          Discard Draft
+
+- if can_review_vacancies? && !@submission.draft?
   .c-card
     .c-card__header
       %h2 Manage Submission
@@ -159,8 +169,11 @@
       .p-3
         %p.text-muted.mb-0 No activity yet.
 
-= render 'return_modal'
-- if can_review_vacancies?
+- unless @submission.draft?
+  = render 'return_modal'
+- if @submission.draft? && can_add_vacancies?
+  = render 'discard_modal'
+- if can_review_vacancies? && !@submission.draft?
   - if @submission.archivable?
     = render 'archive_modal'
   = render 'delete_modal'

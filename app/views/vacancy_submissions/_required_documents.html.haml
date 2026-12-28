@@ -1,3 +1,5 @@
+-# Tells the server this section loaded, so posting no names means none are checked.
+%input{ type: 'hidden', name: 'vacancy_submission[required_documents_posted]', value: '1' }
 - if sub_program.file_tags.any?
   .c-card.mb-4
     .c-card__header

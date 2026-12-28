@@ -1,0 +1,13 @@
+.modal.fade#discard-modal{ tabindex: '-1', aria: { labelledby: 'discard-modal-label', hidden: 'true' } }
+  .modal-dialog
+    .modal-content
+      .modal-header
+        %h5.modal-title#discard-modal-label Discard Draft
+        %button.btn-close{ type: 'button', data: { bs_dismiss: 'modal' }, aria: { label: 'Close' } }
+      = form_with url: vacancy_submission_path(@submission), method: :delete, local: true do
+        = hidden_field_tag :deletion_state, @submission.deletion_state
+        .modal-body
+          %p.mb-0 This draft has not been submitted. Discarding it removes everything entered in it. This can't be undone here.
+        .modal-footer
+          %button.btn.btn-outline-secondary{ type: 'button', data: { bs_dismiss: 'modal' } } Cancel
+          = submit_tag 'Discard Draft', class: 'btn btn-danger'

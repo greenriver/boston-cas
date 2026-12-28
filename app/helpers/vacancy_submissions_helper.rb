@@ -8,6 +8,7 @@
 
 module VacancySubmissionsHelper
   STATUS_BADGE_CLASSES = {
+    'draft' => 'badge-info',
     'awaiting_approval' => 'badge-warning',
     'return_changes_requested' => 'badge-danger',
     'active' => 'badge-success',
