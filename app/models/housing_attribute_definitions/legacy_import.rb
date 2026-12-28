@@ -22,6 +22,14 @@ module HousingAttributeDefinitions
     UNSPECIFIED_VALUE = 'Unspecified'
     LEGACY_UNIT_KEYS = ['shared_spaces', 'amenities', 'attributes'].freeze
 
+    # The import runs from a migration, possibly against a table older than VacancySubmission,
+    # so it must not pick up that model's scopes or constants.
+    class Submission < ApplicationRecord
+      self.table_name = 'vacancy_submissions'
+    end
+    QUEUED_STATUSES = ['awaiting_approval', 'return_changes_requested'].freeze
+    private_constant :Submission, :QUEUED_STATUSES
+
     Row = Struct.new(:id, :housingable_type, :housingable_id, :name, :value, :valued, :live, keyword_init: true)
 
     def initialize(logger: Rails.logger)
@@ -203,12 +211,12 @@ module HousingAttributeDefinitions
     end
 
     def rewrite_drafts
-      VacancySubmission.find_each do |submission|
+      Submission.find_each do |submission|
         draft = submission.draft_data
         next unless draft.is_a?(Hash) && draft['units'].is_a?(Array)
 
         voucher = ActiveModel::Type::Boolean.new.cast(draft['is_voucher']) == true
-        queued = submission.status.in?(VacancySubmission::REVIEW_QUEUE_STATUSES)
+        queued = submission.status.in?(QUEUED_STATUSES)
         units = draft['units'].map { |unit| unit.is_a?(Hash) ? rewrite_unit(unit, voucher: voucher, queued: queued) : unit }
         next if units == draft['units']
 

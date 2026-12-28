@@ -262,6 +262,34 @@ RSpec.describe HousingAttributeDefinitions::LegacyImport do
     end
   end
 
+  # The import runs from a migration that can be applied against a vacancy_submissions table
+  # older than the model, so the model's scopes and constants must not reach it.
+  it 'rewrites every draft regardless of the VacancySubmission default scope and queue statuses' do
+    amenities = { 'awaiting_approval' => 'Sauna', 'return_changes_requested' => 'Gym', 'active' => 'Pool' }
+    submissions = amenities.map do |status, name|
+      legacy(housingable: unit, name: name, include_value: false).destroy
+      submission = create(:vacancy_submission)
+      draft_unit = { 'uid' => 'u1', 'amenities' => [name] }
+      submission.update_columns(status: status, draft_data: submission.draft_data.merge('units' => [draft_unit]))
+      submission
+    end
+    stub_const('VacancySubmission::REVIEW_QUEUE_STATUSES', [])
+    original_default_scopes = VacancySubmission.default_scopes
+
+    begin
+      VacancySubmission.send(:default_scope) { none }
+      described_class.new.call
+    ensure
+      VacancySubmission.default_scopes = original_default_scopes
+    end
+
+    definitions = amenities.values.map { |name| HousingAttributeDefinition.find_by!(name: name) }
+    expect(submissions.map { |s| s.reload.draft_data['units'].first['housing_attributes'] }).to eq(
+      definitions.map { |d| [{ 'definition_id' => d.id, 'definition_value_id' => nil }] },
+    )
+    expect(definitions.map(&:active)).to eq([true, true, false])
+  end
+
   it 'strips the legacy keys from a voucher draft and writes no housing_attributes' do
     submission = create(:vacancy_submission)
     legacy_unit = { 'uid' => 'v1', 'name' => 'V-1', 'shared_spaces' => ['Kitchen'], 'attributes' => [{ 'name' => 'Utilities', 'value' => 'Heat' }] }
