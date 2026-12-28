@@ -92,14 +92,19 @@ module Notifications
       match.client_reference_without_name
     end
 
-    # The match list's rule, except that contacts who can approve matches are also
-    # exempt from waiting for the first client step.
+    # The match list's rule, with two differences: contacts who can approve matches
+    # are also exempt from waiting for the first client step, and closed matches are
+    # held to it by the step they closed at.
     private def client_name_listed?
       return false if match.confidential?
       return true if recipient&.user_can_reject_matches? || recipient&.user_can_approve_matches?
-      return false unless match.closed? || match.current_decision
 
-      match.client_name_listed_for?(recipient)
+      return match.current_decision.present? && match.client_name_listed_for?(recipient) unless match.closed?
+
+      # closing_decision goes first: overriding a decline leaves the decline step's
+      # status set, so furthest_decision can be later than where the match closed.
+      reached = match.closing_decision || match.furthest_decision
+      reached.present? && match.match_route.on_or_after_first_client_step?(reached)
     end
 
     private def step_includes_client_name?
