@@ -1584,6 +1584,64 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     end
   end
 
+  describe 'a submission archived after the action loaded it' do
+    let!(:submission) { create(:vacancy_submission, :changes_requested) }
+
+    def archive_after(loader)
+      allow(controller).to receive(loader).and_wrap_original do |original|
+        original.call
+        VacancySubmission.find(submission.id).archive!(user: user)
+      end
+    end
+
+    def expect_refusal(verb)
+      expect(response).to redirect_to(vacancy_submission_path(submission))
+      expect(flash[:alert]).to eq("This submission cannot be #{verb} in its current state.")
+      expect(submission.reload.status).to eq('archived')
+      expect(submission.vacancy_submission_notes.pluck(:body)).to eq(['Archived.'])
+    end
+
+    before { expect(VacancySubmissions::Notifier).not_to receive(:new) }
+
+    it 'refuses approve' do
+      archive_after(:load_submission)
+
+      post :approve, params: { id: submission.id }
+
+      expect_refusal('approved')
+    end
+
+    it 'refuses return for changes' do
+      archive_after(:load_submission)
+
+      post :return_submission, params: { id: submission.id, body: 'Fix it.' }
+
+      expect_refusal('returned')
+    end
+
+    it 'refuses resubmit' do
+      archive_after(:load_submission)
+
+      post :resubmit, params: { id: submission.id }
+
+      expect_refusal('resubmitted')
+    end
+
+    it 'refuses update and keeps the stored form data' do
+      archive_after(:load_resubmittable_submission)
+      stored = submission.draft_data
+      unit = stored['units'].first
+
+      patch :update, params: {
+        id: submission.id,
+        vacancy_submission: { program_id: stored['program_id'], sub_program_id: stored['sub_program_id'], units: { '0' => unit.merge('unit_number' => '9Z') } },
+      }
+
+      expect_refusal('edited')
+      expect(submission.draft_data).to eq(stored)
+    end
+  end
+
   describe 'required housing attributes and placement on submitter actions' do
     render_views
 

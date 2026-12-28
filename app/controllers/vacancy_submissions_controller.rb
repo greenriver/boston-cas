@@ -116,19 +116,9 @@ class VacancySubmissionsController < ApplicationController
       return render :edit, status: :unprocessable_entity
     end
 
-    draft_data = @submission.draft_data.merge(build_draft_data(program: program, sub_program: sub_program))
+    saved = @submission.with_edit_lock { save_edit(program: program, sub_program: sub_program) }
 
-    changed_sections = detect_changed_sections(@submission.draft_data, draft_data)
-
-    @submission.enforce_required_housing_attributes = true
-    if @submission.update(draft_data: draft_data)
-      if changed_sections.any?
-        @submission.vacancy_submission_notes.create!(
-          user: current_user,
-          note_type: 'status_change',
-          body: "Updated: #{changed_sections.join(', ')}.",
-        )
-      end
+    if saved
       redirect_to vacancy_submission_path(@submission), notice: 'Submission updated.'
     else
       @program = program
@@ -136,6 +126,8 @@ class VacancySubmissionsController < ApplicationController
       load_form_data(@submission)
       render :edit, status: :unprocessable_entity
     end
+  rescue VacancySubmission::InvalidTransition
+    refuse_transition('edited')
   end
 
   def sub_program_section
@@ -159,10 +151,12 @@ class VacancySubmissionsController < ApplicationController
   end
 
   def approve
-    return redirect_to vacancy_submission_path(@submission), alert: 'This submission cannot be approved in its current state.' unless @submission.approvable?
+    return refuse_transition('approved') unless @submission.approvable?
 
     @submission.approve!(user: current_user)
     redirect_to vacancy_submission_path(@submission), notice: 'Submission approved.'
+  rescue VacancySubmission::InvalidTransition
+    refuse_transition('approved')
   rescue ActiveRecord::RecordInvalid => e
     redirect_to vacancy_submission_path(@submission), alert: "Could not approve: #{e.record.errors.full_messages.to_sentence}"
   rescue HousingAttributes::Apply::Invalid => e
@@ -176,22 +170,26 @@ class VacancySubmissionsController < ApplicationController
   def return_submission
     return redirect_to vacancy_submission_path(@submission), alert: 'Note is required when returning a submission.' if params[:body].blank?
 
-    return redirect_to vacancy_submission_path(@submission), alert: 'This submission cannot be returned in its current state.' unless @submission.returnable?
+    return refuse_transition('returned') unless @submission.returnable?
 
     @submission.return_for_changes!(body: params[:body], user: current_user)
     VacancySubmissions::Notifier.new(@submission).notify_changes_requested!
     redirect_to vacancy_submission_path(@submission), notice: 'Submission returned for changes.'
+  rescue VacancySubmission::InvalidTransition
+    refuse_transition('returned')
   rescue ActiveRecord::RecordInvalid => e
     redirect_to vacancy_submission_path(@submission), alert: "Could not return submission: #{e.record.errors.full_messages.to_sentence}"
   end
 
   def resubmit
-    return redirect_to vacancy_submission_path(@submission), alert: 'This submission cannot be resubmitted in its current state.' unless @submission.resubmittable?
+    return refuse_transition('resubmitted') unless @submission.resubmittable?
 
     @submission.enforce_required_housing_attributes = true
     @submission.resubmit!(user: current_user)
     VacancySubmissions::Notifier.new(@submission).notify_resubmitted!
     redirect_to vacancy_submission_path(@submission), notice: 'Submission resubmitted for review.'
+  rescue VacancySubmission::InvalidTransition
+    refuse_transition('resubmitted')
   rescue ActiveRecord::RecordInvalid => e
     redirect_to vacancy_submission_path(@submission), alert: "Could not resubmit: #{e.record.errors.full_messages.to_sentence}"
   end
@@ -204,7 +202,28 @@ class VacancySubmissionsController < ApplicationController
 
   def load_resubmittable_submission
     @submission = visible_submissions.find(params[:id])
-    redirect_to vacancy_submission_path(@submission), alert: 'This submission cannot be edited in its current state.' unless @submission.resubmittable?
+    refuse_transition('edited') unless @submission.resubmittable?
+  end
+
+  def refuse_transition(verb)
+    redirect_to vacancy_submission_path(@submission), alert: "This submission cannot be #{verb} in its current state."
+  end
+
+  # Runs under the edit lock, so the stored form data merged here is current.
+  def save_edit(program:, sub_program:)
+    draft_data = @submission.draft_data.merge(build_draft_data(program: program, sub_program: sub_program))
+    changed_sections = detect_changed_sections(@submission.draft_data, draft_data)
+
+    @submission.enforce_required_housing_attributes = true
+    saved = @submission.update(draft_data: draft_data)
+    if saved && changed_sections.any?
+      @submission.vacancy_submission_notes.create!(
+        user: current_user,
+        note_type: 'status_change',
+        body: "Updated: #{changed_sections.join(', ')}.",
+      )
+    end
+    saved
   end
 
   def build_draft_data(program:, sub_program:)

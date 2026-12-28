@@ -4496,7 +4496,9 @@ CREATE TABLE public.vacancy_submissions (
     status character varying DEFAULT 'awaiting_approval'::character varying NOT NULL,
     draft_data jsonb DEFAULT '{}'::jsonb NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL
+    updated_at timestamp(6) without time zone NOT NULL,
+    archived_from_status character varying,
+    deleted_at timestamp(6) without time zone
 );
 
 
@@ -7547,6 +7549,13 @@ CREATE INDEX index_vacancy_submission_notes_on_vacancy_submission_id ON public.v
 
 
 --
+-- Name: index_vacancy_submissions_on_deleted_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_vacancy_submissions_on_deleted_at ON public.vacancy_submissions USING btree (deleted_at);
+
+
+--
 -- Name: index_vacancy_submissions_on_draft_data; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7863,6 +7872,7 @@ ALTER TABLE ONLY public.vouchers
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261228000002'),
 ('20261220000001'),
 ('20261209000002'),
 ('20261209000001'),

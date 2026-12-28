@@ -1174,6 +1174,23 @@ RSpec.describe VacancySubmission, type: :model do
       expect(result).to contain_exactly(active)
     end
 
+    ['queue', '', nil, 'all'].each do |status_filter|
+      it "leaves archived submissions out of the #{status_filter.inspect} filter" do
+        archived = create(:vacancy_submission, :archived)
+
+        result = described_class.filtered(program_id: nil, status_filter: status_filter)
+
+        expect(result).to include(awaiting, changes)
+        expect(result).not_to include(archived)
+      end
+    end
+
+    it 'returns only archived submissions for the archived filter' do
+      archived = create(:vacancy_submission, :archived)
+
+      expect(described_class.filtered(program_id: nil, status_filter: 'archived')).to contain_exactly(archived)
+    end
+
     it 'returns only submissions for the given program' do
       target_program = create(:program)
       matching = create(:vacancy_submission, status: 'active', the_program: target_program)
@@ -1995,10 +2012,247 @@ RSpec.describe VacancySubmission, type: :model do
       expect(vs.vacancy_submission_notes).to include(note)
     end
 
-    it 'destroys notes when submission is destroyed' do
+    it 'keeps the row and notes on destroy, and restore brings the submission back with them' do
       vs = create(:vacancy_submission)
-      create(:vacancy_submission_note, vacancy_submission: vs)
-      expect { vs.destroy }.to change(VacancySubmissionNote, :count).by(-1)
+      note = create(:vacancy_submission_note, vacancy_submission: vs)
+
+      expect { vs.destroy }.not_to change(VacancySubmissionNote, :count)
+      expect(described_class.where(id: vs.id)).to be_empty
+      expect(described_class.with_deleted.find(vs.id).deleted_at).to be_present
+
+      described_class.with_deleted.find(vs.id).restore
+
+      expect(described_class.find(vs.id).vacancy_submission_notes).to contain_exactly(note)
+    end
+  end
+
+  describe 'archive, restore and delete' do
+    let(:user) { create(:user) }
+    let(:submission) { create(:vacancy_submission) }
+    let!(:bedroom_rule) { create(:bedroom_exact) }
+
+    def stored(record)
+      described_class.with_deleted.find(record.id).attributes
+    end
+
+    def note_bodies(record)
+      VacancySubmissionNote.where(vacancy_submission_id: record.id).chronological.pluck(:body)
+    end
+
+    # Fails if the block changes the row, its notes or the vouchers.
+    def expect_refused(record, &block)
+      before = [stored(record), note_bodies(record), Voucher.count]
+      expect(&block).to raise_error(VacancySubmission::InvalidTransition)
+      expect([stored(record), note_bodies(record), Voucher.count]).to eq(before)
+    end
+
+    {
+      'awaiting_approval' => 'Awaiting Approval',
+      'return_changes_requested' => 'Return / Changes Requested',
+      'active' => 'Active',
+    }.each do |status, label|
+      it "restores an archived #{status} submission to that status" do
+        submission.update!(status: status)
+
+        submission.archive!(user: user)
+        expect(stored(submission).values_at('status', 'archived_from_status')).to eq(['archived', status])
+
+        submission.unarchive!(user: user)
+        expect(stored(submission).values_at('status', 'archived_from_status')).to eq([status, nil])
+        expect(note_bodies(submission)).to eq(['Archived.', "Restored to #{label}."])
+      end
+    end
+
+    it 'returns a status_change note by the acting user holding the stripped reason' do
+      note = submission.archive!(user: user, reason: "  Filled elsewhere.\n")
+
+      expect(note.reload).to have_attributes(body: 'Archived. Filled elsewhere.', note_type: 'status_change', user: user)
+    end
+
+    it 'adds no reason to the note when the reason is blank' do
+      submission.archive!(user: user, reason: " \n ")
+
+      expect(note_bodies(submission)).to eq(['Archived.'])
+    end
+
+    it 'archives and restores a submission that no longer passes validation' do
+      submission.units = []
+      submission.save!(validate: false)
+
+      submission.archive!(user: user)
+      submission.unarchive!(user: user)
+
+      expect(stored(submission)['status']).to eq('awaiting_approval')
+    end
+
+    it 'accepts a reason of 2,000 characters, counting a CRLF line break as one' do
+      reason = "#{'a' * 1_998}\r\nb"
+
+      submission.archive!(user: user, reason: reason)
+
+      expect(note_bodies(submission)).to eq(["Archived. #{'a' * 1_998}\nb"])
+    end
+
+    { 'longer than 2,000 characters' => 'a' * 2_001, 'not a string' => { 'text' => 'x' } }.each do |description, reason|
+      it "refuses a reason that is #{description}" do
+        before = stored(submission)
+
+        expect { submission.archive!(user: user, reason: reason) }.to raise_error(VacancySubmission::InvalidReason)
+        expect(stored(submission)).to eq(before)
+        expect(note_bodies(submission)).to be_empty
+      end
+    end
+
+    it 'refuses to archive an archived submission' do
+      submission.archive!(user: user)
+
+      expect_refused(submission) { submission.archive!(user: user) }
+    end
+
+    it 'refuses to restore a submission that is not archived' do
+      submission.update_columns(archived_from_status: 'active')
+
+      expect_refused(submission) { submission.unarchive!(user: user) }
+    end
+
+    [nil, 'draft', 'archived'].each do |former_status|
+      it "refuses to restore to a former status of #{former_status.inspect}" do
+        submission.update_columns(status: 'archived', archived_from_status: former_status)
+
+        expect_refused(submission) { submission.unarchive!(user: user) }
+      end
+    end
+
+    context 'with a copy loaded before another change' do
+      it 'refuses to approve a submission archived since' do
+        stale = described_class.find(submission.id)
+        described_class.find(submission.id).archive!(user: user)
+
+        expect_refused(submission) { stale.approve!(user: user) }
+      end
+
+      it 'refuses to return a submission archived since' do
+        stale = described_class.find(submission.id)
+        described_class.find(submission.id).archive!(user: user)
+
+        expect_refused(submission) { stale.return_for_changes!(body: 'Fix it.', user: user) }
+      end
+
+      it 'refuses to resubmit a submission archived since' do
+        returned = create(:vacancy_submission, :changes_requested)
+        stale = described_class.find(returned.id)
+        described_class.find(returned.id).archive!(user: user)
+
+        expect_refused(returned) { stale.resubmit!(user: user) }
+      end
+
+      it 'archives a submission approved since, and restores it to active' do
+        stale = described_class.find(submission.id)
+        described_class.find(submission.id).approve!(user: user)
+
+        stale.archive!(user: user)
+        expect(stored(submission)['archived_from_status']).to eq('active')
+
+        stale.unarchive!(user: user)
+        expect(stored(submission)['status']).to eq('active')
+      end
+
+      {
+        'approve' => ->(vs, user) { vs.approve!(user: user) },
+        'return' => ->(vs, user) { vs.return_for_changes!(body: 'Fix it.', user: user) },
+        'resubmit' => ->(vs, user) { vs.resubmit!(user: user) },
+        'archive' => ->(vs, user) { vs.archive!(user: user) },
+        'restore' => ->(vs, user) { vs.unarchive!(user: user) },
+        'delete' => ->(vs, user) { vs.delete_submission!(user: user, seen_state: 'not_approved') },
+        'edit' => ->(vs, _user) { vs.with_edit_lock { vs.update_columns(status: 'active') } },
+      }.each do |name, action|
+        it "refuses to #{name} a submission deleted since" do
+          # Each action gets a status it would accept, so only the deletion can refuse it.
+          status = { 'resubmit' => 'return_changes_requested', 'edit' => 'return_changes_requested', 'restore' => 'archived' }.fetch(name, 'awaiting_approval')
+          submission.update_columns(status: status, archived_from_status: ('awaiting_approval' if status == 'archived'))
+          stale = described_class.find(submission.id)
+          described_class.find(submission.id).destroy
+
+          expect_refused(submission) { action.call(stale, user) }
+        end
+      end
+
+      it 'refuses to delete as not approved a submission approved since' do
+        stale = described_class.find(submission.id)
+        described_class.find(submission.id).approve!(user: user)
+
+        expect_refused(submission) { stale.delete_submission!(user: user, seen_state: 'not_approved') }
+      end
+    end
+
+    describe '#delete_submission!' do
+      {
+        ['awaiting_approval', nil] => 'not_approved',
+        ['return_changes_requested', nil] => 'not_approved',
+        ['active', nil] => 'approved',
+        ['archived', 'awaiting_approval'] => 'not_approved',
+        ['archived', 'active'] => 'approved',
+      }.each do |(status, former_status), state|
+        it "soft deletes a #{[status, former_status].compact.join(' from ')} submission seen as #{state}" do
+          submission.update_columns(status: status, archived_from_status: former_status)
+
+          submission.delete_submission!(user: user, seen_state: state)
+
+          expect(described_class.where(id: submission.id)).to be_empty
+          expect(stored(submission)['deleted_at']).to be_present
+          expect(VacancySubmissionNote.where(vacancy_submission_id: submission.id)).to contain_exactly(
+            have_attributes(body: 'Deleted.', note_type: 'status_change', user: user),
+          )
+        end
+      end
+
+      [nil, '', 'approved'].each do |seen_state|
+        it "refuses an unapproved submission seen as #{seen_state.inspect}" do
+          expect_refused(submission) { submission.delete_submission!(user: user, seen_state: seen_state) }
+        end
+      end
+
+      it 'leaves the voucher, unit and opportunity of an approved submission unchanged' do
+        submission.approve!(user: user)
+        unit_hash = submission.units.first
+        voucher = Voucher.find(unit_hash['voucher_id'])
+        records = -> { [Voucher.find(voucher.id), Unit.find(unit_hash['unit_id']), Opportunity.find_by!(voucher_id: voucher.id)].map(&:attributes) }
+
+        expect { submission.delete_submission!(user: user, seen_state: 'approved') }.not_to(change { records.call })
+      end
+    end
+
+    it 'records one PaperTrail version for each archive, restore and delete' do
+      PaperTrail.enabled = true
+      PaperTrail.request(enabled: true) do
+        expect { submission.archive!(user: user) }.to change { submission.versions.reload.count }.by(1)
+        expect { submission.unarchive!(user: user) }.to change { submission.versions.reload.count }.by(1)
+        expect { submission.delete_submission!(user: user, seen_state: 'not_approved') }.to change { submission.versions.reload.count }.by(1)
+        expect(submission.versions.reload.map(&:event).last(3)).to contain_exactly('update', 'update', 'destroy')
+      end
+    ensure
+      PaperTrail.enabled = false
+    end
+
+    describe 'state predicates' do
+      {
+        ['awaiting_approval', nil] => [true, false, false],
+        ['return_changes_requested', nil] => [true, false, false],
+        ['active', nil] => [true, false, true],
+        ['archived', 'awaiting_approval'] => [false, true, false],
+        ['archived', 'active'] => [false, true, true],
+        ['archived', nil] => [false, false, false],
+      }.each do |(status, former_status), expected|
+        it "reports archivable, restorable and approved for #{[status, former_status].compact.join(' from ')}" do
+          vs = build(:vacancy_submission, status: status, archived_from_status: former_status)
+
+          expect([vs.archivable?, vs.restorable?, vs.approved?]).to eq(expected)
+        end
+      end
+    end
+
+    it 'labels the archived status' do
+      expect(build(:vacancy_submission, :archived).status_display).to eq('Archived')
     end
   end
 

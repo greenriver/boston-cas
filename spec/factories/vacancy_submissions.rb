@@ -47,5 +47,10 @@ FactoryBot.define do
     trait :active do
       status { 'active' }
     end
+
+    trait :archived do
+      status { 'archived' }
+      archived_from_status { 'awaiting_approval' }
+    end
   end
 end

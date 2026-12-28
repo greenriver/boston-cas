@@ -7,10 +7,16 @@
 # frozen_string_literal: true
 
 class VacancySubmission < ApplicationRecord
+  # A status change or edit that the stored row no longer allows.
+  class InvalidTransition < StandardError; end
+  class InvalidReason < StandardError; end
+
   has_paper_trail
+  acts_as_paranoid
 
   belongs_to :user, optional: true
-  has_many :vacancy_submission_notes, dependent: :destroy
+  # No dependent option: notes are kept with a soft-deleted submission.
+  has_many :vacancy_submission_notes
 
   store_accessor :draft_data,
                  :program_id, :sub_program_id, :route, :is_voucher, :units,
@@ -59,8 +65,17 @@ class VacancySubmission < ApplicationRecord
     '60+' => Rules::AgeGreaterThanSixty,
   }.freeze
 
-  STATUSES = ['awaiting_approval', 'return_changes_requested', 'active'].freeze
+  STATUS_LABELS = {
+    'awaiting_approval' => 'Awaiting Approval',
+    'return_changes_requested' => 'Return / Changes Requested',
+    'active' => 'Active',
+    'archived' => 'Archived',
+  }.freeze
+  STATUSES = STATUS_LABELS.keys.freeze
+  # The statuses a submission can be archived from and restored to.
+  SUBMITTED_STATUSES = ['awaiting_approval', 'return_changes_requested', 'active'].freeze
   REVIEW_QUEUE_STATUSES = ['awaiting_approval', 'return_changes_requested'].freeze
+  MAX_ARCHIVE_REASON_LENGTH = 2_000
 
   # Set by the controller on submitter saves; approval and return-for-changes leave it unset.
   attr_accessor :enforce_required_housing_attributes
@@ -119,7 +134,7 @@ class VacancySubmission < ApplicationRecord
     when 'queue', ''
       scope.queue
     when 'all'
-      scope
+      scope.where.not(status: 'archived')
     else
       scope.by_status(status_filter)
     end
@@ -300,11 +315,7 @@ class VacancySubmission < ApplicationRecord
   end
 
   def status_display
-    {
-      'awaiting_approval' => 'Awaiting Approval',
-      'return_changes_requested' => 'Return / Changes Requested',
-      'active' => 'Active',
-    }[status] || status.to_s.humanize
+    STATUS_LABELS[status] || status.to_s.humanize
   end
 
   def bedrooms_display
@@ -337,20 +348,34 @@ class VacancySubmission < ApplicationRecord
     status == 'return_changes_requested'
   end
 
+  def archivable?
+    status.in?(SUBMITTED_STATUSES)
+  end
+
+  def restorable?
+    status == 'archived' && archived_from_status.in?(SUBMITTED_STATUSES)
+  end
+
+  # True once approval has created vouchers, including for a submission archived since.
+  def approved?
+    status == 'active' || (status == 'archived' && archived_from_status == 'active')
+  end
+
+  # What a delete confirmation tells the user it is deleting.
+  def deletion_state
+    approved? ? 'approved' : 'not_approved'
+  end
+
   def approve!(user:)
-    transaction do
+    transition!(from: REVIEW_QUEUE_STATUSES) do
       update!(status: 'active')
       VacancySubmissions::Approval.new(self, user: user).call!
-      vacancy_submission_notes.create!(
-        user: user,
-        note_type: 'status_change',
-        body: 'Approved — status changed to Active.',
-      )
+      add_status_note!(user, 'Approved — status changed to Active.')
     end
   end
 
   def return_for_changes!(body:, user:)
-    transaction do
+    transition!(from: REVIEW_QUEUE_STATUSES) do
       # Returning is how a reviewer sends a submission back to be fixed, so it
       # must work even when the draft is invalid (e.g. units captured under an
       # older address mechanism). Only the reviewer note is required here; that
@@ -362,26 +387,80 @@ class VacancySubmission < ApplicationRecord
         note_type: 'reviewer_note',
         body: body,
       )
-      vacancy_submission_notes.create!(
-        user: user,
-        note_type: 'status_change',
-        body: 'Returned for changes.',
-      )
+      add_status_note!(user, 'Returned for changes.')
     end
   end
 
   def resubmit!(user:)
-    transaction do
+    transition!(from: ['return_changes_requested']) do
       update!(status: 'awaiting_approval')
-      vacancy_submission_notes.create!(
-        user: user,
-        note_type: 'status_change',
-        body: 'Resubmitted for review.',
-      )
+      add_status_note!(user, 'Resubmitted for review.')
     end
   end
 
+  # Returns the status note, which carries the reason to the submitter's email.
+  def archive!(user:, reason: nil)
+    reason = clean_archive_reason(reason)
+    transition!(from: SUBMITTED_STATUSES) do
+      self.archived_from_status = status
+      self.status = 'archived'
+      save!(validate: false)
+      add_status_note!(user, [VacancySubmissionNote::ARCHIVED_PREFIX, reason].compact.join(' '))
+    end
+  end
+
+  # Not named restore!, which acts_as_paranoid uses to undelete.
+  def unarchive!(user:)
+    transition!(from: ['archived']) do
+      raise InvalidTransition unless restorable?
+
+      self.status = archived_from_status
+      self.archived_from_status = nil
+      save!(validate: false)
+      add_status_note!(user, "Restored to #{status_display}.")
+    end
+  end
+
+  # seen_state is the deletion_state the user confirmed.
+  def delete_submission!(user:, seen_state:)
+    transition!(from: [*SUBMITTED_STATUSES, 'archived']) do
+      raise InvalidTransition unless seen_state == deletion_state
+
+      add_status_note!(user, 'Deleted.')
+      destroy!
+    end
+  end
+
+  # Holds the row lock while the block saves an edit to a returned submission.
+  def with_edit_lock(&block)
+    transition!(from: ['return_changes_requested'], &block)
+  end
+
   private
+
+  # with_lock reloads the row, soft-deleted or not, so the check sees changes made
+  # since this copy was loaded. It raises on unsaved changes: assign inside the block.
+  def transition!(from:)
+    with_lock do
+      raise InvalidTransition if deleted? || !status.in?(from)
+
+      yield
+    end
+  end
+
+  def add_status_note!(user, body)
+    vacancy_submission_notes.create!(user: user, note_type: 'status_change', body: body)
+  end
+
+  # A textarea posts CRLF line breaks, which the browser's length limit counts as one character.
+  def clean_archive_reason(reason)
+    raise InvalidReason unless reason.nil? || reason.is_a?(String)
+
+    text = reason.to_s.gsub("\r\n", "\n").strip
+    raise InvalidReason if text.length > MAX_ARCHIVE_REASON_LENGTH
+
+    text.presence
+  end
 
   def drop_voucher_housing_attributes
     return unless voucher?
