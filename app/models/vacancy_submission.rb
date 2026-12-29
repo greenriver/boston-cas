@@ -305,8 +305,8 @@ class VacancySubmission < ApplicationRecord
     status == 'draft'
   end
 
-  # Units have no database id. The form posts each unit's uid so the controller can
-  # find the stored unit it came from. A unit saved without a uid gets one from its
+  # Units have no database id. The form posts each unit's uid so VacancySubmissions::DraftData
+  # can find the stored unit it came from. A unit saved without a uid gets one from its
   # stored position, which holds until the next successful save.
   def units_with_uids
     self.class.units_with_uids(units)

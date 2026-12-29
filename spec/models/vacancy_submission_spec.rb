@@ -2342,6 +2342,27 @@ RSpec.describe VacancySubmission, type: :model do
       expect(returned.errors.where(:units).map(&:message)).to eq(['Unit 1 Rent is required'])
     end
 
+    context 'with a draft copy of a submission returned for changes since it was loaded' do
+      let(:record) { record_with(:draft) }
+      let!(:stale) { reload_of(record) }
+
+      before { reload_of(record).update!(status: 'return_changes_requested') }
+
+      it 'adds the note naming the changed parts' do
+        stale.save_edit!(user: author, draft_data: posted(stale, notes: 'Later'))
+
+        expect(note_rows(record)).to eq([['status_change', 'Updated: Notes.', author]])
+      end
+
+      it 'requires the required housing attributes' do
+        rent = create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rent')
+        create(:housing_attribute_required_rule, definition: rent, match_route_ids: [program.match_route_id])
+
+        expect { stale.save_edit!(user: author, draft_data: posted(stale, notes: 'Later')) }.to raise_error(ActiveRecord::RecordInvalid)
+        expect(stale.errors.where(:units).map(&:message)).to eq(['Unit 1 Rent is required'])
+      end
+    end
+
     { 'a draft' => [:draft, []], 'a returned submission' => [:changes_requested, ['Updated: Notes.']] }.each do |kind, (trait, notes)|
       context "with a copy of #{kind} loaded before another save" do
         let(:record) { record_with(trait) }

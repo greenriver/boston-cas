@@ -82,12 +82,19 @@ RSpec.describe VacancySubmissions::DraftData do
 
     it 'takes the program, route and voucher flag from the sub-program, not the posted values' do
       other = create(:sub_program, program: create(:program), program_type: 'Tenant-Based')
-      posted = form_params(program_id: other.program_id.to_s, sub_program_id: other.id.to_s, route: 'Posted route', is_voucher: true)
+      posted = form_params(program_id: program.id.to_s, sub_program_id: sub_program.id.to_s, route: 'Posted route', is_voucher: false)
 
-      result = draft_data(posted).to_h
+      result = draft_data(posted, to: other).to_h
 
       expect(result.values_at('program_id', 'sub_program_id', 'route', 'is_voucher')).
-        to eq([program.id, sub_program.id, program.match_route.title, false])
+        to eq([other.program_id, other.id, other.program.match_route.title, true])
+    end
+
+    it 'drops the stored voucher flag on a move to a project-based sub-program' do
+      voucher = create(:sub_program, program: program, program_type: 'Tenant-Based')
+      submission.update!(draft_data: submission.draft_data.merge('sub_program_id' => voucher.id, 'is_voucher' => true))
+
+      expect(draft_data(form_params).to_h['is_voucher']).to eq(false)
     end
 
     it 'merges into the values stored when it is called, not when it is built' do
