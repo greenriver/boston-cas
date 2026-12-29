@@ -21,13 +21,11 @@ export default class extends Controller {
     initialProgram: Number,
     initialSubProgram: Number,
     vacancySubmissionId: Number,
-    keepEntries: Boolean,
   }
 
   connect() {
     this.isInitializing = true
     this.sectionRequestIds = {}
-    this.entries = {}
     this.programMap = {}
     this.programsValue.forEach((p) => {
       this.programMap[p.id] = p
@@ -122,9 +120,9 @@ export default class extends Controller {
     return container.querySelector('[name$="_posted]"]') !== null
   }
 
-  // A save sent while a section is missing would drop that section's entries.
+  // A save needs a sub-program, and one sent while a section is missing drops that section's entries.
   updateSubmitButtons() {
-    const missing = this.subProgramSelectTarget.value !== '' &&
+    const missing = this.subProgramSelectTarget.value === '' ||
       [this.documentsContainerTarget, this.vacancyContainerTarget].some(el => !this.hasPostedMarker(el))
     // jquery_ujs disables the buttons after a submit; a late response must not enable them.
     if (missing === this.sectionMissing) return
@@ -145,18 +143,10 @@ export default class extends Controller {
     this.sectionRequestIds[target] = requestId
 
     const container = this[containerProp]
-    if (this.keepEntriesValue && this.hasPostedMarker(container)) this.rememberEntries(target, container)
 
     const subProgramId = this.subProgramSelectTarget.value
     if (!subProgramId) {
       container.innerHTML = emptyHtml
-      // A refused save shows only what was posted, so keep posting the entries. Voucher fields
-      // lack the unit details, so prefer the unit copy.
-      const kept = this.entries[`${target}-false`] || this.entries[target] || []
-      container.append(...kept.map(([name, value]) => Object.assign(
-        document.createElement('input'),
-        { type: 'hidden', name: name.replace(/^\w+/, 'vacancy_submission[$&]'), value },
-      )))
       this.updateSubmitButtons()
       return
     }
@@ -164,9 +154,6 @@ export default class extends Controller {
     let url = `/vacancy_submissions/sub_program_section?sub_program_id=${subProgramId}&section=${section}`
     if (this.vacancySubmissionIdValue) url += `&vacancy_submission_id=${this.vacancySubmissionIdValue}`
 
-    // Entries go in the POST body, not the URL.
-    const isVoucher = this.subProgramSelectTarget.selectedOptions[0].dataset.isVoucher
-    const body = new URLSearchParams(this.entries[`${target}-${isVoucher}`] || this.entries[target])
     // Emptying the section removes its posted marker, which disables the save buttons until it loads.
     container.innerHTML = '<p class="text-muted">Loading…</p>'
     const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content
@@ -175,7 +162,6 @@ export default class extends Controller {
     try {
       const response = await fetch(url, {
         method: 'POST',
-        body,
         headers: { 'X-CSRF-Token': csrfToken, 'X-Requested-With': 'XMLHttpRequest' },
       })
       if (!response.ok || response.redirected) throw new Error(`${section} section request failed with status ${response.status}`)
@@ -193,17 +179,6 @@ export default class extends Controller {
     this[containerProp].innerHTML = html
     this.applyErrors(this[containerProp])
     this.updateSubmitButtons()
-  }
-
-  // Unit and voucher forms have different fields, so each type keeps its own copy;
-  // otherwise visiting the voucher form would lose what was typed for units.
-  rememberEntries(target, container) {
-    const names = new Set(Array.from(container.querySelectorAll('[name]'), el => el.name))
-    const entries = [...new FormData(this.element)]
-      .filter(([name]) => names.has(name))
-      .map(([name, value]) => [name.replace(/^vacancy_submission\[(\w+)\]/, '$1'), value])
-    const isVoucher = !container.querySelector('[name$="[building_id]"]')
-    this.entries[target] = this.entries[`${target}-${isVoucher}`] = entries
   }
 
   applyErrors(container) {

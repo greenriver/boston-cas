@@ -452,13 +452,6 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         end
       end
 
-      it 'renders one blank unit when units is not a list of units' do
-        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id, units: 'foo' }
-
-        expect(response).to have_http_status(:ok)
-        expect(page.css('input[name="vacancy_submission[units][0][unit_number]"]').map { |input| input['value'] }).to eq([''])
-      end
-
       it 'offers an applicable attribute and omits a retired one and one restricted to another type' do
         create(:housing_attribute_definition, :applies_everywhere, :inactive, name: 'Retired Thing')
         project_only.sync_applicabilities!('program_type' => ['Tenant-Based'])
@@ -497,12 +490,10 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         expect(select.css('option').map(&:text)).to eq(['One', 'Two'])
       end
 
-      it 'renders a capped text box per free-text attribute, filled from forwarded text' do
+      it 'renders a capped text box per free-text attribute, filled from stored text' do
         rent = create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rent')
-        post :sub_program_section, params: {
-          section: 'vacancy', sub_program_id: sub_program.id,
-          units: { '0' => { **unit_details, housing_attributes: { '0' => { definition_id: rent.id, text_value: '$1,200' } } } }
-        }
+        stored_pairs([{ 'definition_id' => rent.id, 'text_value' => '$1,200' }])
+        get_stored_section
 
         input = page.at_css("input[name='vacancy_submission[units][0][housing_attribute_texts][#{rent.id}]']")
         expect([input['value'], input['maxlength']]).to eq(['$1,200', '255'])
@@ -542,12 +533,11 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         expect(page.at_css("input##{field_id}")['aria-describedby']).to eq("#{field_id}_note")
       end
 
-      it 'renders the section from POST body data, including free text and unit notes' do
+      it 'renders the stored free text and unit notes' do
         rent = create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rent')
-        post :sub_program_section, params: {
-          section: 'vacancy', sub_program_id: sub_program.id,
-          units: { '0' => { 'name' => 'Unit 4B', 'notes' => 'Corner unit', 'housing_attributes' => { '0' => { 'definition_id' => rent.id, 'definition_value_id' => '', 'text_value' => '$1,200' } } } }
-        }
+        submission.units = [submission.units.first.merge('uid' => 'u1', 'notes' => 'Corner unit', 'housing_attributes' => [{ 'definition_id' => rent.id, 'text_value' => '$1,200' }])]
+        submission.save!
+        get_stored_section
 
         text_input = page.at_css("input[name='vacancy_submission[units][0][housing_attribute_texts][#{rent.id}]']")
         notes_input = page.at_css("textarea[name='vacancy_submission[units][0][notes]']")
@@ -652,24 +642,11 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         expect(page.css("select#unit_1_housing_attribute_#{utilities.id} option[selected]").map(&:text)).to eq(['Old (retired)'])
       end
 
-      it 'checks a forwarded pair for an applicable definition' do
-        laundry
-        post :sub_program_section, params: {
-          section: 'vacancy', sub_program_id: sub_program.id,
-          units: { '0' => { **unit_details, housing_attributes: { '0' => { definition_id: laundry.id } } } }
-        }
+      it 'checks a stored pair for an applicable definition' do
+        stored_pairs([{ 'definition_id' => laundry.id }])
+        get_stored_section
 
         expect(checkbox(laundry)['checked']).to be_present
-      end
-
-      it 'does not render a retired definition posted in forwarded units' do
-        laundry.update!(active: false)
-        post :sub_program_section, params: {
-          section: 'vacancy', sub_program_id: sub_program.id,
-          units: { '0' => { **unit_details, housing_attributes: { '0' => { definition_id: laundry.id } } } }
-        }
-
-        expect(response.body).not_to include('Laundry')
       end
 
       it 'does not treat stored attributes as held when the posted sub-program differs' do
@@ -714,10 +691,8 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       end
 
       it 'renders above-placement groups before Unit Details and below-placement groups after, in posted and template cards' do
-        post :sub_program_section, params: {
-          section: 'vacancy', sub_program_id: sub_program.id,
-          units: { '0' => { **unit_details, building_id: building_one.id, unit_number: '1A' } }
-        }
+        hold([])
+        render_stored_section
 
         cards = [page.at_css('[data-unit-entry]'), page.at_css('template[data-unit-template] [data-unit-entry]')]
         expect(cards.compact.size).to eq(2)
@@ -851,11 +826,11 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         end
       end
 
-      it 'checks the options forwarded from the draft after a sub-program change' do
-        post :sub_program_section, params: {
-          section: 'vacancy', sub_program_id: sub_program.id,
-          units: { '0' => { **unit_details, accessibility: ['Ground floor unit'] } }
-        }
+      it 'checks the stored accessibility options' do
+        submission = create(:vacancy_submission, :changes_requested, the_program: program, the_sub_program: sub_program)
+        submission.units = [submission.units.first.merge('accessibility' => ['Ground floor unit'])]
+        submission.save!
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id, vacancy_submission_id: submission.id }
 
         checked = page.css("input[type=checkbox][name='#{name}'][checked]").map { |box| box['value'] }
         expect(checked).to eq(['Ground floor unit'])
@@ -892,18 +867,18 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         expect(response.body).not_to include('requirements_attributes')
       end
 
-      # The edit form loads this section with the stored units forwarded as params.
-      it 'lists the stored requirements when forwarded units omit them and the user cannot assign requirements' do
+      it 'lists the stored requirements on a refused update by a user who cannot assign requirements' do
         user.roles = [create(:admin_role, can_assign_requirements: false)]
+        unit = { **unit_details, building_id: submission.units.first['building_id'], unit_number: '', uid: 'position-0' }
 
-        post :sub_program_section, params: {
-          section: 'vacancy',
-          sub_program_id: submission.sub_program_id,
-          vacancy_submission_id: submission.id,
-          units: { '0' => { **unit_details, building_id: submission.units.first['building_id'], unit_number: '1A', uid: 'position-0' } },
+        patch :update, params: {
+          id: submission.id,
+          vacancy_submission: { program_id: submission.program_id, sub_program_id: submission.sub_program_id, units_posted: '1', units: { '0' => unit } },
         }
 
+        expect(response).to have_http_status(:unprocessable_entity)
         expect(response.body).to include('Must have Bedroom exact')
+        expect(response.body).not_to include('requirements_attributes')
       end
 
       it 'renders the fallback uid of a stored unit saved without one as a hidden field' do

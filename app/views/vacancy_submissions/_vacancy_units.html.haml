@@ -3,8 +3,6 @@
 - all_rules = Rule.order(:name).to_a
 - default_building_id = local_assigns.fetch(:default_building_id, nil)
 - confidential = local_assigns.fetch(:confidential, false)
--# Tells the server which building was preselected, so an unchanged one can follow the sub-program.
-%input{ type: 'hidden', name: 'vacancy_submission[default_building_id]', value: default_building_id }
 .mb-4{data: { controller: 'vacancy-units', 'vacancy-units-is-voucher-value': false }}
   %div{data: { 'vacancy-units-target': 'list' }}
     - unit_list.each_with_index do |unit, i|

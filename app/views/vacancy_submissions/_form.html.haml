@@ -2,7 +2,7 @@
 - drafting = !editing || vacancy_submission.draft?
 - initial_program = vacancy_submission.program_id || 0
 - initial_sub = vacancy_submission.sub_program_id || 0
-- stimulus_data = { controller: 'vacancy-submission-form', 'vacancy-submission-form-programs-value' => @programs_data.to_json, 'vacancy-submission-form-initial-program-value' => initial_program, 'vacancy-submission-form-initial-sub-program-value' => initial_sub, 'vacancy-submission-form-vacancy-submission-id-value' => vacancy_submission.id.to_i, 'vacancy-submission-form-keep-entries-value' => vacancy_posted_entries? }
+- stimulus_data = { controller: 'vacancy-submission-form', 'vacancy-submission-form-programs-value' => @programs_data.to_json, 'vacancy-submission-form-initial-program-value' => initial_program, 'vacancy-submission-form-initial-sub-program-value' => initial_sub, 'vacancy-submission-form-vacancy-submission-id-value' => vacancy_submission.id.to_i }
 
 = simple_form_for vacancy_submission, html: { id: 'vacancy_submission_form', data: stimulus_data } do |f|
   = f.error_notification
@@ -26,6 +26,7 @@
       = f.input :sub_program_id, label: 'Sub-Program', as: :select2,
           collection: [@form_sub_program].compact.map { |sp| [sp.name.presence || '(unnamed)', sp.id] },
           include_blank: false,
+          hint: 'Choose a program and sub-program to save. Changing either clears unsaved units and documents.',
           input_html: { disabled: @form_sub_program.nil?, data: { 'vacancy-submission-form-target': 'subProgramSelect' } }
 
       %div{data: { 'vacancy-submission-form-target': 'routeContainer' }}
@@ -42,8 +43,6 @@
   %div{data: { 'vacancy-submission-form-target': 'documentsContainer' }}
     - if (section = @form_sections['required_documents'])
       = render partial: section[:partial], locals: section[:locals]
-    - else
-      = vacancy_posted_fields(:required_document_names, :required_documents_posted)
 
   / ── Section 2: Vacancy ──
   - units_errors = vacancy_submission.errors.where(:units).map { |e| { message: e.full_message, unit_index: e.options[:unit_index], field: e.options[:field], field_message: e.options[:field_message] }.compact }
@@ -52,7 +51,6 @@
       = render partial: section[:partial], locals: section[:locals]
     - else
       %p.text-muted Select a sub-program to see unit type information.
-      = vacancy_posted_fields(:units, :units_posted, :default_building_id)
 
   / ── General Notes ──
   .c-card.mb-4

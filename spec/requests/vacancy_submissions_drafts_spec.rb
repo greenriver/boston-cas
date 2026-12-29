@@ -200,213 +200,46 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
       expect(form_buttons).to eq(['Save Draft', 'Submit Vacancy'])
     end
 
-    ['Save Draft', 'Submit Vacancy'].each do |commit|
-      it "keeps typed notes and units when #{commit} is posted to New with no program" do
-        post vacancy_submissions_path, params: form_params(commit, program_id: '', sub_program_id: '', notes: 'Keep me', units: { '0' => complete_unit }, units_posted: '1')
+    it 'stores only form fields' do
+      posted_unit = complete_unit.merge(unit_id: '999')
 
-        expect(response).to have_http_status(:unprocessable_entity)
-        expect(VacancySubmission.count).to eq(0)
-        expect(typed_notes).to eq('Keep me')
-        expect(input_value('[units][0][unit_number]')).to eq('1A')
-        expect(input_value('[units_posted]')).to eq('1')
-      end
+      post vacancy_submissions_path, params: form_params('Save Draft', status: 'active', user_id: create(:user).id, units: { '0' => posted_unit }, units_posted: '1', required_documents_posted: '1')
+
+      draft = VacancySubmission.sole
+      expect([draft.status, draft.user]).to eq(['draft', author])
+      expect(draft.draft_data.keys).to contain_exactly('program_id', 'sub_program_id', 'route', 'is_voucher', 'units', 'required_document_names', 'notes')
+      expect(draft.units.sole.values_at('unit_number', 'unit_id')).to eq(['1A', nil])
     end
 
-    it 'keeps typed notes, units and documents when a draft is saved with no program' do
-      sub_program.file_tags.create!(name: 'ID Card')
-      draft = draft_with
-      before = stored(draft)
-
-      save_draft(draft, program_id: '', sub_program_id: '', notes: 'Keep me', units: { '0' => complete_unit.merge(unit_number: '7C') }, units_posted: '1', required_document_names: ['ID Card'], required_documents_posted: '1')
-
-      expect(response).to have_http_status(:unprocessable_entity)
-      expect(stored(draft)).to eq(before)
-      expect(typed_notes).to eq('Keep me')
-      expect(input_value('[units][0][unit_number]')).to eq('7C')
-      expect(checked_documents).to eq(['ID Card'])
-    end
-
-    it 'renders only permitted entries, escaped, as hidden fields on a refused page with no sub-program' do
-      markup = '"><script>alert(1)</script>&lt;'
-      key = '"><img src=x>&lt;'
-      unit = { 'unit_number' => markup, 'housing_attribute_texts' => { key => markup }, 'unlisted' => 'x' }
-
-      post vacancy_submissions_path, params: form_params('Submit Vacancy', program_id: '', sub_program_id: '', status: 'active', units: { '0' => unit }, units_posted: '1', required_document_names: [markup], required_documents_posted: '1')
-
-      fields = ->(target) { section_container(target).css('input').map { |field| ['type', 'name', 'value'].map { |attribute| field[attribute] } } }
-      expect(fields.call('vacancyContainer')).to contain_exactly(
-        ['hidden', 'vacancy_submission[units_posted]', '1'],
-        ['hidden', 'vacancy_submission[units][0][unit_number]', markup],
-        ['hidden', "vacancy_submission[units][0][housing_attribute_texts][#{key}]", markup],
-      )
-      expect(fields.call('documentsContainer')).to contain_exactly(
-        ['hidden', 'vacancy_submission[required_documents_posted]', '1'],
-        ['hidden', 'vacancy_submission[required_document_names][]', markup],
-      )
-      expect(['documentsContainer', 'vacancyContainer'].flat_map { |target| section_container(target).css('script, img').to_a }).to be_empty
-      expect(response.body).not_to include('<script>alert(1)</script>', key)
-    end
-
-    it 'keeps entries across sub-programs only on a page shown after a refused save' do
-      keep_entries = -> { page.at_css('#vacancy_submission_form')['data-vacancy-submission-form-keep-entries-value'] }
-      draft = draft_with
-
-      opened = [new_vacancy_submission_path, edit_vacancy_submission_path(draft)].map do |path|
-        get path
-        keep_entries.call
-      end
-      submit(draft, units: { '0' => complete_unit.merge(unit_number: '') })
-
-      expect([*opened, keep_entries.call]).to eq(['false', 'false', 'true'])
-    end
-
-    describe 'entries in the query of a page request' do
-      let(:query) do
-        {
-          vacancy_submission: {
-            units_posted: '1',
-            units: { '0' => complete_unit.merge(unit_number: '7C') },
-            required_documents_posted: '1',
-            required_document_names: ['ID Card'],
-          },
-        }
+    describe 'a save with no program' do
+      def section_field_names
+        page.css("[name^='vacancy_submission[units'], [name^='vacancy_submission[required_document']").map { |field| field['name'] }
       end
 
-      def request_entries_shown
-        fields = ['documentsContainer', 'vacancyContainer'].flat_map { |target| section_container(target).css('input').map { |field| field['name'] } }
-        [fields, page.at_css('#vacancy_submission_form')['data-vacancy-submission-form-keep-entries-value']]
-      end
+      ['Save Draft', 'Submit Vacancy'].each do |commit|
+        it "keeps only the typed notes when #{commit} is posted to New" do
+          post vacancy_submissions_path, params: form_params(commit, program_id: '', sub_program_id: '', notes: 'Keep me', units: { '0' => complete_unit }, units_posted: '1', required_document_names: ['ID Card'], required_documents_posted: '1')
 
-      it 'renders none of them on the New form' do
-        get new_vacancy_submission_path, params: query
-
-        expect(response).to have_http_status(:ok)
-        expect(request_entries_shown).to eq([[], 'false'])
-      end
-
-      it 'renders none of them on the Edit form of a draft whose sub-program was deleted' do
-        draft = draft_with
-        sub_program.destroy!
-
-        get edit_vacancy_submission_path(draft), params: query
-
-        expect(response).to have_http_status(:ok)
-        expect(request_entries_shown).to eq([[], 'false'])
-      end
-    end
-
-    it 'shows the entries of a refused page under another sub-program' do
-      other = create(:sub_program, program: program, program_type: 'Project-Based', building: building)
-      rent = create(:housing_attribute_definition, :free_text, :applies_everywhere, name: 'Rent')
-      [sub_program, other].product(['ID Card', 'Pay Stub']).each { |record, name| record.file_tags.create!(name: name) }
-      unit = complete_unit.merge(unit_number: '7C', date_ready: '', housing_attribute_texts: { rent.id => '900' })
-
-      post vacancy_submissions_path, params: form_params('Submit Vacancy', units: { '0' => unit }, units_posted: '1', required_document_names: ['ID Card'], required_documents_posted: '1')
-      expect(response).to have_http_status(:unprocessable_entity)
-
-      # The form's JavaScript sends each section's fields under these unprefixed names.
-      entries = ['documentsContainer', 'vacancyContainer'].to_h do |target|
-        pairs = rendered_pairs(section_container(target)).map { |name, value| [name.sub(/\Avacancy_submission\[(\w+)\]/, '\1'), value] }
-        [target, Rack::Utils.parse_nested_query(URI.encode_www_form(pairs))]
-      end
-
-      post sub_program_section_vacancy_submissions_path(section: 'vacancy', sub_program_id: other.id), params: entries['vacancyContainer']
-
-      expect(input_value('[units][0][unit_number]')).to eq('7C')
-      expect(input_value("[units][0][housing_attribute_texts][#{rent.id}]")).to eq('900')
-
-      post sub_program_section_vacancy_submissions_path(section: 'required_documents', sub_program_id: other.id), params: entries['documentsContainer']
-
-      expect(checked_documents).to eq(['ID Card'])
-    end
-
-    describe 'the building of a unit when the sub-program changes' do
-      let(:building) { create(:building, name: 'Site A') }
-      let(:other_building) { create(:building, name: 'Site B') }
-      let(:picked_building) { create(:building, name: 'Picked Site') }
-      let!(:other) { create(:sub_program, program: program, program_type: 'Project-Based', building: other_building) }
-      # Unit 1 keeps the preselected building and unit 2 picks its own.
-      let(:two_units) do
-        { '0' => complete_unit, '1' => complete_unit.merge(uid: 'u2', unit_number: '2B', building_id: picked_building.id.to_s) }
-      end
-      let(:blank_number) { two_units.merge('0' => complete_unit.merge(unit_number: '')) }
-      # What the form posts beside the units.
-      let(:loaded) { { units_posted: '1', default_building_id: building.id.to_s } }
-
-      # Requests the units section as the form's JavaScript does, with the entries now on screen:
-      # those in the page's units section, or in the section last returned.
-      def show_under(chosen, record: nil)
-        pairs = rendered_pairs(section_container('vacancyContainer') || page).map { |name, value| [name.sub(/\Avacancy_submission\[(\w+)\]/, '\1'), value] }
-        query = { section: 'vacancy', sub_program_id: chosen.id, vacancy_submission_id: record&.id }.compact
-
-        post sub_program_section_vacancy_submissions_path(query), params: Rack::Utils.parse_nested_query(URI.encode_www_form(pairs))
-      end
-
-      def shown_buildings
-        [0, 1].map do |index|
-          page.at_css("select[name='vacancy_submission[units][#{index}][building_id]'] option[selected]")&.[]('value').to_i
+          expect(response).to have_http_status(:unprocessable_entity)
+          expect(VacancySubmission.with_deleted.count).to eq(0)
+          expect(typed_notes).to eq('Keep me')
+          expect(section_field_names).to be_empty
         end
       end
 
-      it 'moves only an untouched building to the new sub-program after a refused save' do
-        post vacancy_submissions_path, params: form_params('Submit Vacancy', units: blank_number, **loaded)
-        expect(response).to have_http_status(:unprocessable_entity)
-
-        show_under(other)
-        expect(shown_buildings).to eq([other_building.id, picked_building.id])
-
-        show_under(sub_program)
-        expect(shown_buildings).to eq([building.id, picked_building.id])
-      end
-
-      it 'moves an untouched building off a sub-program that closed before Submit' do
-        sub_program.update!(closed: true)
-
-        post vacancy_submissions_path, params: form_params('Submit Vacancy', units: two_units, **loaded)
-        expect(response).to have_http_status(:unprocessable_entity)
-
-        show_under(other)
-        expect(shown_buildings).to eq([other_building.id, picked_building.id])
-      end
-
-      it 'moves an untouched building when the program was refused twice' do
-        author_permission.destroy!
-        assign_program(author, to: create(:program))
-
-        post vacancy_submissions_path, params: form_params('Submit Vacancy', units: two_units, **loaded)
-        expect(response).to have_http_status(:unprocessable_entity)
-        post_rendered_form('Submit Vacancy')
-        expect(response).to have_http_status(:unprocessable_entity)
-
-        assign_program(author)
-        show_under(other)
-        expect(shown_buildings).to eq([other_building.id, picked_building.id])
-      end
-
-      it "shows the stored sub-program's building when an edit is refused with no program" do
+      it 'keeps only the typed notes and shows the stored units and documents on Edit' do
+        ['ID Card', 'Pay Stub'].each { |name| sub_program.file_tags.create!(name: name) }
         draft = draft_with
+        draft.update!(draft_data: draft.draft_data.merge('required_document_names' => ['Pay Stub']))
+        before = stored(draft)
 
-        # The entries hold the default of the sub-program chosen before the program was cleared.
-        save_draft(draft, program_id: '', sub_program_id: '', units: two_units.merge('0' => complete_unit.merge(building_id: other_building.id.to_s)), units_posted: '1', default_building_id: other_building.id.to_s)
+        save_draft(draft, program_id: '', sub_program_id: '', notes: 'Keep me', units: { '0' => complete_unit.merge(unit_number: '7C') }, units_posted: '1', required_document_names: ['ID Card'], required_documents_posted: '1')
 
         expect(response).to have_http_status(:unprocessable_entity)
-        expect(shown_buildings).to eq([building.id, picked_building.id])
-      end
-
-      it 'moves an untouched building on a refused draft but not on its first page' do
-        draft = draft_with
-        draft.update!(draft_data: draft.draft_data.merge('units' => two_units.values.map(&:stringify_keys)))
-
-        submit(draft, units: blank_number, **loaded)
-        expect(response).to have_http_status(:unprocessable_entity)
-        show_under(other, record: draft)
-        expect(shown_buildings).to eq([other_building.id, picked_building.id])
-
-        get edit_vacancy_submission_path(draft)
-        # The form's JavaScript sends no entries from a page that no save refused.
-        expect(page.at_css('#vacancy_submission_form')['data-vacancy-submission-form-keep-entries-value']).to eq('false')
-        post sub_program_section_vacancy_submissions_path(section: 'vacancy', sub_program_id: other.id, vacancy_submission_id: draft.id)
-        expect(shown_buildings).to eq([building.id, picked_building.id])
+        expect(stored(draft)).to eq(before)
+        expect(typed_notes).to eq('Keep me')
+        expect(input_value('[units][0][unit_number]')).to eq('1A')
+        expect(checked_documents).to eq(['Pay Stub'])
       end
     end
 
@@ -478,10 +311,6 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
         expect(page.css("input[name='vacancy_submission[required_document_names][]']").size).to eq(1)
         expect(checked_documents).to be_empty
         expect([input_value('[units_posted]'), input_value('[required_documents_posted]')]).to eq(['1', '1'])
-
-        post sub_program_section_vacancy_submissions_path(section: 'vacancy', sub_program_id: sub_program.id, vacancy_submission_id: draft.id), params: { units_posted: '1' }
-
-        expect(input_value('[units][0][unit_number]')).to eq('')
       end
     end
 
