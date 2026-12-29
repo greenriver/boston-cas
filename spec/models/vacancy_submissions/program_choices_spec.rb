@@ -91,13 +91,45 @@ RSpec.describe VacancySubmissions::ProgramChoices do
 
   describe '#programs' do
     it "offers the user's programs and a saved submission's own" do
-      create(:program, name: 'Another Hidden Program')
+      sub_program_of(create(:program, name: 'Another Hidden Program'), name: 'Unrelated')
 
       expect(choices(submission_for(hidden_sub_program, saved: true)).programs).to eq([hidden_program, program])
     end
 
     it "does not offer an unsaved submission's program without access" do
       expect(choices(submission_for(hidden_sub_program, saved: false)).programs).to eq([program])
+    end
+
+    it 'leaves out a program once all of its sub-programs are closed' do
+      other = sub_program_of(program, name: 'Other')
+
+      sub_program.update!(closed: true)
+      expect(choices.programs).to eq([program])
+
+      other.update!(closed: true)
+      expect(choices.programs).to eq([])
+    end
+
+    it 'leaves out a program with no sub-programs' do
+      empty_program = create(:program, name: 'Empty Program')
+      EntityViewPermission.create!(entity: empty_program, agency: user.agency, editable: false)
+
+      expect(choices.programs).to eq([program])
+    end
+
+    [true, false].each do |saved|
+      it "keeps #{saved ? 'a saved' : 'an unsaved'} submission's own program when all of its sub-programs are closed" do
+        sub_program.update!(closed: true)
+
+        expect(choices(submission_for(sub_program, saved: saved)).programs).to eq([program])
+      end
+    end
+
+    it "keeps a saved submission's own program after its sub-program moves to another program" do
+      submission = submission_for(sub_program, saved: true)
+      sub_program.update!(program: hidden_program)
+
+      expect(choices(submission).programs).to eq([program])
     end
   end
 
@@ -134,7 +166,7 @@ RSpec.describe VacancySubmissions::ProgramChoices do
         [sub_program, other].each { |record| record.update!(closed: true) }
 
         expect(offered_sub_program_ids(submission_for(sub_program, saved: saved))).to eq([sub_program.id])
-        expect(offered_sub_program_ids).to eq([])
+        expect(choices.as_json_data).to eq([])
       end
     end
 

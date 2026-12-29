@@ -98,10 +98,14 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect(assigns(:vacancy_submission)).to be_a_new(VacancySubmission)
     end
 
-    it 'assigns @programs' do
-      create(:program)
+    it 'offers only programs with an open sub-program' do
+      open_sub_program = create(:sub_program, program: create(:program))
+      create(:sub_program, program: create(:program), closed: true)
+
       get :new
-      expect(assigns(:programs)).to be_present
+
+      expect(assigns(:programs)).to eq([open_sub_program.program])
+      expect(assigns(:programs_data).pluck(:id)).to eq([open_sub_program.program_id])
     end
   end
 

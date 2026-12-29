@@ -8,7 +8,8 @@
 
 module VacancySubmissions
   # The programs and sub-programs a user can pick for a vacancy submission. Lookups find closed
-  # sub-programs, so a save can say why it refuses one; the form's options leave them out.
+  # sub-programs, so a save can say why it refuses one; the form's options leave them out, along with
+  # programs that have no open sub-program.
   class ProgramChoices
     def initialize(user:, submission: nil)
       @user = user
@@ -27,7 +28,7 @@ module VacancySubmissions
     end
 
     def programs
-      @programs ||= allowed_programs.order(:name).includes(:match_route)
+      @programs ||= offered_programs.order(:name).includes(:match_route)
     end
 
     # Each program with its sub-programs, as the form's JavaScript reads them. A closed
@@ -52,6 +53,14 @@ module VacancySubmissions
     # the user has no access to that program.
     def allowed_programs
       programs = Program.visible_or_editable_by(user)
+      return programs unless submission&.persisted?
+
+      programs.or(Program.where(id: submission.program_id))
+    end
+
+    # A saved submission's program stays even when its sub-program has moved to another program.
+    def offered_programs
+      programs = allowed_programs.where(id: offered_sub_programs.select(:program_id))
       return programs unless submission&.persisted?
 
       programs.or(Program.where(id: submission.program_id))
