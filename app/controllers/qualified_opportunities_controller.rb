@@ -23,26 +23,29 @@ class QualifiedOpportunitiesController < ApplicationController
   end
 
   def update
-    if @opportunity.match_route.should_cancel_other_matches
-      @opportunity.active_matches.each do |active_match|
-        MatchEvents::DecisionAction.create(match_id: active_match.id, decision_id: active_match.current_decision.id, action: :canceled, contact_id: current_user.contact&.id)
-        active_match.poached!
+    match = nil
+    ClientOpportunityMatch.transaction do
+      unless @opportunity.match_route.allow_multiple_active_matches
+        @opportunity.active_matches.each do |active_match|
+          MatchEvents::DecisionAction.create(match_id: active_match.id, decision_id: active_match.current_decision.id, action: :canceled, contact_id: current_user.contact&.id)
+          active_match.poached!
+        end
       end
-    end
 
-    universe_state = {
-      requirements: @opportunity.requirements_for_archive,
-      services: @opportunity.services_for_archive,
-      opportunity: @opportunity.opportunity_details.opportunity_for_archive,
-      client: @client.prepare_for_archive,
-    }
-    match = @client.candidate_matches.create(
-      opportunity: @opportunity,
-      client: @client,
-      match_route: @opportunity.match_route,
-      universe_state: universe_state,
-    )
-    match.activate!(touch_referral_event: @opportunity.match_route.auto_initialize_event?, user: current_user)
+      universe_state = {
+        requirements: @opportunity.requirements_for_archive,
+        services: @opportunity.services_for_archive,
+        opportunity: @opportunity.opportunity_details.opportunity_for_archive,
+        client: @client.prepare_for_archive,
+      }
+      match = @client.candidate_matches.create(
+        opportunity: @opportunity,
+        client: @client,
+        match_route: @opportunity.match_route,
+        universe_state: universe_state,
+      )
+      match.activate!(touch_referral_event: @opportunity.match_route.auto_initialize_event?, user: current_user)
+    end
     redirect_to match_path match
   end
 

@@ -65,16 +65,19 @@ class OpportunityMatchesController < ApplicationController
     client_id = params[:id].to_i
     return not_authorized! unless eligible_client_ids([client_id]).include?(client_id)
 
-    unless @opportunity.match_route.allow_multiple_active_matches
-      @opportunity.active_matches.each do |active_match|
-        MatchEvents::DecisionAction.create(match_id: active_match.id, decision_id: active_match.current_decision.id, action: :canceled, contact_id: current_user.contact&.id)
-        active_match.poached!
+    match = nil
+    ClientOpportunityMatch.transaction do
+      unless @opportunity.match_route.allow_multiple_active_matches
+        @opportunity.active_matches.each do |active_match|
+          MatchEvents::DecisionAction.create(match_id: active_match.id, decision_id: active_match.current_decision.id, action: :canceled, contact_id: current_user.contact&.id)
+          active_match.poached!
+        end
       end
+
+      match = ClientOpportunityMatch.create(create_match_attributes(client_id))
+
+      match.activate!(touch_referral_event: @opportunity.match_route.auto_initialize_event?, user: current_user)
     end
-
-    match = ClientOpportunityMatch.create(create_match_attributes(client_id))
-
-    match.activate!(touch_referral_event: @opportunity.match_route.auto_initialize_event?, user: current_user)
     redirect_to match_path match
   end
 

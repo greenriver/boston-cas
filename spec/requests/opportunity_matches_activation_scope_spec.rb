@@ -129,6 +129,18 @@ RSpec.describe 'Match activation is limited to the eligible client list', type: 
       expect(ClientOpportunityMatch.find_by(client: other_eligible_client, opportunity: opportunity)&.active).to eq(true)
     end
 
+    it 'keeps the current active match when activating the requested client fails' do
+      match.activate!
+      allow_any_instance_of(MatchDecisions::MatchRecommendationDndStaff).
+        to receive(:initialize_decision!).and_raise('activation failed')
+
+      expect { patch opportunity_match_path(opportunity, other_eligible_client.id) }.to raise_error('activation failed')
+
+      expect(match.reload).to have_attributes(active: true, closed: false, closed_reason: nil)
+      expect(match.decision_actions.count).to eq(0)
+      expect(ClientOpportunityMatch.where(client: other_eligible_client, opportunity: opportunity).count).to eq(0)
+    end
+
     it 'withholds the current active client name in the activate warning' do
       match.activate!
       get opportunity_matches_path(opportunity)

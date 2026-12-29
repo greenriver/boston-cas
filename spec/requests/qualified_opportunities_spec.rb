@@ -91,24 +91,49 @@ RSpec.describe 'Qualified opportunities', type: :request do
           patch client_qualified_opportunity_path(client, active_route_opportunity)
         end
 
-        it 'cancels the other match, records who canceled it, and leaves only the new match active' do
-          active_route.update!(should_cancel_other_matches: true)
+        context 'when the route allows a single active match' do
+          before(:each) { active_route.update!(allow_multiple_active_matches: false, should_cancel_other_matches: false) }
 
-          activate
+          it 'cancels the other match, records who canceled it, and leaves only the new match active' do
+            activate
 
-          expect(other_match.reload).to have_attributes(active: false, closed: true, closed_reason: 'canceled')
-          expect(other_match.decision_actions.pluck(:action, :contact_id, :decision_id)).
-            to eq([['canceled', user.contact.id, other_match.match_recommendation_dnd_staff_decision.id]])
-          expect(active_route_opportunity.reload.active_matches.map(&:client)).to eq([client])
+            expect(other_match.reload).to have_attributes(active: false, closed: true, closed_reason: 'canceled')
+            expect(other_match.decision_actions.pluck(:action, :contact_id, :decision_id)).
+              to eq([['canceled', user.contact.id, other_match.match_recommendation_dnd_staff_decision.id]])
+            expect(active_route_opportunity.reload.active_matches.map(&:client)).to eq([client])
+          end
+
+          it 'keeps the other match and the vacancy available when activation fails' do
+            allow_any_instance_of(MatchDecisions::MatchRecommendationDndStaff).
+              to receive(:initialize_decision!).and_raise('activation failed')
+
+            expect { activate }.to raise_error('activation failed')
+
+            expect(other_match.reload).to have_attributes(active: true, closed: false, closed_reason: nil)
+            expect(other_match.decision_actions.count).to eq(0)
+            expect(ClientOpportunityMatch.where(client: client).count).to eq(0)
+            expect(Opportunity.available_for_poaching).to include(active_route_opportunity)
+          end
         end
 
-        it 'keeps the other match active on a route that does not cancel other matches' do
-          active_route.update!(should_cancel_other_matches: false)
+        context 'when the route allows multiple active matches' do
+          let(:advanced_match) do
+            create(:client_opportunity_match, match_route: active_route, opportunity: active_route_opportunity, client: create(:client), active: true)
+          end
 
-          activate
+          before(:each) do
+            active_route.update!(allow_multiple_active_matches: true, should_cancel_other_matches: true)
+            advanced_match.match_recommendation_dnd_staff_decision.update!(status: 'accepted')
+            advanced_match.match_recommendation_shelter_agency_decision.initialize_decision!(send_notifications: false)
+          end
 
-          expect(other_match.reload).to have_attributes(active: true, closed: false)
-          expect(active_route_opportunity.reload.active_matches.map(&:client)).to contain_exactly(other_match.client, client)
+          it 'keeps both the unstarted and the advanced match active' do
+            activate
+
+            expect(active_route_opportunity.reload.active_matches.map(&:client)).
+              to contain_exactly(other_match.client, advanced_match.client, client)
+            expect(MatchEvents::DecisionAction.where(match_id: [other_match.id, advanced_match.id]).count).to eq(0)
+          end
         end
       end
 

@@ -355,7 +355,6 @@ RSpec.describe Notifications::Base, 'client name in emails about closed matches'
     end
   end
 
-  # The closing step is unknown here, so the route's first step decides.
   describe 'MatchRoutes::Nine, canceled at Record Voucher Date' do
     let(:route) { MatchRoutes::Nine.first }
 
