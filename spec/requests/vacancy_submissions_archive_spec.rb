@@ -98,6 +98,14 @@ RSpec.describe 'Archiving, restoring and deleting vacancy submissions', type: :r
       expect(flash[:alert]).to eq('This submission cannot be archived in its current state.')
     end
 
+    it 'writes a refused archive to the activity log' do
+      archived = submission_with(:archived)
+      logged = ActivityLog.where(controller_name: 'vacancy_submissions', action_name: 'archive', item_id: archived.id, user_id: reviewer.id)
+
+      expect { post archive_vacancy_submission_path(archived) }.to change(logged, :count).by(1)
+      expect(flash[:alert]).to eq('This submission cannot be archived in its current state.')
+    end
+
     it 'sends no email for a restore of a submission that is not archived' do
       expect do
         post restore_vacancy_submission_path(submission)

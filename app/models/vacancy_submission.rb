@@ -76,9 +76,20 @@ class VacancySubmission < ApplicationRecord
   # The statuses a submission can be archived from and restored to.
   SUBMITTED_STATUSES = ['awaiting_approval', 'return_changes_requested', 'active'].freeze
   REVIEW_QUEUE_STATUSES = ['awaiting_approval', 'return_changes_requested'].freeze
-  # The statuses in which the submitter can change the form data.
-  EDITABLE_STATUSES = ['draft', 'return_changes_requested'].freeze
   MAX_ARCHIVE_REASON_LENGTH = 2_000
+  # Each event and the statuses it is allowed from.
+  TRANSITIONS = {
+    submit: ['draft'],
+    discard: ['draft'],
+    edit: ['draft', 'return_changes_requested'],
+    # Approving a returned submission overrides the need to resubmit it.
+    approve: REVIEW_QUEUE_STATUSES,
+    return_for_changes: REVIEW_QUEUE_STATUSES,
+    resubmit: ['return_changes_requested'],
+    archive: SUBMITTED_STATUSES,
+    restore: ['archived'],
+    delete: [*SUBMITTED_STATUSES, 'archived'],
+  }.freeze
 
   # Set by the controller on submitter saves; approval and return-for-changes leave it unset.
   attr_accessor :enforce_required_housing_attributes
@@ -294,10 +305,6 @@ class VacancySubmission < ApplicationRecord
     status == 'draft'
   end
 
-  def editable?
-    status.in?(EDITABLE_STATUSES)
-  end
-
   # Units have no database id. The form posts each unit's uid so the controller can
   # find the stored unit it came from. A unit saved without a uid gets one from its
   # stored position, which holds until the next successful save.
@@ -364,26 +371,10 @@ class VacancySubmission < ApplicationRecord
     vacancy_submission_notes.reviewer_notes.chronological.last
   end
 
-  # Reviewers can approve from either queue state — including return_changes_requested —
-  # as an override without requiring the submitter to go through the resubmit flow.
-  def approvable?
-    status.in?(REVIEW_QUEUE_STATUSES)
-  end
+  def may?(event)
+    return false unless status.in?(TRANSITIONS.fetch(event))
 
-  def returnable?
-    status.in?(REVIEW_QUEUE_STATUSES)
-  end
-
-  def resubmittable?
-    status == 'return_changes_requested'
-  end
-
-  def archivable?
-    status.in?(SUBMITTED_STATUSES)
-  end
-
-  def restorable?
-    status == 'archived' && archived_from_status.in?(SUBMITTED_STATUSES)
+    event != :restore || archived_from_status.in?(SUBMITTED_STATUSES)
   end
 
   # True once approval has created vouchers, including for a submission archived since.
@@ -401,7 +392,7 @@ class VacancySubmission < ApplicationRecord
   # Sends a draft to reviewers. On failure the status goes back to draft, and draft_data keeps what
   # was passed in.
   def submit!(user:, draft_data: nil)
-    transition!(from: ['draft']) do
+    transition!(:submit) do
       self.draft_data = draft_data if draft_data
       self.status = 'awaiting_approval'
       self.submitted_at = Time.current
@@ -419,7 +410,7 @@ class VacancySubmission < ApplicationRecord
   end
 
   def discard!(user:)
-    transition!(from: ['draft']) do
+    transition!(:discard) do
       raise InvalidTransition unless user_id == user.id
 
       destroy!
@@ -427,7 +418,7 @@ class VacancySubmission < ApplicationRecord
   end
 
   def approve!(user:)
-    transition!(from: REVIEW_QUEUE_STATUSES) do
+    transition!(:approve) do
       update!(status: 'active')
       VacancySubmissions::Approval.new(self, user: user).call!
       add_status_note!(user, 'Approved — status changed to Active.')
@@ -435,7 +426,7 @@ class VacancySubmission < ApplicationRecord
   end
 
   def return_for_changes!(body:, user:)
-    transition!(from: REVIEW_QUEUE_STATUSES) do
+    transition!(:return_for_changes) do
       # Returning is how a reviewer sends a submission back to be fixed, so it
       # must work even when the draft is invalid (e.g. units captured under an
       # older address mechanism). Only the reviewer note is required here; that
@@ -452,7 +443,7 @@ class VacancySubmission < ApplicationRecord
   end
 
   def resubmit!(user:)
-    transition!(from: ['return_changes_requested']) do
+    transition!(:resubmit) do
       update!(status: 'awaiting_approval')
       add_status_note!(user, 'Resubmitted for review.')
     end
@@ -461,7 +452,7 @@ class VacancySubmission < ApplicationRecord
   # Returns the status note, which carries the reason to the submitter's email.
   def archive!(user:, reason: nil)
     reason = clean_archive_reason(reason)
-    transition!(from: SUBMITTED_STATUSES) do
+    transition!(:archive) do
       self.archived_from_status = status
       self.status = 'archived'
       save!(validate: false)
@@ -471,9 +462,7 @@ class VacancySubmission < ApplicationRecord
 
   # Not named restore!, which acts_as_paranoid uses to undelete.
   def unarchive!(user:)
-    transition!(from: ['archived']) do
-      raise InvalidTransition unless restorable?
-
+    transition!(:restore) do
       self.status = archived_from_status
       self.archived_from_status = nil
       save!(validate: false)
@@ -483,7 +472,7 @@ class VacancySubmission < ApplicationRecord
 
   # seen_state is the deletion_state the user confirmed.
   def delete_submission!(user:, seen_state:)
-    transition!(from: [*SUBMITTED_STATUSES, 'archived']) do
+    transition!(:delete) do
       raise InvalidTransition unless seen_state == deletion_state
 
       add_status_note!(user, 'Deleted.')
@@ -493,7 +482,7 @@ class VacancySubmission < ApplicationRecord
 
   # Holds the row lock while the block saves an edit to a draft or returned submission.
   def with_edit_lock(&block)
-    transition!(from: EDITABLE_STATUSES, &block)
+    transition!(:edit, &block)
   end
 
   private
@@ -501,9 +490,9 @@ class VacancySubmission < ApplicationRecord
   # with_lock reloads the row, soft-deleted or not, so the check sees changes made
   # since this copy was loaded. It raises on unsaved changes: assign inside the block.
   # A new record has no row to lock.
-  def transition!(from:)
+  def transition!(event)
     checked = proc do
-      raise InvalidTransition if deleted? || !status.in?(from)
+      raise InvalidTransition if deleted? || !may?(event)
 
       yield
     end

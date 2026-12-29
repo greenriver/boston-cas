@@ -34,6 +34,19 @@ class VacancySubmissionsController < ApplicationController
         held_pairs_by_uid: vs.held_housing_pairs_by_uid(sp.id) }
     },
   }.freeze
+
+  # How each action names itself when the submission's state refuses it.
+  REFUSED_VERBS = {
+    'approve' => 'approved',
+    'return_submission' => 'returned',
+    'resubmit' => 'resubmitted',
+    'archive' => 'archived',
+    'restore' => 'restored',
+    'edit' => 'edited',
+    'update' => 'edited',
+    'destroy' => 'deleted',
+  }.freeze
+
   before_action :authenticate_user!
   before_action :require_can_view_opportunities!, only: [:index, :new, :create]
   before_action :require_can_submit_or_review_vacancies!, only: [:show, :destroy]
@@ -41,6 +54,8 @@ class VacancySubmissionsController < ApplicationController
   before_action :require_can_add_vacancies!, only: [:resubmit, :edit, :update]
   before_action :load_submission, only: [:approve, :return_submission, :resubmit, :archive, :restore, :destroy]
   before_action :load_editable_submission, only: [:edit, :update]
+  # Not rescue_from, which would skip the after_action that logs the refused request.
+  around_action :refuse_invalid_transition, only: [:approve, :return_submission, :resubmit, :archive, :restore, :update, :destroy]
 
   def index
     @vacancy_submissions = visible_submissions
@@ -122,8 +137,6 @@ class VacancySubmissionsController < ApplicationController
     else
       save_changes(program: program, sub_program: sub_program)
     end
-  rescue VacancySubmission::InvalidTransition
-    refuse_transition('edited')
   rescue ActiveRecord::RecordInvalid
     render_failed_edit
   end
@@ -146,12 +159,11 @@ class VacancySubmissionsController < ApplicationController
   end
 
   def approve
-    return refuse_transition('approved') unless @submission.approvable?
-
     @submission.approve!(user: current_user)
     redirect_to vacancy_submission_path(@submission), notice: 'Submission approved.'
   rescue VacancySubmission::InvalidTransition
-    refuse_transition('approved')
+    # Ahead of rescue StandardError, which would report an unexpected error.
+    raise
   rescue ActiveRecord::RecordInvalid => e
     redirect_to vacancy_submission_path(@submission), alert: "Could not approve: #{e.record.errors.full_messages.to_sentence}"
   rescue HousingAttributes::Apply::Invalid => e
@@ -165,26 +177,18 @@ class VacancySubmissionsController < ApplicationController
   def return_submission
     return redirect_to vacancy_submission_path(@submission), alert: 'Note is required when returning a submission.' if params[:body].blank?
 
-    return refuse_transition('returned') unless @submission.returnable?
-
     @submission.return_for_changes!(body: params[:body], user: current_user)
     VacancySubmissions::Notifier.new(@submission).notify_changes_requested!
     redirect_to vacancy_submission_path(@submission), notice: 'Submission returned for changes.'
-  rescue VacancySubmission::InvalidTransition
-    refuse_transition('returned')
   rescue ActiveRecord::RecordInvalid => e
     redirect_to vacancy_submission_path(@submission), alert: "Could not return submission: #{e.record.errors.full_messages.to_sentence}"
   end
 
   def resubmit
-    return refuse_transition('resubmitted') unless @submission.resubmittable?
-
     @submission.enforce_required_housing_attributes = true
     @submission.resubmit!(user: current_user)
     VacancySubmissions::Notifier.new(@submission).notify_resubmitted!
     redirect_to vacancy_submission_path(@submission), notice: 'Submission resubmitted for review.'
-  rescue VacancySubmission::InvalidTransition
-    refuse_transition('resubmitted')
   rescue ActiveRecord::RecordInvalid => e
     redirect_to vacancy_submission_path(@submission), alert: "Could not resubmit: #{e.record.errors.full_messages.to_sentence}"
   end
@@ -194,8 +198,6 @@ class VacancySubmissionsController < ApplicationController
     note = @submission.archive!(user: current_user, reason: reason)
     VacancySubmissions::Notifier.new(@submission).notify_archived!(note: note)
     redirect_to vacancy_submission_path(@submission), notice: 'Submission archived.'
-  rescue VacancySubmission::InvalidTransition
-    refuse_transition('archived')
   rescue VacancySubmission::InvalidReason
     limit = helpers.number_with_delimiter(VacancySubmission::MAX_ARCHIVE_REASON_LENGTH)
     redirect_to vacancy_submission_path(@submission), alert: "The reason must be #{limit} characters or fewer."
@@ -205,8 +207,6 @@ class VacancySubmissionsController < ApplicationController
     @submission.unarchive!(user: current_user)
     VacancySubmissions::Notifier.new(@submission).notify_restored!
     redirect_to vacancy_submission_path(@submission), notice: 'Submission restored.'
-  rescue VacancySubmission::InvalidTransition
-    refuse_transition('restored')
   end
 
   # The posted state picks the permission to check, and each permission allows only its own
@@ -217,8 +217,6 @@ class VacancySubmissionsController < ApplicationController
 
     @submission.delete_submission!(user: current_user, seen_state: params[:deletion_state])
     redirect_after_removal('Submission deleted.')
-  rescue VacancySubmission::InvalidTransition
-    refuse_transition('deleted')
   end
 
   private
@@ -229,10 +227,18 @@ class VacancySubmissionsController < ApplicationController
 
   def load_editable_submission
     @submission = visible_submissions.find(params[:id])
-    refuse_transition('edited') unless @submission.editable?
+    refuse_transition unless @submission.may?(:edit)
   end
 
-  def refuse_transition(verb)
+  def refuse_invalid_transition
+    yield
+  rescue VacancySubmission::InvalidTransition
+    refuse_transition
+  end
+
+  def refuse_transition
+    discarding = action_name == 'destroy' && params[:deletion_state] == 'draft'
+    verb = discarding ? 'discarded' : REFUSED_VERBS.fetch(action_name)
     redirect_to vacancy_submission_path(@submission), alert: "This submission cannot be #{verb} in its current state."
   end
 
@@ -241,8 +247,6 @@ class VacancySubmissionsController < ApplicationController
 
     @submission.discard!(user: current_user)
     redirect_after_removal('Draft discarded.')
-  rescue VacancySubmission::InvalidTransition
-    refuse_transition('discarded')
   end
 
   def redirect_after_removal(notice)

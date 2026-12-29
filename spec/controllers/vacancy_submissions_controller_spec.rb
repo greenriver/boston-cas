@@ -1513,6 +1513,12 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect(submission.reload.status).to eq('awaiting_approval')
     end
 
+    it 'asks for the note before refusing an active submission' do
+      submission.update!(status: 'active')
+      post :return_submission, params: { id: submission.id, body: '' }
+      expect(flash[:alert]).to eq('Note is required when returning a submission.')
+    end
+
     it 'redirects with alert when submission is active' do
       submission.update!(status: 'active')
       post :return_submission, params: { id: submission.id, body: 'Fix it.' }

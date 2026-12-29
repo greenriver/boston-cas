@@ -1286,50 +1286,49 @@ RSpec.describe VacancySubmission, type: :model do
     end
   end
 
-  describe 'state guard methods' do
-    it '#approvable? is true when awaiting_approval' do
-      vs = build(:vacancy_submission, status: 'awaiting_approval')
-      expect(vs.approvable?).to be true
+  describe '#may?' do
+    it 'allows each event only from its statuses' do
+      # [status, archived_from_status]
+      rows = [
+        ['draft', nil],
+        ['awaiting_approval', nil],
+        ['awaiting_approval', 'active'],
+        ['return_changes_requested', nil],
+        ['active', nil],
+        ['archived', 'awaiting_approval'],
+        ['archived', 'return_changes_requested'],
+        ['archived', 'active'],
+        ['archived', nil],
+        ['archived', 'draft'],
+        ['archived', 'archived'],
+      ]
+      drafts = [['draft', nil]]
+      returned = [['return_changes_requested', nil]]
+      queued = [['awaiting_approval', nil], ['awaiting_approval', 'active'], *returned]
+      submitted = [*queued, ['active', nil]]
+      archived = rows.select { |status, _| status == 'archived' }
+      expected = {
+        submit: drafts,
+        discard: drafts,
+        edit: drafts + returned,
+        approve: queued,
+        return_for_changes: queued,
+        resubmit: returned,
+        archive: submitted,
+        restore: [['archived', 'awaiting_approval'], ['archived', 'return_changes_requested'], ['archived', 'active']],
+        delete: submitted + archived,
+      }
+
+      allowed = expected.keys.index_with do |event|
+        rows.select { |status, former_status| described_class.new(status: status, archived_from_status: former_status).may?(event) }
+      end
+
+      expect(described_class::TRANSITIONS.keys).to match_array(expected.keys)
+      expect(allowed.transform_values(&:to_set)).to eq(expected.transform_values(&:to_set))
     end
 
-    it '#approvable? is true when return_changes_requested' do
-      vs = build(:vacancy_submission, status: 'return_changes_requested')
-      expect(vs.approvable?).to be true
-    end
-
-    it '#approvable? is false when active' do
-      vs = build(:vacancy_submission, :active)
-      expect(vs.approvable?).to be false
-    end
-
-    it '#returnable? is true when awaiting_approval' do
-      vs = build(:vacancy_submission, status: 'awaiting_approval')
-      expect(vs.returnable?).to be true
-    end
-
-    it '#returnable? is true when return_changes_requested' do
-      vs = build(:vacancy_submission, status: 'return_changes_requested')
-      expect(vs.returnable?).to be true
-    end
-
-    it '#returnable? is false when active' do
-      vs = build(:vacancy_submission, :active)
-      expect(vs.returnable?).to be false
-    end
-
-    it '#resubmittable? is true only when return_changes_requested' do
-      vs = build(:vacancy_submission, :changes_requested)
-      expect(vs.resubmittable?).to be true
-    end
-
-    it '#resubmittable? is false when awaiting_approval' do
-      vs = build(:vacancy_submission, status: 'awaiting_approval')
-      expect(vs.resubmittable?).to be false
-    end
-
-    it '#resubmittable? is false when active' do
-      vs = build(:vacancy_submission, :active)
-      expect(vs.resubmittable?).to be false
+    it 'raises for an event it does not know' do
+      expect { described_class.new(status: 'draft').may?(:publish) }.to raise_error(KeyError)
     end
   end
 
@@ -2228,19 +2227,19 @@ RSpec.describe VacancySubmission, type: :model do
       PaperTrail.enabled = false
     end
 
-    describe 'state predicates' do
+    describe '#approved?' do
       {
-        ['awaiting_approval', nil] => [true, false, false],
-        ['return_changes_requested', nil] => [true, false, false],
-        ['active', nil] => [true, false, true],
-        ['archived', 'awaiting_approval'] => [false, true, false],
-        ['archived', 'active'] => [false, true, true],
-        ['archived', nil] => [false, false, false],
+        ['awaiting_approval', nil] => false,
+        ['return_changes_requested', nil] => false,
+        ['active', nil] => true,
+        ['archived', 'awaiting_approval'] => false,
+        ['archived', 'active'] => true,
+        ['archived', nil] => false,
       }.each do |(status, former_status), expected|
-        it "reports archivable, restorable and approved for #{[status, former_status].compact.join(' from ')}" do
+        it "is #{expected} for #{[status, former_status].compact.join(' from ')}" do
           vs = build(:vacancy_submission, status: status, archived_from_status: former_status)
 
-          expect([vs.archivable?, vs.restorable?, vs.approved?]).to eq(expected)
+          expect(vs.approved?).to eq(expected)
         end
       end
     end
@@ -2343,9 +2342,8 @@ RSpec.describe VacancySubmission, type: :model do
       expect(described_class.filtered(program_id: nil, status_filter: 'draft')).to contain_exactly(draft)
     end
 
-    it 'is editable but not approvable, returnable, resubmittable, archivable or restorable' do
-      expect([draft.draft?, draft.editable?]).to eq([true, true])
-      expect([draft.approvable?, draft.returnable?, draft.resubmittable?, draft.archivable?, draft.restorable?]).to all(be(false))
+    it 'is labelled and confirmed for deletion as a draft' do
+      expect(draft.draft?).to be(true)
       expect(draft.status_display).to eq('Draft')
       expect(draft.deletion_state).to eq('draft')
     end
