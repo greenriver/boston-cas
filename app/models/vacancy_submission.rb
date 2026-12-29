@@ -320,11 +320,16 @@ class VacancySubmission < ApplicationRecord
     units_with_uids.to_h { |unit| [unit['uid'], Array(unit['requirements'])] }
   end
 
-  def site_display
+  def self.buildings_by_id(submissions)
+    building_ids = submissions.flat_map { |submission| Array(submission.units).pluck('building_id') }
+    Building.where(id: building_ids.compact_blank.uniq).index_by(&:id)
+  end
+
+  def site_display(buildings_by_id: self.class.buildings_by_id([self]))
     return ['N/A'] if voucher?
 
     Array(units).map do |u|
-      building = Building.find_by(id: u['building_id'])
+      building = buildings_by_id[u['building_id'].to_i]
       next '—' if building.nil?
 
       [

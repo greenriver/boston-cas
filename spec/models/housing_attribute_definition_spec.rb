@@ -401,17 +401,17 @@ RSpec.describe HousingAttributeDefinition, type: :model do
   describe '#in_use?' do
     let(:definition) { create(:housing_attribute_definition) }
 
-    def draft_with(units)
+    def submission_with(units)
       create(:vacancy_submission).tap { |vs| vs.update_column(:draft_data, vs.draft_data.merge('units' => units)) }
     end
 
-    it 'is false with no housing attribute rows and no drafts' do
-      draft_with([{ 'housing_attributes' => [{ 'definition_id' => definition.id + 1 }] }, { 'name' => 'Voucher 1' }])
+    it 'is false when no housing attribute row or submitted vacancy holds the definition' do
+      submission_with([{ 'housing_attributes' => [{ 'definition_id' => definition.id + 1 }] }, { 'name' => 'Voucher 1' }])
       expect(definition).not_to be_in_use
     end
 
-    it 'is true when a vacancy draft unit holds the definition' do
-      draft_with([{ 'name' => 'Voucher 1' }, { 'housing_attributes' => [{ 'definition_id' => definition.id, 'definition_value_id' => nil }] }])
+    it 'is true when a unit on a submitted vacancy holds the definition' do
+      submission_with([{ 'name' => 'Voucher 1' }, { 'housing_attributes' => [{ 'definition_id' => definition.id, 'definition_value_id' => nil }] }])
       expect(definition).to be_in_use
     end
 
@@ -536,7 +536,7 @@ RSpec.describe HousingAttributeDefinition, type: :model do
       expect(described_class.find_by(id: definition.id)).to eq(definition)
     end
 
-    it 'refuses while only a vacancy draft holds it as free text' do
+    it 'refuses while only a submitted vacancy holds it as free text' do
       rent = create(:housing_attribute_definition, :free_text)
       create(:vacancy_submission).tap do |vs|
         units = [{ 'housing_attributes' => [{ 'definition_id' => rent.id, 'definition_value_id' => nil, 'text_value' => '$1,200' }] }]
@@ -654,7 +654,7 @@ RSpec.describe HousingAttributeDefinition, type: :model do
     let(:values) { heating.definition_values.order(:sort_order).to_a }
     let(:message) { 'Allow multiple values cannot be turned off while a building, unit (including deleted units) or vacancy submission holds more than one value.' }
 
-    def draft_holding(*unit_values)
+    def submission_holding(*unit_values)
       submission = create(:vacancy_submission)
       units = unit_values.each_with_index.map do |held, index|
         submission.units.first.merge('uid' => "u#{index}", 'housing_attributes' => held.map { |value| { 'definition_id' => heating.id, 'definition_value_id' => value.id } })
@@ -681,7 +681,7 @@ RSpec.describe HousingAttributeDefinition, type: :model do
     end
 
     it 'cannot be turned off while one vacancy unit holds two values' do
-      draft_holding(values)
+      submission_holding(values)
 
       expect(heating.update(allow_multiple: false)).to be(false)
       expect(heating.errors[:base]).to eq([message])
@@ -692,7 +692,7 @@ RSpec.describe HousingAttributeDefinition, type: :model do
       unit = create(:unit, building: building)
       create(:housing_attribute, housingable: building, definition: heating, definition_value: values.first)
       create(:housing_attribute, housingable: unit, definition: heating, definition_value: values.second)
-      draft_holding([values.first], [values.second])
+      submission_holding([values.first], [values.second])
 
       expect(heating.update(allow_multiple: false)).to be(true)
       expect(heating.reload.allow_multiple).to be(false)

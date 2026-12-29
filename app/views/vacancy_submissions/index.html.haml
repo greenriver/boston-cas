@@ -42,8 +42,9 @@
                 %td= link_to(@programs_by_id[submission.program_id]&.name || '—', vacancy_submission_path(submission))
                 %td= submission.voucher_type_display
                 %td
-                  - multi_site = submission.site_display.length > 1
-                  - submission.site_display.each.with_index do |site, index|
+                  - sites = submission.site_display(buildings_by_id: @buildings_by_id)
+                  - multi_site = sites.length > 1
+                  - sites.each.with_index do |site, index|
                     %p
                       - if multi_site
                         %strong #{index + 1}:

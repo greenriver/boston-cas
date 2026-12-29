@@ -65,6 +65,26 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         expect(response.body).not_to include('Never Submitted')
       end
     end
+
+    context 'rendering the locations' do
+      render_views
+
+      it 'shows the building of every unit, loading the buildings in one query' do
+        sites = ['Elm Apartments', 'Oak House', 'Pine Court'].map { |name| create(:building, name: name) }
+        units = sites.map.with_index { |site, index| { 'building_id' => site.id.to_s, 'unit_number' => "#{index}A" } }
+        [units.first(2), units.last(1)].each do |held|
+          record = create(:vacancy_submission)
+          record.update_column(:draft_data, record.draft_data.merge('is_voucher' => false, 'units' => held))
+        end
+
+        building_selects = 0
+        counter = ->(*, payload) { building_selects += 1 if payload[:sql].match?(/FROM "buildings"/) }
+        ActiveSupport::Notifications.subscribed(counter, 'sql.active_record') { get :index }
+
+        expect(response.body).to include('Elm Apartments, Unit 0A', 'Oak House, Unit 1A', 'Pine Court, Unit 2A')
+        expect(building_selects).to eq(1)
+      end
+    end
   end
 
   describe 'GET #new' do

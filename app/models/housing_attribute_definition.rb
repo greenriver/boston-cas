@@ -156,7 +156,7 @@ class HousingAttributeDefinition < ApplicationRecord
   end
 
   def in_use?
-    housing_attributes.exists? || in_vacancy_drafts?
+    housing_attributes.exists? || held_by_submitted_vacancy?
   end
 
   # Replaces the restriction values for each field present in the hash. Fields
@@ -209,7 +209,7 @@ class HousingAttributeDefinition < ApplicationRecord
     errors.add(:base, SINGLE_VALUE_REFUSED_MESSAGE) if multiple_held
   end
 
-  def in_vacancy_drafts?
+  def held_by_submitted_vacancy?
     VacancySubmission.holding_housing_attribute_definition(id).exists?
   end
 

@@ -51,6 +51,7 @@ class VacancySubmissionsController < ApplicationController
 
     program_ids = @vacancy_submissions.map(&:program_id).uniq.compact
     @programs_by_id = Program.where(id: program_ids).index_by(&:id)
+    @buildings_by_id = VacancySubmission.buildings_by_id(@vacancy_submissions)
     @programs = Program.where(id: visible_submissions.program_ids_in_use).order(:name).pluck(:name, :id)
   end
 
