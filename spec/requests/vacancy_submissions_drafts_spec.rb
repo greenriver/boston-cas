@@ -603,15 +603,22 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
     it 'shows both errors on New when a sub-program is posted with no program' do
       post vacancy_submissions_path, params: form_params('Save Draft', program_id: '')
 
+      expect(response).to have_http_status(:unprocessable_entity)
       expect(field_errors('program_id')).to include("can't be blank")
       expect(field_errors('sub_program_id')).to include("can't be blank")
+      expect(VacancySubmission.with_deleted.count).to eq(0)
     end
 
     it 'shows both errors on Edit when a sub-program is posted with no program' do
-      patch vacancy_submission_path(returned_submission), params: form_params('Save Draft', program_id: '')
+      returned = returned_submission
+      before = stored(returned)
 
+      patch vacancy_submission_path(returned), params: form_params('Save Draft', program_id: '')
+
+      expect(response).to have_http_status(:unprocessable_entity)
       expect(field_errors('program_id')).to include("can't be blank")
       expect(field_errors('sub_program_id')).to include("can't be blank")
+      expect(stored(returned)).to eq(before)
     end
   end
 

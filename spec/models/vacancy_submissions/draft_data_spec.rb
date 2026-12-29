@@ -66,6 +66,18 @@ RSpec.describe VacancySubmissions::DraftData do
       expect(unit).not_to have_key('requirements_attributes')
     end
 
+    it 'stores none of the posted housing attribute id and text fields on a unit' do
+      attribute_fields = {
+        housing_attribute_definition_ids: ['1'],
+        housing_attribute_value_ids: ['2'],
+        housing_attribute_texts: { '3' => 'Corner unit' },
+      }
+
+      unit = draft_data(form_params(units: { '0' => posted_unit.merge(attribute_fields) })).to_h['units'].sole
+
+      expect(unit.keys & attribute_fields.keys.map(&:to_s)).to eq([])
+    end
+
     it 'gives the stored requirements of a uid posted twice to one unit only' do
       units = { '0' => { uid: 'u1' }, '1' => { uid: 'u1' } }
 

@@ -67,6 +67,21 @@ RSpec.describe 'POST /vacancy_submissions/sub_program_section', type: :request d
     end
   end
 
+  describe 'the documents ticked' do
+    before { ['ID Card', 'Pay Stub'].each { |name| sub_program.file_tags.create!(name: name) } }
+
+    it 'ignores posted document names and ticks the stored ones' do
+      draft = create(:vacancy_submission, :draft, user: user, the_program: program, the_sub_program: sub_program)
+      draft.update!(draft_data: draft.draft_data.merge('required_document_names' => ['Pay Stub']))
+      query = { section: 'required_documents', sub_program_id: sub_program.id, vacancy_submission_id: draft.id }
+
+      post sub_program_section_vacancy_submissions_path(query), params: { required_document_names: ['ID Card'], required_documents_posted: '1' }
+
+      ticked = Nokogiri::HTML(response.body).css("input[name='vacancy_submission[required_document_names][]'][checked]")
+      expect(ticked.map { |box| box['value'] }).to eq(['Pay Stub'])
+    end
+  end
+
   context 'when the user can add vacancies but not view opportunities' do
     let(:submitter) { create(:user) }
 

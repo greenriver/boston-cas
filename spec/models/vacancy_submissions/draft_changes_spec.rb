@@ -39,6 +39,30 @@ RSpec.describe VacancySubmissions::DraftChanges do
       expect(sections(data, after)).to eq(['Program', 'Sub-Program', 'Unit Type', 'Vacancy', 'Required Documents', 'Notes'])
     end
 
+    it 'names only the part that differs' do
+      # No units: a change of voucher flag also changes how units compare.
+      before = data.merge('units' => [])
+      changes = {
+        'program_id' => 4,
+        'sub_program_id' => 5,
+        'is_voucher' => true,
+        'units' => [{ 'uid' => 'u1' }],
+        'required_document_names' => [],
+        'notes' => nil,
+      }
+
+      named = changes.to_h { |key, value| [key, sections(before, before.merge(key => value))] }
+
+      expect(named).to eq(
+        'program_id' => ['Program'],
+        'sub_program_id' => ['Sub-Program'],
+        'is_voucher' => ['Unit Type'],
+        'units' => ['Vacancy'],
+        'required_document_names' => ['Required Documents'],
+        'notes' => ['Notes'],
+      )
+    end
+
     it 'names nothing for equal data' do
       expect(sections(data, data.deep_dup)).to eq([])
     end

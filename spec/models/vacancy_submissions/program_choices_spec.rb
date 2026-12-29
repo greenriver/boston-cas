@@ -76,6 +76,12 @@ RSpec.describe VacancySubmissions::ProgramChoices do
       expect([lookup.find_sub_program(hidden_sub_program.id), lookup.find_sub_program(hidden_sibling.id)]).to eq([hidden_sub_program, nil])
     end
 
+    it "does not find a saved submission's own sub-program under another program" do
+      submission = submission_for(hidden_sub_program, saved: true)
+
+      expect(choices(submission).find_sub_program(hidden_sub_program.id, program: program)).to be_nil
+    end
+
     it "does not find an unsaved submission's sub-program without access" do
       submission = submission_for(hidden_sub_program, saved: false)
 
@@ -107,6 +113,17 @@ RSpec.describe VacancySubmissions::ProgramChoices do
             resource_type: nil,
             sub_programs: [{ id: sub_program.id, name: '(unnamed)', is_voucher: false, program_type: 'Project-Based' }],
           },
+        ],
+      )
+    end
+
+    it "lists a program's sub-programs by name, each with its own voucher flag" do
+      voucher = create(:sub_program, program: program, program_type: 'Tenant-Based', name: 'Another')
+
+      expect(choices.as_json_data.sole[:sub_programs]).to eq(
+        [
+          { id: voucher.id, name: 'Another', is_voucher: true, program_type: 'Tenant-Based' },
+          { id: sub_program.id, name: 'Own', is_voucher: false, program_type: 'Project-Based' },
         ],
       )
     end
