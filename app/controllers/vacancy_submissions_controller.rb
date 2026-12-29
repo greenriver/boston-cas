@@ -101,7 +101,7 @@ class VacancySubmissionsController < ApplicationController
     end
 
     @vacancy_submission = VacancySubmission.new(user: current_user, status: 'draft')
-    draft_data = build_draft_data(program: program, sub_program: sub_program)
+    draft_data = posted_draft_data(@vacancy_submission, sub_program).to_h
     saving_draft ? create_draft(draft_data) : create_submission(draft_data)
   rescue ActiveRecord::RecordInvalid
     load_form_data(@vacancy_submission)
@@ -133,9 +133,9 @@ class VacancySubmissionsController < ApplicationController
     @program = program
     @sub_program = sub_program
     if params[:commit] == SUBMIT_VACANCY && @submission.draft?
-      submit_draft(program: program, sub_program: sub_program)
+      submit_draft(sub_program)
     else
-      save_changes(program: program, sub_program: sub_program)
+      save_changes(sub_program)
     end
   rescue ActiveRecord::RecordInvalid
     render_failed_edit
@@ -267,23 +267,23 @@ class VacancySubmissionsController < ApplicationController
 
   # The outer lock keeps the stored values merged into the posted data current. Mail is queued
   # after it commits.
-  def submit_draft(program:, sub_program:)
+  def submit_draft(sub_program)
     @submission.with_edit_lock do
-      @submission.submit!(user: current_user, draft_data: merged_draft_data(program: program, sub_program: sub_program))
+      @submission.submit!(user: current_user, draft_data: posted_draft_data(@submission, sub_program).to_h)
     end
     VacancySubmissions::Notifier.new(@submission).notify_submitted!
     redirect_to vacancy_submission_path(@submission), notice: 'Vacancy submitted.'
   end
 
-  def save_changes(program:, sub_program:)
+  def save_changes(sub_program)
     notice = nil
     saved = @submission.with_edit_lock do
       if @submission.draft?
         notice = 'Draft saved.'
-        @submission.update(draft_data: merged_draft_data(program: program, sub_program: sub_program))
+        @submission.update(draft_data: posted_draft_data(@submission, sub_program).to_h)
       else
         notice = 'Submission updated.'
-        save_edit(program: program, sub_program: sub_program)
+        save_edit(sub_program)
       end
     end
     return render_failed_edit unless saved
@@ -296,13 +296,9 @@ class VacancySubmissionsController < ApplicationController
     render :edit, status: :unprocessable_entity
   end
 
-  def merged_draft_data(program:, sub_program:)
-    @submission.draft_data.merge(build_draft_data(program: program, sub_program: sub_program))
-  end
-
   # Runs under the edit lock, so the stored form data merged here is current.
-  def save_edit(program:, sub_program:)
-    draft_data = merged_draft_data(program: program, sub_program: sub_program)
+  def save_edit(sub_program)
+    draft_data = posted_draft_data(@submission, sub_program).to_h
     changed_sections = detect_changed_sections(@submission.draft_data, draft_data)
 
     @submission.enforce_required_housing_attributes = true
@@ -317,43 +313,8 @@ class VacancySubmissionsController < ApplicationController
     saved
   end
 
-  def build_draft_data(program:, sub_program:)
-    {
-      'program_id' => program.id,
-      'sub_program_id' => sub_program.id,
-      'route' => VacancySubmission.derive_route(sub_program),
-      'is_voucher' => VacancySubmission.derive_is_voucher(sub_program),
-      'units' => submitted_units(sub_program),
-      'required_document_names' => submitted_document_names(sub_program),
-      'notes' => submission_params[:notes].to_s.strip.presence,
-    }
-  end
-
-  # The units and documents sections load after the page, so a save can arrive without one. The
-  # stored values then stay, unless they belong to another sub-program.
-  def submitted_units(sub_program)
-    return @submission.units if keep_stored_section?(units_posted?(submission_params), sub_program)
-
-    normalize_units(submission_params[:units], stored_submission: @submission)
-  end
-
-  def submitted_document_names(sub_program)
-    return Array(@submission.required_document_names) if keep_stored_section?(documents_posted?(submission_params), sub_program)
-
-    Array(submission_params[:required_document_names])
-  end
-
-  def keep_stored_section?(posted, sub_program)
-    !posted && @submission.present? && @submission.sub_program_id == sub_program.id
-  end
-
-  # A loaded section posts its marker even when the user has emptied it.
-  def units_posted?(source)
-    source[:units_posted].present? || source[:units].present?
-  end
-
-  def documents_posted?(source)
-    source[:required_documents_posted].present? || source[:required_document_names].present?
+  def posted_draft_data(submission, sub_program)
+    VacancySubmissions::DraftData.new(params: submission_params, submission: submission, sub_program: sub_program, can_assign_requirements: can_assign_requirements?)
   end
 
   # Puts the typed notes on the record for a re-render that saves nothing.
@@ -423,41 +384,6 @@ class VacancySubmissionsController < ApplicationController
       ],
       required_document_names: []
     )
-  end
-
-  # Users without can_assign_requirements keep each unit's stored requirements;
-  # whatever requirements they post are ignored.
-  def normalize_units(units_params, stored_submission: nil)
-    return [] if units_params.blank? || !units_params.respond_to?(:values)
-
-    stored_requirements = stored_submission&.persisted? ? stored_submission.requirements_by_unit_uid : {}
-    units_params.values.map do |unit|
-      h = unit.respond_to?(:to_unsafe_h) ? unit.to_unsafe_h : unit.to_h
-      h['housing_attributes'] = posted_housing_attributes(h)
-      h['media_links'] = Array(h['media_links']&.values).reject { |l| l['url'].blank? && l['label'].blank? }
-      h['uid'] = h['uid'].presence || SecureRandom.uuid
-      posted_requirements = normalize_requirements(h.delete('requirements_attributes'))
-      # Removed from the hash so a uid posted twice keeps its requirements on one unit only.
-      h['requirements'] = can_assign_requirements? ? posted_requirements : stored_requirements.delete(h['uid']) || []
-      h
-    end
-  end
-
-  # Replaces the posted definition ids, value ids and texts with the pairs a unit stores.
-  def posted_housing_attributes(unit_hash)
-    definition_ids = unit_hash.delete('housing_attribute_definition_ids')
-    value_ids = unit_hash.delete('housing_attribute_value_ids')
-    texts = unit_hash.delete('housing_attribute_texts')
-
-    VacancySubmission.normalize_housing_attributes(definition_ids: definition_ids, value_ids: value_ids, texts: texts || {})
-  end
-
-  def normalize_requirements(reqs_params)
-    return [] if reqs_params.blank?
-
-    reqs_params.values.reject { |r| r['_destroy'].to_s == '1' }.map do |r|
-      { 'rule_id' => r['rule_id'].to_s, 'positive' => r['positive'].to_s, 'variable' => r['variable'].to_s }
-    end
   end
 
   def load_form_data(submission = nil)

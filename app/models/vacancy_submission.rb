@@ -222,7 +222,7 @@ class VacancySubmission < ApplicationRecord
   end
   private_class_method :text_pairs
 
-  # Cleans pairs that were forwarded back to the server: integer ids, no duplicates, and nothing
+  # Cleans the pairs built from posted ids and texts: integer ids, no duplicates, and nothing
   # that points at a definition or value that no longer exists.
   def self.existing_housing_attribute_pairs(pairs)
     pairs = pairs.filter_map do |pair|
