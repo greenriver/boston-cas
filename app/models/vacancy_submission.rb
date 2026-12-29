@@ -91,7 +91,7 @@ class VacancySubmission < ApplicationRecord
     delete: [*SUBMITTED_STATUSES, 'archived'],
   }.freeze
 
-  # Set by the controller on submitter saves; approval and return-for-changes leave it unset.
+  # Set on submitter saves; approval and return-for-changes leave it unset.
   attr_accessor :enforce_required_housing_attributes
   # Set while submit! saves, to check the user can still submit to the program and sub-program.
   attr_accessor :submitting_user
@@ -393,7 +393,7 @@ class VacancySubmission < ApplicationRecord
   # was passed in.
   def submit!(user:, draft_data: nil)
     transition!(:submit) do
-      self.draft_data = draft_data if draft_data
+      self.draft_data = draft_data.to_h if draft_data
       self.status = 'awaiting_approval'
       self.submitted_at = Time.current
       self.submitting_user = user
@@ -444,6 +444,7 @@ class VacancySubmission < ApplicationRecord
 
   def resubmit!(user:)
     transition!(:resubmit) do
+      self.enforce_required_housing_attributes = true
       update!(status: 'awaiting_approval')
       add_status_note!(user, 'Resubmitted for review.')
     end
@@ -480,9 +481,21 @@ class VacancySubmission < ApplicationRecord
     end
   end
 
-  # Holds the row lock while the block saves an edit to a draft or returned submission.
-  def with_edit_lock(&block)
-    transition!(:edit, &block)
+  # Saves an edit to a draft or returned submission. A returned submission must hold every required
+  # attribute and gets a note of what changed. draft_data.to_h is called under the row lock.
+  def save_edit!(user:, draft_data:)
+    transition!(:edit) do
+      stored = self.draft_data
+      self.draft_data = draft_data.to_h
+      if draft?
+        save!
+      else
+        sections = VacancySubmissions::DraftChanges.new(stored, self.draft_data).sections
+        self.enforce_required_housing_attributes = true
+        save!
+        add_status_note!(user, "Updated: #{sections.join(', ')}.") if sections.any?
+      end
+    end
   end
 
   private

@@ -101,7 +101,7 @@ class VacancySubmissionsController < ApplicationController
     end
 
     @vacancy_submission = VacancySubmission.new(user: current_user, status: 'draft')
-    draft_data = posted_draft_data(@vacancy_submission, sub_program).to_h
+    draft_data = posted_draft_data(@vacancy_submission, sub_program)
     saving_draft ? create_draft(draft_data) : create_submission(draft_data)
   rescue ActiveRecord::RecordInvalid
     load_form_data(@vacancy_submission)
@@ -138,7 +138,8 @@ class VacancySubmissionsController < ApplicationController
       save_changes(sub_program)
     end
   rescue ActiveRecord::RecordInvalid
-    render_failed_edit
+    load_form_data(@submission)
+    render :edit, status: :unprocessable_entity
   end
 
   def sub_program_section
@@ -185,7 +186,6 @@ class VacancySubmissionsController < ApplicationController
   end
 
   def resubmit
-    @submission.enforce_required_housing_attributes = true
     @submission.resubmit!(user: current_user)
     VacancySubmissions::Notifier.new(@submission).notify_resubmitted!
     redirect_to vacancy_submission_path(@submission), notice: 'Submission resubmitted for review.'
@@ -254,8 +254,7 @@ class VacancySubmissionsController < ApplicationController
   end
 
   def create_draft(draft_data)
-    @vacancy_submission.draft_data = draft_data
-    @vacancy_submission.save!
+    @vacancy_submission.save_edit!(user: current_user, draft_data: draft_data)
     redirect_to vacancy_submission_path(@vacancy_submission), notice: 'Draft saved.'
   end
 
@@ -265,52 +264,16 @@ class VacancySubmissionsController < ApplicationController
     redirect_to vacancy_submissions_path, notice: 'Vacancy submission created.'
   end
 
-  # The outer lock keeps the stored values merged into the posted data current. Mail is queued
-  # after it commits.
+  # Mail is queued after the submit commits.
   def submit_draft(sub_program)
-    @submission.with_edit_lock do
-      @submission.submit!(user: current_user, draft_data: posted_draft_data(@submission, sub_program).to_h)
-    end
+    @submission.submit!(user: current_user, draft_data: posted_draft_data(@submission, sub_program))
     VacancySubmissions::Notifier.new(@submission).notify_submitted!
     redirect_to vacancy_submission_path(@submission), notice: 'Vacancy submitted.'
   end
 
   def save_changes(sub_program)
-    notice = nil
-    saved = @submission.with_edit_lock do
-      if @submission.draft?
-        notice = 'Draft saved.'
-        @submission.update(draft_data: posted_draft_data(@submission, sub_program).to_h)
-      else
-        notice = 'Submission updated.'
-        save_edit(sub_program)
-      end
-    end
-    return render_failed_edit unless saved
-
-    redirect_to vacancy_submission_path(@submission), notice: notice
-  end
-
-  def render_failed_edit
-    load_form_data(@submission)
-    render :edit, status: :unprocessable_entity
-  end
-
-  # Runs under the edit lock, so the stored form data merged here is current.
-  def save_edit(sub_program)
-    draft_data = posted_draft_data(@submission, sub_program).to_h
-    changed_sections = detect_changed_sections(@submission.draft_data, draft_data)
-
-    @submission.enforce_required_housing_attributes = true
-    saved = @submission.update(draft_data: draft_data)
-    if saved && changed_sections.any?
-      @submission.vacancy_submission_notes.create!(
-        user: current_user,
-        note_type: 'status_change',
-        body: "Updated: #{changed_sections.join(', ')}.",
-      )
-    end
-    saved
+    @submission.save_edit!(user: current_user, draft_data: posted_draft_data(@submission, sub_program))
+    redirect_to vacancy_submission_path(@submission), notice: (@submission.draft? ? 'Draft saved.' : 'Submission updated.')
   end
 
   def posted_draft_data(submission, sub_program)
@@ -320,29 +283,6 @@ class VacancySubmissionsController < ApplicationController
   # Puts the typed notes on the record for a re-render that saves nothing.
   def assign_posted_entries(submission)
     submission.notes = submission_params[:notes]
-  end
-
-  def detect_changed_sections(old_data, new_data)
-    sections = []
-    sections << 'Program' if old_data['program_id'] != new_data['program_id']
-    sections << 'Sub-Program' if old_data['sub_program_id'] != new_data['sub_program_id']
-    sections << 'Unit Type' if old_data['is_voucher'] != new_data['is_voucher']
-    sections << 'Vacancy' if comparable_units(old_data) != comparable_units(new_data)
-    sections << 'Required Documents' if old_data['required_document_names'] != new_data['required_document_names']
-    sections << 'Notes' if old_data['notes'] != new_data['notes']
-    sections
-  end
-
-  # The form posts housing attribute pairs in catalog display order, which changes when an admin
-  # re-sorts groups, attributes or values, so pair order is not part of a unit's contents.
-  # Voucher units are compared without housing attributes because saving drops them.
-  def comparable_units(data)
-    Array(data['units']).map do |unit|
-      next unit unless unit.is_a?(Hash)
-      next unit.except('housing_attributes') if data['is_voucher']
-
-      unit.merge('housing_attributes' => Array(unit['housing_attributes']).sort_by { |pair| [pair['definition_id'].to_i, pair['definition_value_id'].to_i, pair['text_value'].to_s] })
-    end
   end
 
   def visible_submissions

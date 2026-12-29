@@ -2157,7 +2157,7 @@ RSpec.describe VacancySubmission, type: :model do
         'archive' => ->(vs, user) { vs.archive!(user: user) },
         'restore' => ->(vs, user) { vs.unarchive!(user: user) },
         'delete' => ->(vs, user) { vs.delete_submission!(user: user, seen_state: 'not_approved') },
-        'edit' => ->(vs, _user) { vs.with_edit_lock { vs.update_columns(status: 'active') } },
+        'edit' => ->(vs, user) { vs.save_edit!(user: user, draft_data: vs.draft_data) },
       }.each do |name, action|
         it "refuses to #{name} a submission deleted since" do
           # Each action gets a status it would accept, so only the deletion can refuse it.
@@ -2246,6 +2246,124 @@ RSpec.describe VacancySubmission, type: :model do
 
     it 'labels the archived status' do
       expect(build(:vacancy_submission, :archived).status_display).to eq('Archived')
+    end
+  end
+
+  describe '#save_edit!' do
+    let(:author) { create(:user) }
+    let(:building) { create(:building) }
+    let(:requirement) { { 'rule_id' => '7', 'positive' => 'true', 'variable' => '1' } }
+    let(:unit) { { **unit_details, 'uid' => 'u1', 'building_id' => building.id.to_s, 'unit_number' => '1A', 'requirements' => [] } }
+
+    def record_with(*traits)
+      record = create(:vacancy_submission, *traits, user: author, the_program: program, the_sub_program: sub_program)
+      record.update!(draft_data: record.draft_data.merge('units' => [unit], 'required_document_names' => []))
+      record
+    end
+
+    def reload_of(record)
+      described_class.find(record.id)
+    end
+
+    def note_rows(record)
+      record.vacancy_submission_notes.reload.map { |note| [note.note_type, note.body, note.user] }
+    end
+
+    def save_elsewhere(record, **changes)
+      newer = reload_of(record)
+      newer.update!(draft_data: newer.draft_data.merge('units' => [unit.merge(changes.stringify_keys)]))
+    end
+
+    def posted(record, **fields)
+      VacancySubmissions::DraftData.new(
+        params: ActionController::Parameters.new(fields.deep_stringify_keys).permit!,
+        submission: record,
+        sub_program: sub_program,
+        can_assign_requirements: false,
+      )
+    end
+
+    it 'saves an incomplete draft and adds no note' do
+      draft = record_with(:draft)
+      data = draft.draft_data.merge('units' => [{ 'uid' => 'u1', 'unit_number' => '' }], 'notes' => 'Still typing')
+
+      draft.save_edit!(user: author, draft_data: data)
+
+      expect(reload_of(draft).draft_data).to eq(data)
+      expect(note_rows(draft)).to be_empty
+    end
+
+    it 'saves a new record as a draft' do
+      record = described_class.new(user: author, status: 'draft')
+      data = { 'program_id' => program.id, 'sub_program_id' => sub_program.id }
+
+      record.save_edit!(user: author, draft_data: data)
+
+      expect(reload_of(record).attributes.values_at('status', 'draft_data')).to eq(['draft', data])
+      expect(note_rows(record)).to be_empty
+    end
+
+    it 'adds a note naming the changed parts of a returned submission' do
+      returned = record_with(:changes_requested)
+      data = returned.draft_data.merge('units' => [unit.merge('unit_number' => '2B')], 'notes' => 'Moved')
+
+      returned.save_edit!(user: author, draft_data: data)
+
+      expect(reload_of(returned).draft_data).to eq(data)
+      expect(note_rows(returned)).to eq([['status_change', 'Updated: Vacancy, Notes.', author]])
+    end
+
+    it 'adds no note to a returned submission when nothing changed' do
+      returned = record_with(:changes_requested)
+
+      returned.save_edit!(user: author, draft_data: returned.draft_data.deep_dup)
+
+      expect(note_rows(returned)).to be_empty
+    end
+
+    it 'leaves the row and notes untouched when a returned submission would be invalid' do
+      returned = record_with(:changes_requested)
+      before = reload_of(returned).attributes
+      data = returned.draft_data.merge('units' => [unit.merge('unit_number' => '')])
+
+      expect { returned.save_edit!(user: author, draft_data: data) }.to raise_error(ActiveRecord::RecordInvalid)
+
+      expect(reload_of(returned).attributes).to eq(before)
+      expect(note_rows(returned)).to be_empty
+      expect(returned.units.sole['unit_number']).to eq('')
+    end
+
+    it 'requires the required housing attributes of a returned submission' do
+      returned = record_with(:changes_requested)
+      rent = create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rent')
+      create(:housing_attribute_required_rule, definition: rent, match_route_ids: [program.match_route_id])
+
+      expect { returned.save_edit!(user: author, draft_data: returned.draft_data) }.to raise_error(ActiveRecord::RecordInvalid)
+      expect(returned.errors.where(:units).map(&:message)).to eq(['Unit 1 Rent is required'])
+    end
+
+    { 'a draft' => [:draft, []], 'a returned submission' => [:changes_requested, ['Updated: Notes.']] }.each do |kind, (trait, notes)|
+      context "with a copy of #{kind} loaded before another save" do
+        let(:record) { record_with(trait) }
+        let!(:stale) { reload_of(record) }
+
+        it 'keeps the newer units when the section was not posted' do
+          save_elsewhere(record, unit_number: '3C')
+
+          stale.save_edit!(user: author, draft_data: posted(stale, notes: 'Later'))
+
+          expect(reload_of(record).units.pluck('unit_number')).to eq(['3C'])
+          expect(note_rows(record).map(&:second)).to eq(notes)
+        end
+
+        it 'keeps the newer requirements when posted by a user who cannot assign them' do
+          save_elsewhere(record, requirements: [requirement])
+
+          stale.save_edit!(user: author, draft_data: posted(stale, units_posted: '1', units: { '0' => unit.except('requirements') }))
+
+          expect(reload_of(record).units.sole['requirements']).to eq([requirement])
+        end
+      end
     end
   end
 
@@ -2454,7 +2572,7 @@ RSpec.describe VacancySubmission, type: :model do
       before { described_class.find(draft.id).submit!(user: author) }
 
       {
-        'save it' => ->(vs, _user) { vs.with_edit_lock { vs.update!(draft_data: vs.draft_data.merge('notes' => 'stale')) } },
+        'save it' => ->(vs, user) { vs.save_edit!(user: user, draft_data: vs.draft_data.merge('notes' => 'stale')) },
         'submit it again' => ->(vs, user) { vs.submit!(user: user) },
         'discard it' => ->(vs, user) { vs.discard!(user: user) },
       }.each do |action, run|
@@ -2466,6 +2584,16 @@ RSpec.describe VacancySubmission, type: :model do
           expect(draft.vacancy_submission_notes.reload.map(&:body)).to eq(['Initial submission.'])
         end
       end
+    end
+
+    it 'requires the required housing attributes to resubmit' do
+      returned = create(:vacancy_submission, :changes_requested, user: author, the_program: program, the_sub_program: sub_program)
+      rent = create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rent')
+      create(:housing_attribute_required_rule, definition: rent, match_route_ids: [program.match_route_id])
+
+      expect { returned.resubmit!(user: author) }.to raise_error(ActiveRecord::RecordInvalid)
+      expect(returned.errors.where(:units).map(&:message)).to eq(['Unit 1 Rent is required'])
+      expect(stored(returned)['status']).to eq('return_changes_requested')
     end
 
     it 'selects the row for update when it changes status' do
