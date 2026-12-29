@@ -573,6 +573,48 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
     end
   end
 
+  describe 'a program and sub-program that do not go together' do
+    let(:second_program) { create(:program, name: 'Harbor Housing') }
+    let(:second_sub_program) { create(:sub_program, program: second_program, program_type: 'Project-Based', building: building) }
+    let!(:second_permission) { assign_program(author, to: second_program) }
+    let(:mismatched) { { sub_program_id: second_sub_program.id, units: { '0' => complete_unit } } }
+
+    before { sign_in author }
+
+    it "refuses Save Draft on New of another program's sub-program" do
+      post vacancy_submissions_path, params: form_params('Save Draft', **mismatched)
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(field_errors('sub_program_id')).to include("can't be blank")
+      expect(VacancySubmission.with_deleted.count).to eq(0)
+    end
+
+    it "refuses a returned submission moved to another program's sub-program" do
+      returned = returned_submission
+      before = stored(returned)
+
+      patch vacancy_submission_path(returned), params: form_params('Save Draft', **mismatched)
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(field_errors('sub_program_id')).to include("can't be blank")
+      expect(stored(returned)).to eq(before)
+    end
+
+    it 'shows both errors on New when a sub-program is posted with no program' do
+      post vacancy_submissions_path, params: form_params('Save Draft', program_id: '')
+
+      expect(field_errors('program_id')).to include("can't be blank")
+      expect(field_errors('sub_program_id')).to include("can't be blank")
+    end
+
+    it 'shows both errors on Edit when a sub-program is posted with no program' do
+      patch vacancy_submission_path(returned_submission), params: form_params('Save Draft', program_id: '')
+
+      expect(field_errors('program_id')).to include("can't be blank")
+      expect(field_errors('sub_program_id')).to include("can't be blank")
+    end
+  end
+
   context 'when the author is also a reviewer' do
     let(:author) { user_with(can_add_vacancies: true, can_review_vacancies: true, can_view_opportunities: true, can_view_assigned_programs: true) }
     let!(:draft) { draft_with }

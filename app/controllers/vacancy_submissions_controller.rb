@@ -85,8 +85,9 @@ class VacancySubmissionsController < ApplicationController
     saving_draft = params[:commit] == SAVE_DRAFT
     return not_authorized! if saving_draft && !can_add_vacancies?
 
-    program = allowed_programs.find_by(id: submission_params[:program_id])
-    sub_program = program&.sub_programs&.find_by(id: submission_params[:sub_program_id])
+    choices = program_choices
+    program = choices.find_program(submission_params[:program_id])
+    sub_program = program && choices.find_sub_program(submission_params[:sub_program_id], program: program)
 
     unless program && sub_program
       @vacancy_submission = VacancySubmission.new(
@@ -117,8 +118,9 @@ class VacancySubmissionsController < ApplicationController
   # The stored status decides what a save means. The button only chooses whether a draft is
   # submitted, so a returned submission never becomes a draft.
   def update
-    program = allowed_programs(@submission).find_by(id: submission_params[:program_id])
-    sub_program = allowed_sub_programs(@submission).find_by(id: submission_params[:sub_program_id], program_id: program&.id)
+    choices = program_choices(@submission)
+    program = choices.find_program(submission_params[:program_id])
+    sub_program = program && choices.find_sub_program(submission_params[:sub_program_id], program: program)
 
     unless program && sub_program
       @program = Program.find_by(id: @submission.program_id)
@@ -154,7 +156,9 @@ class VacancySubmissionsController < ApplicationController
     else
       VacancySubmission.new
     end
-    sub_program = allowed_sub_programs(vacancy_submission).find(params[:sub_program_id])
+    sub_program = program_choices(vacancy_submission).find_sub_program(params[:sub_program_id])
+    raise ActiveRecord::RecordNotFound unless sub_program
+
     locals = config.call(sub_program, vacancy_submission)
     render partial: locals.delete(:partial), locals: locals
   end
@@ -289,20 +293,9 @@ class VacancySubmissionsController < ApplicationController
     VacancySubmission.visible_by(current_user)
   end
 
-  # A saved submission keeps its program and sub-program selectable even when
-  # the user has no access to that program.
-  def allowed_programs(submission = nil)
-    programs = Program.visible_or_editable_by(current_user)
-    return programs unless submission&.persisted?
-
-    programs.or(Program.where(id: submission.program_id))
-  end
-
-  def allowed_sub_programs(submission = nil)
-    sub_programs = SubProgram.where(program_id: Program.visible_or_editable_by(current_user).select(:id))
-    return sub_programs unless submission&.persisted?
-
-    sub_programs.or(SubProgram.where(id: submission.sub_program_id))
+  # Not memoized: the lists depend on the program and sub-program the submission holds when built.
+  def program_choices(submission = nil)
+    VacancySubmissions::ProgramChoices.new(user: current_user, submission: submission)
   end
 
   def require_can_submit_or_review_vacancies!
@@ -327,32 +320,16 @@ class VacancySubmissionsController < ApplicationController
   end
 
   def load_form_data(submission = nil)
-    @programs = allowed_programs(submission).order(:name).includes(:match_route)
-    sub_programs = allowed_sub_programs(submission).open
-    sub_programs = sub_programs.or(SubProgram.where(id: submission.sub_program_id)) if submission
-    sub_programs_by_program = sub_programs.order(:name).group_by(&:program_id)
-    @programs_data = @programs.map do |p|
-      {
-        id: p.id,
-        name: p.name,
-        resource_type: nil,
-        sub_programs: sub_programs_by_program.fetch(p.id, []).map do |sp|
-          {
-            id: sp.id,
-            name: sp.name.presence || '(unnamed)',
-            is_voucher: VacancySubmission.derive_is_voucher(sp),
-            program_type: sp.program_type,
-          }
-        end,
-      }
-    end
-    load_form_sections(submission)
+    choices = program_choices(submission)
+    @programs = choices.programs
+    @programs_data = choices.as_json_data
+    load_form_sections(choices, submission)
   end
 
   # These sections hold what the user typed, so the page renders them itself: a save sent
   # before the form's JavaScript requests them still posts those values.
-  def load_form_sections(submission)
-    @form_sub_program = allowed_sub_programs(submission).find_by(id: submission&.sub_program_id)
+  def load_form_sections(choices, submission)
+    @form_sub_program = choices.find_sub_program(submission&.sub_program_id)
     @form_sections = {}
     return unless @form_sub_program
 
