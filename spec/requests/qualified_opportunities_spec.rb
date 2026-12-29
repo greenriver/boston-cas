@@ -80,6 +80,38 @@ RSpec.describe 'Qualified opportunities', type: :request do
         expect(response).to redirect_to(match_path(match))
       end
 
+      context 'when another client has an unstarted match on the opportunity' do
+        let(:other_match) do
+          create(:client_opportunity_match, match_route: active_route, opportunity: active_route_opportunity, client: create(:client), active: true)
+        end
+
+        before(:each) { other_match.match_recommendation_dnd_staff_decision.initialize_decision!(send_notifications: false) }
+
+        def activate
+          patch client_qualified_opportunity_path(client, active_route_opportunity)
+        end
+
+        it 'cancels the other match, records who canceled it, and leaves only the new match active' do
+          active_route.update!(should_cancel_other_matches: true)
+
+          activate
+
+          expect(other_match.reload).to have_attributes(active: false, closed: true, closed_reason: 'canceled')
+          expect(other_match.decision_actions.pluck(:action, :contact_id, :decision_id)).
+            to eq([['canceled', user.contact.id, other_match.match_recommendation_dnd_staff_decision.id]])
+          expect(active_route_opportunity.reload.active_matches.map(&:client)).to eq([client])
+        end
+
+        it 'keeps the other match active on a route that does not cancel other matches' do
+          active_route.update!(should_cancel_other_matches: false)
+
+          activate
+
+          expect(other_match.reload).to have_attributes(active: true, closed: false)
+          expect(active_route_opportunity.reload.active_matches.map(&:client)).to contain_exactly(other_match.client, client)
+        end
+      end
+
       it 'refuses an opportunity on an inactive route' do
         expect do
           patch client_qualified_opportunity_path(client, inactive_route_opportunity)
