@@ -12,6 +12,7 @@ class QualifiedOpportunitiesController < ApplicationController
   before_action :require_this_clients_viewable!
   before_action :require_this_client_editable!, only: [:update]
   before_action :set_opportunity, only: [:update]
+  before_action :require_can_activate_match!, only: [:update]
 
   def index
     @client_active_opportunity_ids = @client.active_matches.
@@ -20,33 +21,51 @@ class QualifiedOpportunitiesController < ApplicationController
     @opportunities = opportunity_scope.select do |opportunity|
       opportunity.matches_client?(@client) && ! @client_active_opportunity_ids.include?(opportunity.id)
     end
+    @viewable_match_ids = ClientOpportunityMatch.active.accessible_by_user(current_user).
+      where(opportunity_id: @opportunities.map(&:id)).
+      pluck(:id).to_set
   end
 
   def update
-    match = nil
-    ClientOpportunityMatch.transaction do
-      unless @opportunity.match_route.allow_multiple_active_matches
-        @opportunity.active_matches.each do |active_match|
-          MatchEvents::DecisionAction.create(match_id: active_match.id, decision_id: active_match.current_decision.id, action: :canceled, contact_id: current_user.contact&.id)
-          active_match.poached!
-        end
-      end
+    # Locked so that simultaneous requests can't each activate a match for this client.
+    match = @opportunity.with_lock do
+      existing_match = @opportunity.active_matches.find_by(client_id: @client.id)
+      next existing_match if existing_match
+      next unless @opportunity.matches_client?(@client)
 
-      universe_state = {
-        requirements: @opportunity.requirements_for_archive,
-        services: @opportunity.services_for_archive,
-        opportunity: @opportunity.opportunity_details.opportunity_for_archive,
-        client: @client.prepare_for_archive,
-      }
-      match = @client.candidate_matches.create(
-        opportunity: @opportunity,
-        client: @client,
-        match_route: @opportunity.match_route,
-        universe_state: universe_state,
-      )
-      match.activate!(touch_referral_event: @opportunity.match_route.auto_initialize_event?, user: current_user)
+      cancel_other_matches unless @opportunity.match_route.allow_multiple_active_matches
+      activate_match
     end
-    redirect_to match_path match
+    return redirect_to(match_path(match)) if match
+
+    redirect_to(
+      client_qualified_opportunities_path(@client),
+      alert: "#{@client.full_name} no longer qualifies for vacancy #{@opportunity.id}. No matches were changed.",
+    )
+  end
+
+  private def cancel_other_matches
+    @opportunity.active_matches.each do |active_match|
+      MatchEvents::DecisionAction.create(match_id: active_match.id, decision_id: active_match.current_decision.id, action: :canceled, contact_id: current_user.contact&.id)
+      active_match.poached!
+    end
+  end
+
+  private def activate_match
+    universe_state = {
+      requirements: @opportunity.requirements_for_archive,
+      services: @opportunity.services_for_archive,
+      opportunity: @opportunity.opportunity_details.opportunity_for_archive,
+      client: @client.prepare_for_archive,
+    }
+    match = @client.candidate_matches.create(
+      opportunity: @opportunity,
+      client: @client,
+      match_route: @opportunity.match_route,
+      universe_state: universe_state,
+    )
+    match.activate!(touch_referral_event: @opportunity.match_route.auto_initialize_event?, user: current_user)
+    match
   end
 
   def set_client
@@ -73,5 +92,9 @@ class QualifiedOpportunitiesController < ApplicationController
 
   def require_this_client_editable!
     not_authorized! unless @client.editable_by?(current_user)
+  end
+
+  def require_can_activate_match!
+    not_authorized! unless @opportunity.match_activatable_by?(current_user)
   end
 end

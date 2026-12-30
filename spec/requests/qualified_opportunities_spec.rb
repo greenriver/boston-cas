@@ -35,8 +35,27 @@ RSpec.describe 'Qualified opportunities', type: :request do
 
   before(:each) { sign_in user }
 
-  context 'when the user can edit all clients' do
-    before(:each) { user.roles << create(:role, can_view_all_clients: true, can_edit_all_clients: true) }
+  def activate_link(opportunity)
+    %(href="#{client_qualified_opportunity_path(client, opportunity)}")
+  end
+
+  def activate_confirmation(opportunity)
+    Nokogiri::HTML(response.body).at_css(%(a[#{activate_link(opportunity)}]))['data-confirm']
+  end
+
+  # Two active matches on one vacancy: the first is past its first step, the second is not.
+  def create_other_matches
+    advanced, unstarted = Array.new(2) do
+      create(:client_opportunity_match, match_route: active_route, opportunity: active_route_opportunity, client: create(:client, first_name: 'Zelda', last_name: 'Quimby'), active: true)
+    end
+    advanced.match_recommendation_dnd_staff_decision.update_columns(status: 'accepted')
+    advanced.match_recommendation_shelter_agency_decision.initialize_decision!(send_notifications: false)
+    unstarted.match_recommendation_dnd_staff_decision.initialize_decision!(send_notifications: false)
+    [advanced, unstarted]
+  end
+
+  context 'when the user can edit all clients and activate matches' do
+    before(:each) { user.roles << create(:role, can_view_all_clients: true, can_edit_all_clients: true, can_activate_matches: true) }
 
     describe 'GET index' do
       it 'lists opportunities on active routes and omits those on inactive routes' do
@@ -45,6 +64,74 @@ RSpec.describe 'Qualified opportunities', type: :request do
         expect(response).to have_http_status(:ok)
         expect(response.body).to include(opportunity_link(active_route_opportunity))
         expect(response.body).not_to include(opportunity_link(inactive_route_opportunity))
+      end
+
+      it 'offers activation only for vacancies whose voucher is available' do
+        unavailable_opportunity = create(
+          :opportunity,
+          voucher: create(:voucher, available: false, sub_program: create(:sub_program, program: create(:program, match_route: active_route))),
+        )
+
+        get client_qualified_opportunities_path(client_id: client.id)
+
+        expect(response.body).to include(activate_link(active_route_opportunity))
+        expect(response.body).to include(opportunity_link(unavailable_opportunity))
+        expect(response.body).not_to include(activate_link(unavailable_opportunity))
+      end
+
+      it 'activates without a confirmation when the vacancy has no active match' do
+        get client_qualified_opportunities_path(client_id: client.id)
+
+        expect(activate_confirmation(active_route_opportunity)).to be_nil
+      end
+
+      context 'when the vacancy has other active matches' do
+        let!(:other_matches) { create_other_matches }
+        let(:match_labels) do
+          advanced, unstarted = other_matches
+          [
+            "Match ID: #{advanced.id} (#{advanced.match_recommendation_shelter_agency_decision.step_name})",
+            "Match ID: #{unstarted.id} (#{unstarted.match_recommendation_dnd_staff_decision.step_name})",
+          ]
+        end
+
+        def listed_matches
+          parsed_table.css('.qualified-opportunity__match').map { |node| node.text.squish }
+        end
+
+        it 'lists each match with its current step and without the client name' do
+          get client_qualified_opportunities_path(client_id: client.id)
+
+          expect(listed_matches).to match_array(match_labels)
+          expect(response.body).not_to match(/Zelda|Quimby/)
+        end
+
+        it 'links only the matches the user can open' do
+          opened, unopened = other_matches
+          opened.shelter_agency_contacts << user.contact
+
+          get client_qualified_opportunities_path(client_id: client.id)
+
+          expect(response.body).to include(%(href="#{match_path(opened)}"))
+          expect(response.body).not_to include(%(href="#{match_path(unopened)}"))
+        end
+
+        it 'confirms which matches will be canceled when the route allows a single active match' do
+          active_route.update!(allow_multiple_active_matches: false)
+
+          get client_qualified_opportunities_path(client_id: client.id)
+
+          expect(activate_confirmation(active_route_opportunity)).to include('will be canceled', *match_labels)
+        end
+
+        it 'activates without a confirmation when the route allows multiple active matches' do
+          active_route.update!(allow_multiple_active_matches: true)
+
+          get client_qualified_opportunities_path(client_id: client.id)
+
+          expect(listed_matches).to match_array(match_labels)
+          expect(activate_confirmation(active_route_opportunity)).to be_nil
+        end
       end
 
       it 'omits the match route column when only one route is active' do
@@ -137,6 +224,33 @@ RSpec.describe 'Qualified opportunities', type: :request do
         end
       end
 
+      [true, false].each do |allow_multiple|
+        it "opens the client's existing match when submitted again with allow_multiple_active_matches #{allow_multiple}" do
+          active_route.update!(allow_multiple_active_matches: allow_multiple)
+          patch client_qualified_opportunity_path(client, active_route_opportunity)
+          match = ClientOpportunityMatch.find_by!(client: client, opportunity: active_route_opportunity)
+
+          patch client_qualified_opportunity_path(client, active_route_opportunity)
+
+          expect(response).to redirect_to(match_path(match))
+          expect(ClientOpportunityMatch.where(client: client, opportunity: active_route_opportunity)).to contain_exactly(match)
+          expect(match.reload).to have_attributes(active: true, closed: false)
+        end
+      end
+
+      it "keeps the vacancy's active matches when the client no longer qualifies" do
+        active_route.update!(allow_multiple_active_matches: false)
+        other_matches = create_other_matches
+        RejectedMatch.create!(client_id: client.id, opportunity_id: active_route_opportunity.id)
+
+        patch client_qualified_opportunity_path(client, active_route_opportunity)
+
+        expect(response).to redirect_to(client_qualified_opportunities_path(client))
+        expect(flash[:alert]).to eq("#{client.full_name} no longer qualifies for vacancy #{active_route_opportunity.id}. No matches were changed.")
+        expect(active_route_opportunity.reload.active_matches).to match_array(other_matches)
+        expect(ClientOpportunityMatch.where(client: client)).to be_empty
+      end
+
       it 'refuses an opportunity on an inactive route' do
         expect do
           patch client_qualified_opportunity_path(client, inactive_route_opportunity)
@@ -147,8 +261,32 @@ RSpec.describe 'Qualified opportunities', type: :request do
     end
   end
 
-  context 'when the user can view but not edit clients' do
-    before(:each) { user.roles << create(:role, can_view_all_clients: true) }
+  context 'when the user can edit all clients but not activate matches' do
+    before(:each) { user.roles << create(:role, can_view_all_clients: true, can_edit_all_clients: true) }
+
+    it 'lists the vacancy without offering activation' do
+      get client_qualified_opportunities_path(client_id: client.id)
+
+      expect(response.body).to include(opportunity_link(active_route_opportunity))
+      expect(response.body).not_to include(activate_link(active_route_opportunity))
+    end
+
+    it "refuses to create a match and keeps the vacancy's active match" do
+      active_route.update!(allow_multiple_active_matches: false)
+      other_match = create(:client_opportunity_match, match_route: active_route, opportunity: active_route_opportunity, client: create(:client), active: true)
+      other_match.match_recommendation_dnd_staff_decision.initialize_decision!(send_notifications: false)
+
+      expect do
+        patch client_qualified_opportunity_path(client, active_route_opportunity)
+      end.not_to(change { ClientOpportunityMatch.where(client: client).count })
+
+      expect(response).to redirect_to(root_path)
+      expect(other_match.reload).to have_attributes(active: true, closed: false)
+    end
+  end
+
+  context 'when the user can activate matches and view but not edit clients' do
+    before(:each) { user.roles << create(:role, can_view_all_clients: true, can_activate_matches: true) }
 
     it 'refuses to create a match' do
       expect do
