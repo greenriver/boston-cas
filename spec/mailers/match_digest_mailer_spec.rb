@@ -172,8 +172,8 @@ RSpec.describe MatchDigestMailer, type: :mailer do
 
   describe '#digest' do
     before do
+      allow(ENV).to receive(:[]).and_call_original
       allow(ENV).to receive(:[]).with('FQDN').and_return('example.com')
-      allow(I18n).to receive(:t).with('date.formats.default').and_return('%m/%d/%Y')
 
       # Mock the contact's matches relationship
       matches_relation = double('matches_relation')
