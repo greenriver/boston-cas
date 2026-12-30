@@ -13,7 +13,7 @@ module QualifiedOpportunitiesHelper
 
   # Links only when the match page would open for this user.
   def link_to_viewable_match(match, label)
-    viewable = @viewable_match_ids.include?(match.id) && (can_reject_matches? || match.on_or_after_first_client_step?)
+    viewable = current_contact.present? && @viewable_match_ids.include?(match.id) && (can_reject_matches? || match.on_or_after_first_client_step?)
     link_to_if viewable, label, match_path(match)
   end
 

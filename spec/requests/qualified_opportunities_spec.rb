@@ -399,7 +399,7 @@ RSpec.describe 'Qualified opportunities', type: :request do
   context 'when the user has no contact record' do
     let(:user) { create(:user, contact: nil) }
 
-    before(:each) { user.roles << create(:role, can_view_all_clients: true) }
+    before(:each) { user.roles << create(:role, can_view_all_clients: true, can_view_all_matches: true, can_reject_matches: true) }
 
     it "lists the vacancy's other matches without linking to them" do
       other_matches = create_other_matches
