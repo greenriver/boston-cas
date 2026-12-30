@@ -80,6 +80,7 @@ Hack on your version as you see fit and if you have questions or want to contibu
 The JavaScript tests are in `spec/javascript`. To run them in the development container:
 
 ```bash
+docker compose run --rm --no-deps spec yarn install --frozen-lockfile
 docker compose run --rm --no-deps spec yarn test
 ```
 

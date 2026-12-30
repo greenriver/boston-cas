@@ -17,6 +17,7 @@ const permissionField = (roleId, permission, granted) => `
     <input name="${fieldName(roleId, permission)}" type="hidden" value="0">
     <div class="c-checkbox d-flex">
       <input id="${permission}_${roleId}" name="${fieldName(roleId, permission)}" type="checkbox" value="1" ${granted.includes(fieldName(roleId, permission)) ? 'checked' : ''} data-role-manager-target="individualPermission" data-role-manager-role-value="${roleId}" data-role-manager-permission-value="${permission}" data-action="role-manager#updateState">
+      <label class="w-100" for="${permission}_${roleId}">${permission.replaceAll('_', ' ')}</label>
     </div>
     <div class="input-status"></div>
   </div>
@@ -137,5 +138,29 @@ describe('role columns', () => {
 
     expect(shownRoles()).toEqual([2, 3, 4])
     expect(checkedToggles()).toEqual([2, 3, 4])
+  })
+})
+
+describe('searching permissions', () => {
+  const searchInput = () => document.querySelector('[data-role-manager-target="searchInput"]')
+  const shownPermissions = (roleId) => permissions.filter((permission) => !checkbox(roleId, permission).closest('.form-check').classList.contains('hide'))
+
+  it('shows only the permissions that match', async () => {
+    await mountRoles()
+    expect(shownPermissions(1)).toEqual(permissions)
+
+    searchInput().value = 'Edit all'
+    searchInput().dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }))
+
+    expect(shownPermissions(1)).toEqual(['can_edit_all_clients'])
+  })
+
+  it('does not submit the form on Enter', async () => {
+    await mountRoles()
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+
+    searchInput().dispatchEvent(enter)
+
+    expect(enter.defaultPrevented).toBe(true)
   })
 })
