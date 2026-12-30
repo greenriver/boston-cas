@@ -213,6 +213,8 @@ RUN rm -rf tmp/* \
   && mkdir -p app/assets/stylesheets/theme/styles \
   && touch app/assets/stylesheets/theme/styles/_variables.scss \
   && NODE_ENV=production RAILS_ENV=production ./bin/rake assets:precompile \
+  && { test ! -e node_modules/vitest && test ! -e node_modules/yarn-deduplicate \
+    || { echo 'Dev packages are installed in the production image' >&2; false; }; } \
   && rm -rf tmp/* \
   && mkdir tmp/pids
 
