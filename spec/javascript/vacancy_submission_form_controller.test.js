@@ -14,8 +14,9 @@ const programs = [
 
 const attribute = (value) => JSON.stringify(value).replace(/&/g, '&amp;').replace(/'/g, '&#39;')
 
-const mountForm = (containers = '') => mountController('vacancy-submission-form', VacancySubmissionForm, `
-  <form data-controller="vacancy-submission-form" data-vacancy-submission-form-programs-value='${attribute(programs)}'>
+// The ids are 0 for a new submission with nothing chosen.
+const mountForm = (containers = '', { programId = 0, subProgramId = 0, submissionId = 0 } = {}) => mountController('vacancy-submission-form', VacancySubmissionForm, `
+  <form data-controller="vacancy-submission-form" data-vacancy-submission-form-programs-value='${attribute(programs)}' data-vacancy-submission-form-initial-program-value="${programId}" data-vacancy-submission-form-initial-sub-program-value="${subProgramId}" data-vacancy-submission-form-vacancy-submission-id-value="${submissionId}">
     <select data-vacancy-submission-form-target="programSelect">
       <option value="">Select a program</option>
       <option value="1">Program</option>
@@ -85,6 +86,35 @@ describe('section loading', () => {
     return requests
   }
 
+  it('posts the CSRF token and loads the matching section into each container', async () => {
+    const sections = { route: 'route', requirements: 'requirements', documents: 'required_documents', vacancy: 'vacancy' }
+    const containers = Object.keys(sections).map((name) => `<div data-vacancy-submission-form-target="${name}Container"></div>`)
+    await mountForm(`<meta name="csrf-token" content="token">${containers.join('')}`)
+
+    choose('programSelect', '1')
+    requests.forEach((r) => r.respond(new URL(r.url, 'http://test').searchParams.get('section')))
+    await settle()
+
+    for (const [name, section] of Object.entries(sections)) {
+      expect(target(`${name}Container`).textContent).toBe(section)
+    }
+    for (const { options } of requests) {
+      expect(options.method).toBe('POST')
+      expect(options.headers['X-CSRF-Token']).toBe('token')
+    }
+  })
+
+  it('shows the placeholder and ignores the pending response when the program is cleared', async () => {
+    await mountRequirements()
+
+    choose('programSelect', '')
+    requests[0].respond('<p>late</p>')
+    await settle()
+
+    expect(target('requirementsContainer').textContent).toBe('Select a sub-program to see inherited requirements.')
+    expect(requests).toHaveLength(1)
+  })
+
   it('keeps the newer response when an older one arrives after it', async () => {
     const [older, newer] = await requestTwice()
 
@@ -119,6 +149,27 @@ describe('section loading', () => {
 })
 
 describe('forwarded unit data', () => {
+  it('sends it once on page load, for the saved sub-program', async () => {
+    const forward = { units: [{ name: 'Unit A' }] }
+
+    await mountForm(
+      `<div data-vacancy-submission-form-target="vacancyContainer" data-forward-params='${attribute(forward)}'></div>`,
+      { programId: 1, subProgramId: 12, submissionId: 5 },
+    )
+
+    expect(target('subProgramSelect').value).toBe('12')
+    expect(requests).toHaveLength(1)
+    expect(Object.fromEntries(new URL(requests[0].url, 'http://test').searchParams)).toEqual({
+      sub_program_id: '12', section: 'vacancy', vacancy_submission_id: '5',
+    })
+    expect([...requests[0].options.body]).toEqual([['units[0][name]', 'Unit A']])
+
+    choose('subProgramSelect', '11')
+
+    expect(requests).toHaveLength(2)
+    expect([...requests[1].options.body]).toEqual([])
+  })
+
   it('posts nested values, dropping blank scalars and empty arrays but keeping blank array entries', async () => {
     const forward = {
       units: [
@@ -187,6 +238,31 @@ describe('unit errors', () => {
     expect(first.textContent).toBe('')
     expect(second.querySelector('.alert').textContent).toBe(message)
     expect(second.querySelector('em')).toBeNull()
+  })
+
+  it('shows one message per field, on the visible control of a multi-select requirement', async () => {
+    const name = 'vacancy_submission[units][0][name]'
+    const variable = 'vacancy_submission[units][0][requirements_attributes][0][variable]'
+
+    await loadUnits(
+      [
+        { message: 'Unit 1 name is blank', unit_index: 0, field: 'name', field_message: 'is blank' },
+        { message: 'Unit 1 rule needs a value', unit_index: 0, field: 'requirements_attributes[0][variable]', field_message: 'needs a value' },
+      ],
+      `<div data-unit-entry>
+        <div><input name="${name}" required value=""></div>
+        <div data-req-entry>
+          <select multiple required data-req-multi-display></select>
+          <span class="select2-container"></span>
+          <input type="hidden" name="${variable}" value="">
+        </div>
+      </div>`,
+    )
+
+    const widget = container().querySelector('.select2-container')
+    expect(widget.classList).toContain('is-invalid')
+    expect(widget.nextElementSibling.textContent).toBe('needs a value')
+    expect([...container().querySelectorAll('.invalid-feedback')].map((el) => el.textContent)).toEqual(['is blank', 'needs a value'])
   })
 
   const requiredFields = `
