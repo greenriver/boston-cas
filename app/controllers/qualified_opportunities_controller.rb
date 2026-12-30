@@ -7,6 +7,8 @@
 # frozen_string_literal: true
 
 class QualifiedOpportunitiesController < ApplicationController
+  include ConfirmedMatchCancellation
+
   before_action :authenticate_user!
   before_action :set_client
   before_action :require_this_clients_viewable!
@@ -35,9 +37,14 @@ class QualifiedOpportunitiesController < ApplicationController
       # The before_action's check can be out of date by the time the lock is granted.
       next unless @opportunity.match_activatable_by?(current_user) && client_qualifies_for?(@opportunity)
 
-      cancel_other_matches unless @opportunity.match_route.allow_multiple_active_matches
+      unless @opportunity.match_route.allow_multiple_active_matches
+        next redirect_for_changed_matches(client_qualified_opportunities_path(@client)) if unconfirmed_active_matches?
+
+        cancel_other_matches
+      end
       activate_match
     end
+    return if performed?
     return redirect_to(match_path(match)) if match
 
     redirect_to(

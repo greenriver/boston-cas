@@ -2,14 +2,16 @@
   - match_warning = "Activating this match will cancel all other active matches for #{@exporter.client_name(client)} on the #{@opportunity.match_route.title}."
 - else
   - match_warning = ''
-- active_client = @opportunity.active_matches.first&.client
-- if active_client.present?
+- active_matches = @opportunity.active_matches.to_a
+- active_clients = active_matches.filter_map(&:client)
+- if active_clients.any?
+  - active_client_names = active_clients.map { |active_client| @exporter.client_name(active_client) }.to_sentence
   - text = 'Activate Match Canceling Current'
   - if match_warning.present?
-    - match_warning += " In addition, it will cancel the current match involving #{@exporter.client_name(active_client)}."
+    - match_warning += " In addition, it will cancel the current #{'match'.pluralize(active_clients.size)} involving #{active_client_names}."
   - else
-    - match_warning = "Activating this match will cancel the current match involving #{@exporter.client_name(active_client)}."
+    - match_warning = "Activating this match will cancel the current #{'match'.pluralize(active_clients.size)} involving #{active_client_names}."
 - else
   - text = 'Activate Match'
 
-%td.text-center= link_to text, opportunity_match_path(@opportunity, client), class: 'btn btn-light mb-2', method: :patch, data: {confirm: match_warning}
+%td.text-center= link_to text, opportunity_match_path(@opportunity, client, confirmed_match_ids: active_matches.map(&:id)), class: 'btn btn-light mb-2', method: :patch, data: {confirm: match_warning}

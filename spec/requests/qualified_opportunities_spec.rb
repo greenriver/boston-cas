@@ -40,7 +40,11 @@ RSpec.describe 'Qualified opportunities', type: :request do
   end
 
   def activate_confirmation(opportunity)
-    Nokogiri::HTML(response.body).at_css(%(a[#{activate_link(opportunity)}]))['data-confirm']
+    activate_button(opportunity)['data-confirm']
+  end
+
+  def activate_button(opportunity)
+    Nokogiri::HTML(response.body).at_css(%(a[href^="#{client_qualified_opportunity_path(client, opportunity)}"]))
   end
 
   # Two active matches on one vacancy: the first is past its first step, the second is not.
@@ -218,8 +222,8 @@ RSpec.describe 'Qualified opportunities', type: :request do
 
         before(:each) { other_match.match_recommendation_dnd_staff_decision.initialize_decision!(send_notifications: false) }
 
-        def activate
-          patch client_qualified_opportunity_path(client, active_route_opportunity)
+        def activate(confirmed_match_ids: [other_match.id])
+          patch client_qualified_opportunity_path(client, active_route_opportunity, confirmed_match_ids: confirmed_match_ids)
         end
 
         context 'when the route allows a single active match' do
@@ -231,6 +235,41 @@ RSpec.describe 'Qualified opportunities', type: :request do
             expect(other_match.reload).to have_attributes(active: false, closed: true, closed_reason: 'canceled')
             expect(other_match.decision_actions.pluck(:action, :contact_id, :decision_id)).
               to eq([['canceled', user.contact.id, other_match.match_recommendation_dnd_staff_decision.id]])
+            expect(active_route_opportunity.reload.active_matches.map(&:client)).to eq([client])
+          end
+
+          it 'cancels the matches named in the confirmation when the link on the page is followed' do
+            get client_qualified_opportunities_path(client_id: client.id)
+            patch activate_button(active_route_opportunity)['href']
+
+            expect(other_match.reload).to have_attributes(active: false, closed_reason: 'canceled')
+            expect(active_route_opportunity.reload.active_matches.map(&:client)).to eq([client])
+          end
+
+          it 'changes nothing when an active match was not in the confirmation' do
+            confirmed_match = create(:client_opportunity_match, match_route: active_route, opportunity: active_route_opportunity, active: true)
+            confirmed_match.match_recommendation_dnd_staff_decision.initialize_decision!(send_notifications: false)
+
+            activate(confirmed_match_ids: [confirmed_match.id])
+
+            expect(response).to redirect_to(client_qualified_opportunities_path(client))
+            expect(flash[:alert]).to eq("The active matches on vacancy #{active_route_opportunity.id} have changed. No matches were changed.")
+            expect(active_route_opportunity.reload.active_matches).to contain_exactly(other_match, confirmed_match)
+            expect(ClientOpportunityMatch.where(client: client)).to be_empty
+          end
+
+          it 'changes nothing when a match was activated after the page showed none' do
+            activate(confirmed_match_ids: nil)
+
+            expect(response).to redirect_to(client_qualified_opportunities_path(client))
+            expect(active_route_opportunity.reload.active_matches).to contain_exactly(other_match)
+          end
+
+          it 'activates the client when a confirmed match has since closed' do
+            closed_match = create(:client_opportunity_match, match_route: active_route, opportunity: active_route_opportunity, active: false, closed: true, closed_reason: 'canceled')
+
+            activate(confirmed_match_ids: [other_match.id, closed_match.id])
+
             expect(active_route_opportunity.reload.active_matches.map(&:client)).to eq([client])
           end
 
@@ -259,7 +298,7 @@ RSpec.describe 'Qualified opportunities', type: :request do
           end
 
           it 'keeps both the unstarted and the advanced match active' do
-            activate
+            activate(confirmed_match_ids: nil)
 
             expect(active_route_opportunity.reload.active_matches.map(&:client)).
               to contain_exactly(other_match.client, advanced_match.client, client)

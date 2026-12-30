@@ -156,12 +156,37 @@ RSpec.describe 'Match activation is limited to the eligible client list', type: 
       expect(ClientOpportunityMatch.where(client: eligible_client, opportunity: opportunity).count).to eq(1)
     end
 
+    def activate_button(client)
+      Nokogiri::HTML(response.body).at_css(%(a[data-method="patch"][href^="#{opportunity_match_path(opportunity, client.id)}"]))
+    end
+
     it 'cancels the current active match and activates the requested eligible client' do
       match.activate!
-      patch opportunity_match_path(opportunity, other_eligible_client.id)
+      get opportunity_matches_path(opportunity)
+      patch activate_button(other_eligible_client)['href']
 
       expect(match.reload.closed_reason).to eq('canceled')
       expect(ClientOpportunityMatch.find_by(client: other_eligible_client, opportunity: opportunity)&.active).to eq(true)
+    end
+
+    it 'names every active match that will be canceled in the activate warning' do
+      match.activate!
+      second_match = create(:client_opportunity_match, opportunity: opportunity, match_route: route, active: true)
+      get opportunity_matches_path(opportunity)
+
+      expect(activate_button(other_eligible_client)['data-confirm']).
+        to include("(name withheld — #{match.id})", "(name withheld — #{second_match.id})")
+    end
+
+    it 'changes nothing when a match was activated after the page showed none' do
+      while_waiting_for_the_lock { match.activate! }
+
+      patch opportunity_match_path(opportunity, other_eligible_client.id)
+
+      expect(response).to redirect_to(opportunity_matches_path(opportunity))
+      expect(flash[:alert]).to eq("The active matches on vacancy #{opportunity.id} have changed. No matches were changed.")
+      expect(opportunity.reload.active_matches).to contain_exactly(match)
+      expect(ClientOpportunityMatch.where(client: other_eligible_client)).to be_empty
     end
 
     it 'refuses the client when another request activated the same client first' do
@@ -193,7 +218,9 @@ RSpec.describe 'Match activation is limited to the eligible client list', type: 
       allow_any_instance_of(MatchDecisions::MatchRecommendationDndStaff).
         to receive(:initialize_decision!).and_raise('activation failed')
 
-      expect { patch opportunity_match_path(opportunity, other_eligible_client.id) }.to raise_error('activation failed')
+      expect do
+        patch opportunity_match_path(opportunity, other_eligible_client.id, confirmed_match_ids: [match.id])
+      end.to raise_error('activation failed')
 
       expect(match.reload).to have_attributes(active: true, closed: false, closed_reason: nil)
       expect(match.decision_actions.count).to eq(0)
