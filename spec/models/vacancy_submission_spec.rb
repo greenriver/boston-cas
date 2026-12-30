@@ -1347,6 +1347,16 @@ RSpec.describe VacancySubmission, type: :model do
         expect(VacancySubmissionNote.last.note_type).to eq('status_change')
       end
 
+      it 'refuses a closed sub-program, creating no voucher, unit or note' do
+        SubProgram.find(submission.sub_program_id).update!(closed: true)
+        counts = -> { [Voucher.count, Unit.count, VacancySubmissionNote.count] }
+
+        expect do
+          expect { submission.approve!(user: user) }.to raise_error(ActiveRecord::RecordInvalid, /Sub program is closed/)
+        end.not_to(change { counts.call })
+        expect(submission.reload.status).to eq('awaiting_approval')
+      end
+
       context 'for a Tenant-Based (voucher) submission' do
         let!(:rule) { create(:homeless) }
         let(:voucher_submission) do
@@ -1994,6 +2004,15 @@ RSpec.describe VacancySubmission, type: :model do
 
       it 'creates a status_change note' do
         expect { submission.resubmit!(user: user) }.to change(VacancySubmissionNote, :count).by(1)
+      end
+
+      it 'refuses a closed sub-program, adding no note' do
+        SubProgram.find(submission.sub_program_id).update!(closed: true)
+
+        expect do
+          expect { submission.resubmit!(user: user) }.to raise_error(ActiveRecord::RecordInvalid, /Sub program is closed/)
+        end.not_to change(VacancySubmissionNote, :count)
+        expect(submission.reload.status).to eq('return_changes_requested')
       end
     end
   end

@@ -444,6 +444,11 @@ class VacancySubmission < ApplicationRecord
 
   def resubmit!(user:)
     transition!(:resubmit) do
+      if SubProgram.closed.exists?(id: sub_program_id)
+        errors.add(:sub_program_id, 'is closed')
+        raise ActiveRecord::RecordInvalid.new(self)
+      end
+
       self.enforce_required_housing_attributes = true
       update!(status: 'awaiting_approval')
       add_status_note!(user, 'Resubmitted for review.')
