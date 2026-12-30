@@ -53,20 +53,24 @@ class OpportunityMatchesController < ApplicationController
 
     client_ids_to_activate = params[:checkboxes]&.select { |_key, value| value == '1' }&.keys&.map(&:to_i)
 
-    eligible_client_ids(client_ids_to_activate || []).each do |client_id|
-      match = ClientOpportunityMatch.where(client_id: client_id, opportunity_id: @opportunity, closed: false).
-        first_or_create(create_match_attributes(client_id))
-      match.activate!(touch_referral_event: @opportunity.match_route.auto_initialize_event?, user: current_user)
+    # Eligibility is checked under the lock so that simultaneous requests can't activate the same client twice.
+    @opportunity.with_lock do
+      eligible_client_ids(client_ids_to_activate || []).each do |client_id|
+        match = ClientOpportunityMatch.where(client_id: client_id, opportunity_id: @opportunity, closed: false).
+          first_or_create(create_match_attributes(client_id))
+        match.activate!(touch_referral_event: @opportunity.match_route.auto_initialize_event?, user: current_user)
+      end
     end
     redirect_to opportunity_matches_path(@opportunity)
   end
 
   def update
     client_id = params[:id].to_i
-    return not_authorized! unless eligible_client_ids([client_id]).include?(client_id)
 
-    match = nil
-    ClientOpportunityMatch.transaction do
+    # Eligibility is checked under the lock so that simultaneous requests can't each leave a match active.
+    match = @opportunity.with_lock do
+      next unless eligible_client_ids([client_id]).include?(client_id)
+
       unless @opportunity.match_route.allow_multiple_active_matches
         @opportunity.active_matches.each do |active_match|
           MatchEvents::DecisionAction.create(match_id: active_match.id, decision_id: active_match.current_decision.id, action: :canceled, contact_id: current_user.contact&.id)
@@ -74,10 +78,12 @@ class OpportunityMatchesController < ApplicationController
         end
       end
 
-      match = ClientOpportunityMatch.create(create_match_attributes(client_id))
-
-      match.activate!(touch_referral_event: @opportunity.match_route.auto_initialize_event?, user: current_user)
+      new_match = ClientOpportunityMatch.create(create_match_attributes(client_id))
+      new_match.activate!(touch_referral_event: @opportunity.match_route.auto_initialize_event?, user: current_user)
+      new_match
     end
+    return not_authorized! unless match
+
     redirect_to match_path match
   end
 

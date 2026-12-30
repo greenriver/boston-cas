@@ -302,7 +302,7 @@ class ClientOpportunityMatch < ApplicationRecord
 
     # Allow logged-in users to see any match they are a contact on, and the ones they are granted via program visibility
     # Subqueries rather than plucked ids, so the scope's SQL stays small
-    where(id: ClientOpportunityMatchContact.where(contact_id: user.contact.id).select(:match_id)).
+    where(id: ClientOpportunityMatchContact.where(contact_id: user.contact&.id).select(:match_id)).
       or(where(id: visible_by(user).select(:id)))
   end
 
@@ -310,7 +310,7 @@ class ClientOpportunityMatch < ApplicationRecord
     Rails.cache.fetch([__method__, user], expires_in: 3.minutes) do
       contact = user.contact
       contact_subquery = ClientOpportunityMatchContact.
-        where(contact_id: contact.id).
+        where(contact_id: contact&.id).
         pluck(:match_id)
       visible_subquery = visible_by(user).pluck(:id)
       (contact_subquery + visible_subquery).to_set

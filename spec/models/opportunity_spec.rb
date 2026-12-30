@@ -51,3 +51,27 @@ RSpec.describe Opportunity, '#match_activatable_by?', type: :model do
     end
   end
 end
+
+RSpec.describe Opportunity, '#show_alternate_clients_to?', type: :model do
+  let(:opportunity) { create(:opportunity, voucher: create(:voucher)) }
+  let(:initial_contact) { create(:user).contact }
+
+  before do
+    match = create(:client_opportunity_match, opportunity: opportunity, match_route: opportunity.match_route, active: true)
+    initial_contacts = opportunity.match_route.initial_contacts_for_match
+    match.public_send(initial_contacts) << initial_contact
+    opportunity.sub_program.public_send(initial_contacts) << initial_contact
+  end
+
+  def allow_alternate_matches(user)
+    user.tap { |u| u.roles << create(:role, can_see_alternate_matches: true) }
+  end
+
+  it 'is true for an initial contact on the vacancy' do
+    expect(opportunity.show_alternate_clients_to?(allow_alternate_matches(initial_contact.user))).to be(true)
+  end
+
+  it 'is false for a user with no contact record' do
+    expect(opportunity.show_alternate_clients_to?(allow_alternate_matches(create(:user, contact: nil)))).to be(false)
+  end
+end

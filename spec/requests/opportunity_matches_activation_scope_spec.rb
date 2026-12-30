@@ -62,8 +62,28 @@ RSpec.describe 'Match activation is limited to the eligible client list', type: 
     expect(Client.visible_by(user)).to be_empty
   end
 
+  # Runs the block just before the controller gets the vacancy's lock, as if another request had held it.
+  def while_waiting_for_the_lock
+    allow_any_instance_of(Opportunity).to receive(:with_lock).and_wrap_original do |with_lock, *args, &block|
+      yield
+      with_lock.call(*args, &block)
+    end
+  end
+
   context 'when the route allows multiple active matches' do
     before { route.update!(allow_multiple_active_matches: true) }
+
+    it 'leaves a match alone when another request activated it first' do
+      while_waiting_for_the_lock do
+        match.activate!
+        match.match_recommendation_dnd_staff_decision.update_columns(status: 'accepted')
+      end
+
+      post opportunity_matches_path(opportunity), params: { checkboxes: { eligible_client.id.to_s => '1' } }
+
+      expect(match.match_recommendation_dnd_staff_decision.reload.status).to eq('accepted')
+      expect(ClientOpportunityMatch.where(client: eligible_client, opportunity: opportunity)).to contain_exactly(match)
+    end
 
     it 'does not activate a match for an available client rejected for the opportunity' do
       expect do
@@ -127,6 +147,20 @@ RSpec.describe 'Match activation is limited to the eligible client list', type: 
 
       expect(match.reload.closed_reason).to eq('canceled')
       expect(ClientOpportunityMatch.find_by(client: other_eligible_client, opportunity: opportunity)&.active).to eq(true)
+    end
+
+    it 'refuses the client when another request activated the same client first' do
+      first_match = nil
+      while_waiting_for_the_lock do
+        first_match = create(:client_opportunity_match, client: other_eligible_client, opportunity: opportunity, match_route: route)
+        first_match.activate!
+      end
+
+      patch opportunity_match_path(opportunity, other_eligible_client.id)
+
+      expect(response).to redirect_to(root_path)
+      expect(ClientOpportunityMatch.where(client: other_eligible_client, opportunity: opportunity)).to contain_exactly(first_match)
+      expect(first_match.reload).to have_attributes(active: true, closed: false)
     end
 
     it 'keeps the current active match when activating the requested client fails' do

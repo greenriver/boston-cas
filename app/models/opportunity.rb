@@ -122,9 +122,9 @@ class Opportunity < ApplicationRecord
 
     from_match = active_matches.map do |match|
       route = match.match_route
-      match.send(route.initial_contacts_for_match).where(id: user.contact.id).exists?
+      match.send(route.initial_contacts_for_match).where(id: user.contact&.id).exists?
     end.any?
-    from_program = sub_program.send(match_route.initial_contacts_for_match).where(id: user.contact.id).exists?
+    from_program = sub_program.send(match_route.initial_contacts_for_match).where(id: user.contact&.id).exists?
     from_match || from_program
   end
 

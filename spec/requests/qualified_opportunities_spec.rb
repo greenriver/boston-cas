@@ -261,6 +261,24 @@ RSpec.describe 'Qualified opportunities', type: :request do
     end
   end
 
+  context 'when the user has no contact record' do
+    let(:user) { create(:user, contact: nil) }
+
+    before(:each) { user.roles << create(:role, can_view_all_clients: true) }
+
+    it "lists the vacancy's other matches without linking to them" do
+      other_matches = create_other_matches
+
+      get client_qualified_opportunities_path(client_id: client.id)
+
+      expect(response.body).to include(opportunity_link(active_route_opportunity))
+      other_matches.each do |match|
+        expect(response.body).to include("Match ID: #{match.id}")
+        expect(response.body).not_to include(%(href="#{match_path(match)}"))
+      end
+    end
+  end
+
   context 'when the user can edit all clients but not activate matches' do
     before(:each) { user.roles << create(:role, can_view_all_clients: true, can_edit_all_clients: true) }
 
