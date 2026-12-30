@@ -52,7 +52,7 @@
         %dt.vs-field-label Sub-Program
         %dd.vs-field-value.mb-0
           - if @sub_program && (can_edit_programs? || @sub_program.editable_by?(current_user))
-            = link_to @sub_program.name, edit_program_sub_program_path(@program, @sub_program)
+            = link_to @sub_program.name.presence || '(unnamed)', edit_program_sub_program_path(@program, @sub_program)
           - else
             = @sub_program&.name || '—'
       .col-sm-6

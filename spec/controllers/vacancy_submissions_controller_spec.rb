@@ -923,6 +923,23 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect(assigns(:notes).to_a).to eq([note1, note2])
     end
 
+    context 'when the sub-program has no name' do
+      render_views
+
+      [nil, ''].each do |name|
+        it "links to the sub-program as (unnamed) when the name is #{name.inspect}" do
+          user.roles << create(:role, name: 'program editor', can_edit_programs: true)
+          sub_program = SubProgram.find(submission.sub_program_id)
+          sub_program.update_columns(name: name)
+
+          get :show, params: { id: submission.id }
+
+          link = Nokogiri::HTML(response.body).at_css("a[href='#{edit_program_sub_program_path(sub_program.program, sub_program)}']")
+          expect(link.text).to eq('(unnamed)')
+        end
+      end
+    end
+
     context 'when a unit stores the SRO bedroom option' do
       render_views
 
