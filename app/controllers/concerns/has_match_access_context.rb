@@ -4,6 +4,8 @@
 # License detail: https://github.com/greenriver/boston-cas/blob/stable/LICENSE.md
 ###
 
+# frozen_string_literal: true
+
 module HasMatchAccessContext
   extend ActiveSupport::Concern
 
@@ -12,8 +14,8 @@ module HasMatchAccessContext
     helper MatchAccessContextsHelper
 
     delegate :current_contact,
-      :match_scope,
-      to: :access_context
+             :match_scope,
+             to: :access_context
   end
 
   def require_match_access_context!
@@ -22,4 +24,12 @@ module HasMatchAccessContext
     @access_context.authenticate!
   end
 
+  # Declare after find_match! and before find_decision!, so the decision and every check on it are read
+  # after any request that held the vacancy has finished.
+  private def with_vacancy_lock
+    @match.opportunity.with_lock do
+      @match.reload
+      yield
+    end
+  end
 end
