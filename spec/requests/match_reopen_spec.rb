@@ -11,12 +11,13 @@ require 'rails_helper'
 RSpec.describe 'Reopening a match', type: :request do
   let(:route) { MatchRoutes::Default.first }
   let(:user) { create :user }
+  let(:role) { create(:role, can_view_all_matches: true, can_reject_matches: true, can_reopen_matches: true) }
   let(:opportunity) { create :opportunity }
   let!(:match) { create_match }
 
   before(:each) do
     route.update!(allow_multiple_active_matches: false)
-    user.roles << create(:role, can_view_all_matches: true, can_reject_matches: true, can_reopen_matches: true)
+    user.roles << role
     sign_in user
     close(match, :canceled!, 'canceled')
   end
@@ -49,11 +50,46 @@ RSpec.describe 'Reopening a match', type: :request do
   end
 
   it "reopens the vacancy's own successful match" do
-    match.update!(closed_reason: 'success')
+    successful_match = create_match
+    confirmation = successful_match.confirm_match_success_dnd_staff_decision
+    confirmation.update_columns(status: 'confirmed')
+    close(successful_match, :succeeded!, 'accepted')
+    expect(successful_match.reload).to have_attributes(active: false, closed: true, closed_reason: 'success')
+
+    get match_reopen_path(successful_match)
+
+    expect(successful_match.reload).to have_attributes(active: true, closed: false, closed_reason: nil)
+    expect(confirmation.reload.status).to eq('pending')
+    expect(opportunity.reload.available_candidate).to eq(false)
+  end
+
+  it 'refuses a user who can open the match but not reopen it' do
+    role.update!(can_reopen_matches: false)
 
     get match_reopen_path(match)
 
-    expect(match.reload).to have_attributes(active: true, closed: false, closed_reason: nil)
+    expect(response).to redirect_to(root_path)
+    expect(match.reload).to have_attributes(active: false, closed: true, closed_reason: 'canceled')
+  end
+
+  context 'when the client is active in a match on another vacancy' do
+    before { create(:client_opportunity_match, match_route: route, client: match.client, active: true) }
+
+    it 'refuses when the route allows one active match per client' do
+      route.update!(should_prevent_multiple_matches_per_client: true)
+
+      get match_reopen_path(match)
+
+      expect_refusal
+    end
+
+    it 'reopens the match when the route allows several active matches per client' do
+      route.update!(should_prevent_multiple_matches_per_client: false)
+
+      get match_reopen_path(match)
+
+      expect(match.reload).to have_attributes(active: true, closed: false, closed_reason: nil)
+    end
   end
 
   it 'refuses when another match is active and the route allows one' do

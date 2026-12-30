@@ -261,6 +261,62 @@ RSpec.describe Notifications::Base, 'client name in emails', type: :model do
     end
   end
 
+  context 'for agencies whose access depends on the release of information' do
+    let(:hsa) { contact_with.tap { |c| match.housing_subsidy_admin_contacts << c } }
+    let(:ssp) { contact_with.tap { |c| match.ssp_contacts << c } }
+    let(:hsp) { contact_with.tap { |c| match.hsp_contacts << c } }
+    let(:full_name) { ['Client Name', 'Zelda Quimby'] }
+    let(:withheld) { ['Client Name', "(name withheld — #{match.id})"] }
+
+    before do
+      route.update!(contacts_editable_by_hsa: false)
+      # Without this, a client with no release is confidential and the name is hidden before access is checked.
+      set_config(limit_client_names_on_matches: false)
+      reach(dnd_step)
+      reach(shelter_step)
+    end
+
+    def shelter_accepts
+      shelter_step.update_columns(status: 'accepted')
+      reach(match.schedule_criminal_hearing_housing_subsidy_admin_decision)
+    end
+
+    def client_lines
+      { hsa: client_line(hsa), ssp: client_line(ssp), hsp: client_line(hsp) }
+    end
+
+    it 'includes the name once the shelter agency accepts for a client with a full release' do
+      shelter_accepts
+
+      expect(client_lines).to eq(hsa: full_name, ssp: full_name, hsp: full_name)
+    end
+
+    it 'withholds the name after the shelter agency accepts for a client without a full release' do
+      client.update!(housing_release_status: nil)
+      shelter_accepts
+
+      expect(client_lines).to eq(hsa: withheld, ssp: withheld, hsp: withheld)
+    end
+
+    it 'withholds the name until the shelter agency accepts' do
+      expect(client_lines).to eq(hsa: withheld, ssp: withheld, hsp: withheld)
+    end
+
+    context 'where the housing subsidy administrator edits match contacts' do
+      before { route.update!(contacts_editable_by_hsa: true) }
+
+      it 'includes the name only for the administrator before the shelter agency accepts' do
+        expect(client_lines).to eq(hsa: full_name, ssp: withheld, hsp: withheld)
+      end
+
+      it 'withholds the name from the administrator for a client without a full release' do
+        client.update!(housing_release_status: nil)
+
+        expect(client_line(hsa)).to eq(withheld)
+      end
+    end
+  end
+
   context 'before the first client step' do
     before { reach(dnd_step) }
 

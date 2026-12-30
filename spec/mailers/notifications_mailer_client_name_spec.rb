@@ -107,14 +107,16 @@ RSpec.describe NotificationsMailer, 'client name in rendered notification emails
           decision = match.decisions.find_by!(type: step_name)
           decision.initialize_decision!(send_notifications: false)
           context = "#{route_class.name}, #{step_name}"
-          options = { decision_id: decision.id, withheld: withheld_by_rule.include?([route_class.name, step_name]) }
+          withheld = withheld_by_rule.include?([route_class.name, step_name])
 
           step_classes = Array(decision.notifications_for_this_step).select { |klass| notification_classes.include?(klass) && sendable.call(klass) }
-          expect_name_rules(create_notifications(step_classes + open_shared), context: context, **options)
+          expect_name_rules(create_notifications(step_classes + open_shared), context: context, decision_id: decision.id, withheld: withheld)
 
+          # Emails about closed matches are sent without a decision id, so the step comes from the last response.
+          decision.decision_action_events.create!(match: match, contact: viewer, action: 'canceled')
           closed_shared.each do |closed_reason, classes|
             match.update!(active: false, closed: true, closed_reason: closed_reason)
-            expect_name_rules(create_notifications(classes), context: "#{context}, closed as #{closed_reason}", **options)
+            expect_name_rules(create_notifications(classes), context: "#{context}, closed as #{closed_reason}", withheld: withheld)
           end
         end
       end

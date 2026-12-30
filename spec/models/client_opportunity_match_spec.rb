@@ -31,7 +31,7 @@ RSpec.describe ClientOpportunityMatch, type: :model do
       ActiveSupport::Notifications.unsubscribe(subscriber)
     end
 
-    [:canceled!, :rejected!, :poached!, :reset_and_destroy!].each do |transition|
+    [:canceled!, :rejected!, :poached!, :succeeded!, :reset_and_destroy!].each do |transition|
       it "locks the vacancy before the match for #{transition}" do
         active_match = ClientOpportunityMatch.find(create(:client_opportunity_match).id)
 
