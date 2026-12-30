@@ -768,14 +768,19 @@ class ClientOpportunityMatch < ApplicationRecord
     opportunity.active_matches.exists? && !match_route.allow_multiple_active_matches
   end
 
+  def vacancy_filled_by_other_match
+    opportunity_related_matches.success.exists?
+  end
+
   def can_be_reopened?
-    !(active || would_be_client_multiple_match || would_be_opportunity_multiple_match)
+    !(active || would_be_client_multiple_match || would_be_opportunity_multiple_match || vacancy_filled_by_other_match)
   end
 
   def restrictions_on_reopening
     restrictions = []
     restrictions << :client_multiple_match if would_be_client_multiple_match
     restrictions << :opportunity_multiple_match if would_be_opportunity_multiple_match
+    restrictions << :opportunity_filled if vacancy_filled_by_other_match
     restrictions
   end
 
@@ -796,6 +801,7 @@ class ClientOpportunityMatch < ApplicationRecord
         client.make_unavailable_in(match_route: park_route.constantize, user: user, match: self, reason: UnavailableAsCandidateFor::ACTIVE_MATCH_TEXT)
       end
       update(closed: false, active: true, closed_reason: nil)
+      opportunity.update!(available_candidate: false)
       (decision_to_reopen || current_decision).update(status: :pending)
       MatchEvents::Reopened.create(match_id: id, contact_id: contact.id)
 
