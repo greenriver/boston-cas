@@ -1,7 +1,10 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { loadLegacyScript } from '../support/legacy'
 
-beforeAll(() => loadLegacyScript('app/assets/javascripts/contact_fields.es6'))
+beforeAll(() => {
+  loadLegacyScript('vendor/assets/javascripts/select2.js')
+  loadLegacyScript('app/assets/javascripts/contact_fields.es6')
+})
 
 const shelterInput = 'match_contacts[shelter_agency_contact_ids][]'
 const staffInput = 'match_contacts[dnd_staff_contact_ids][]'
@@ -22,13 +25,16 @@ const contactField = (type, inputName, ids) => `
   <div data-selected-contacts="true">${ids.map((id) => selectedContact(inputName, id)).join('')}</div>
 `
 
-const mountContactForm = () => {
-  document.body.innerHTML = `
-    <form class="current-step-form jContactForm">
-      ${contactField('shelter_agency_contacts', shelterInput, [1, 2])}
-      ${contactField('dnd_staff_contacts', staffInput, [1])}
-    </form>
-  `
+const contactForm = (formClass) => `
+  <form class="current-step-form ${formClass}">
+    ${contactField('shelter_agency_contacts', shelterInput, [1, 2])}
+    ${contactField('dnd_staff_contacts', staffInput, [1])}
+  </form>
+`
+
+const mountContactForm = (formClass = 'jContactForm') => {
+  document.body.innerHTML = contactForm(formClass)
+  window.App.initContactSelect2()
   const form = document.querySelector('form')
   // The script submits with jQuery's trigger, which native listeners don't hear.
   const submit = vi.fn((e) => e.preventDefault())
@@ -41,6 +47,7 @@ const pick = (value) => {
   picker().value = value
   picker().dispatchEvent(new Event('change', { bubbles: true }))
 }
+const shownInPicker = () => document.querySelector('[data-contact-type="shelter_agency_contacts"] ~ .select2-container .select2-selection__rendered').textContent
 const saved = (inputName, id) => document.querySelector(`.jContactHidden[name="${inputName}"][value="${id}"]`)
 const clickDelete = (inputName, id) => saved(inputName, id).parentElement.querySelector('.jContactDelete i').click()
 const posted = (form) => [...new FormData(form)].filter(([, value]) => value !== '')
@@ -91,6 +98,7 @@ describe('a save that leaves the form in place', () => {
   it('restores the last saved contacts when it completes', () => {
     const { form } = mountContactForm()
     pick('7')
+    expect(shownInPicker()).toBe('Seven')
     clickDelete(shelterInput, 1)
     $(form).trigger('ajax:send')
     expect(picker().disabled).toBe(true)
@@ -98,7 +106,7 @@ describe('a save that leaves the form in place', () => {
     $(form).trigger('ajax:complete')
 
     expect(picker().disabled).toBe(false)
-    expect(picker().value).toBe('')
+    expect(shownInPicker()).toBe('')
     expect(posted(form)).toEqual([
       [shelterInput, '1'],
       [shelterInput, '2'],
@@ -109,8 +117,8 @@ describe('a save that leaves the form in place', () => {
     expect(saved(shelterInput, 2).disabled).toBe(true)
   })
 
-  it('shows one alert after repeated errors', () => {
-    const { form } = mountContactForm()
+  it.each(['jContactForm', 'jDnDStaffContactForm'])('shows one alert after repeated errors on a %s', (formClass) => {
+    const { form } = mountContactForm(formClass)
 
     $(form).trigger('ajax:error')
     $(form).trigger('ajax:error')
@@ -118,5 +126,19 @@ describe('a save that leaves the form in place', () => {
     const alerts = form.querySelectorAll('.alert')
     expect(alerts).toHaveLength(1)
     expect(alerts[0].textContent).toBe('Contacts could not be saved. Reload the page to see the current contacts.')
+  })
+})
+
+describe('a page with two contact forms', () => {
+  it('locks and unlocks the pickers in both while one saves', () => {
+    document.body.innerHTML = contactForm('jContactForm') + contactForm('jDnDStaffContactForm')
+    const savingForm = document.querySelector('.jDnDStaffContactForm')
+    const pickersDisabled = () => [...document.querySelectorAll('.jContactField')].map((field) => field.disabled)
+
+    $(savingForm).trigger('ajax:send')
+    expect(pickersDisabled()).toEqual([true, true, true, true])
+
+    $(savingForm).trigger('ajax:complete')
+    expect(pickersDisabled()).toEqual([false, false, false, false])
   })
 })
