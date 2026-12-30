@@ -741,6 +741,7 @@ class ClientOpportunityMatch < ApplicationRecord
 
   def reset_and_destroy!
     self.class.transaction do
+      opportunity.lock!
       client.make_available_in(match_route: match_route)
       update(active: false)
       opportunity.update! available_candidate: !opportunity.active_matches.exists?
@@ -835,6 +836,7 @@ class ClientOpportunityMatch < ApplicationRecord
 
   def rejected!(touch_referral_event: true)
     self.class.transaction do
+      opportunity.lock!
       update! active: false, closed: true, closed_reason: 'rejected'
       unpark_routes_parked_for_active_match
       opportunity.update! available_candidate: !opportunity.active_matches.exists?
@@ -850,6 +852,7 @@ class ClientOpportunityMatch < ApplicationRecord
 
   def canceled!(touch_referral_event: true)
     self.class.transaction do
+      opportunity.lock!
       update! active: false, closed: true, closed_reason: 'canceled'
       unpark_routes_parked_for_active_match
       opportunity.update! available_candidate: !opportunity.active_matches.exists?
@@ -868,6 +871,7 @@ class ClientOpportunityMatch < ApplicationRecord
   # put the opportunity
   def poached!(touch_referral_event: true)
     self.class.transaction do
+      opportunity.lock!
       update! active: false, closed: true, closed_reason: 'canceled'
       unpark_routes_parked_for_active_match
       opportunity.update! available_candidate: false
@@ -881,8 +885,9 @@ class ClientOpportunityMatch < ApplicationRecord
 
   def succeeded!(touch_referral_event: true, user: nil)
     self.class.transaction do
-      # Taken first so that a match another request has just activated is canceled below. The activation
-      # pages also lock the vacancy before writing matches; the reverse order can deadlock.
+      # Taken first so that a match another request has just activated is canceled below. Every method that
+      # ends a match, and the activation pages, lock the vacancy before writing matches; the reverse order
+      # can deadlock.
       opportunity.lock!
       route = opportunity.match_route
       update! active: false, closed: true, closed_reason: 'success'

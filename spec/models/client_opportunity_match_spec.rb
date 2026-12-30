@@ -14,6 +14,32 @@ RSpec.describe ClientOpportunityMatch, type: :model do
   let(:priority) { create :priority_vispdat_priority }
   let(:provider_route) { create :provider_route, match_prioritization: priority }
   let(:default_route) { create :default_route, match_prioritization: priority, routes_parked_on_active_match: [provider_route.class.to_s], routes_parked_on_successful_match: MatchRoutes::Base.all_routes.map(&:name) }
+
+  # The activation pages lock the vacancy before writing its matches. The reverse order can deadlock with them.
+  describe 'lock order when a match ends' do
+    def table_lock_order
+      tables = []
+      subscriber = ActiveSupport::Notifications.subscribe('sql.active_record') do |*, payload|
+        case payload[:sql]
+        when /FROM "opportunities".*FOR UPDATE/m, /\AUPDATE "opportunities"/ then tables << :opportunities
+        when /\AUPDATE "client_opportunity_matches"/ then tables << :client_opportunity_matches
+        end
+      end
+      yield
+      tables.uniq
+    ensure
+      ActiveSupport::Notifications.unsubscribe(subscriber)
+    end
+
+    [:canceled!, :rejected!, :poached!, :reset_and_destroy!].each do |transition|
+      it "locks the vacancy before the match for #{transition}" do
+        active_match = ClientOpportunityMatch.find(create(:client_opportunity_match).id)
+
+        expect(table_lock_order { active_match.public_send(transition) }).to eq([:opportunities, :client_opportunity_matches])
+      end
+    end
+  end
+
   describe 'Match initiation on the default route' do
     describe 'when the initial user has email schedule set to immediate' do
       let!(:user) { create :user, receive_initial_notification: true, email_schedule: :immediate }
