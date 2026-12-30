@@ -1,0 +1,122 @@
+import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { loadLegacyScript } from '../support/legacy'
+
+beforeAll(() => loadLegacyScript('app/assets/javascripts/contact_fields.es6'))
+
+const shelterInput = 'match_contacts[shelter_agency_contact_ids][]'
+const staffInput = 'match_contacts[dnd_staff_contact_ids][]'
+
+const selectedContact = (inputName, id) => `
+  <div class="selected-contact">
+    <input type="hidden" name="${inputName}" value="${id}" class="jContactHidden">
+    <a href="#" data-contact-id="${id}" data-input-name="${inputName}" class="jContactDelete"><i class="icon-cross"></i></a>
+  </div>
+`
+
+const contactField = (type, inputName, ids) => `
+  <select class="select2 jContactField" data-contact-type="${type}" data-input-name="${inputName}">
+    <option value=""></option>
+    <option value="7">Seven</option>
+    <option value="8">Eight</option>
+  </select>
+  <div data-selected-contacts="true">${ids.map((id) => selectedContact(inputName, id)).join('')}</div>
+`
+
+const mountContactForm = () => {
+  document.body.innerHTML = `
+    <form class="current-step-form jContactForm">
+      ${contactField('shelter_agency_contacts', shelterInput, [1, 2])}
+      ${contactField('dnd_staff_contacts', staffInput, [1])}
+    </form>
+  `
+  const form = document.querySelector('form')
+  // The script submits with jQuery's trigger, which native listeners don't hear.
+  const submit = vi.fn((e) => e.preventDefault())
+  $(form).on('submit', submit)
+  return { form, submit }
+}
+
+const picker = () => document.querySelector('[data-contact-type="shelter_agency_contacts"]')
+const pick = (value) => {
+  picker().value = value
+  picker().dispatchEvent(new Event('change', { bubbles: true }))
+}
+const saved = (inputName, id) => document.querySelector(`.jContactHidden[name="${inputName}"][value="${id}"]`)
+const clickDelete = (inputName, id) => saved(inputName, id).parentElement.querySelector('.jContactDelete i').click()
+const posted = (form) => [...new FormData(form)].filter(([, value]) => value !== '')
+
+describe('picking a contact', () => {
+  it('adds the contact to the form and submits it', () => {
+    const { form, submit } = mountContactForm()
+
+    pick('7')
+
+    expect(posted(form)).toEqual([
+      [shelterInput, '7'],
+      [shelterInput, '1'],
+      [shelterInput, '2'],
+      [staffInput, '1'],
+    ])
+    expect(submit).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('deleting a contact', () => {
+  it('leaves that contact out of the form and submits it', () => {
+    const { form, submit } = mountContactForm()
+
+    clickDelete(shelterInput, 1)
+
+    expect(posted(form)).toEqual([
+      [shelterInput, '2'],
+      [staffInput, '1'],
+    ])
+    expect(submit).toHaveBeenCalledTimes(1)
+  })
+
+  it('does nothing while a save is in flight', () => {
+    const { form, submit } = mountContactForm()
+    clickDelete(shelterInput, 1)
+    expect(submit).toHaveBeenCalledTimes(1)
+    $(form).trigger('ajax:send')
+
+    clickDelete(shelterInput, 2)
+
+    expect(saved(shelterInput, 2).disabled).toBe(false)
+    expect(submit).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a save that leaves the form in place', () => {
+  it('restores the last saved contacts when it completes', () => {
+    const { form } = mountContactForm()
+    pick('7')
+    clickDelete(shelterInput, 1)
+    $(form).trigger('ajax:send')
+    expect(picker().disabled).toBe(true)
+
+    $(form).trigger('ajax:complete')
+
+    expect(picker().disabled).toBe(false)
+    expect(picker().value).toBe('')
+    expect(posted(form)).toEqual([
+      [shelterInput, '1'],
+      [shelterInput, '2'],
+      [staffInput, '1'],
+    ])
+
+    clickDelete(shelterInput, 2)
+    expect(saved(shelterInput, 2).disabled).toBe(true)
+  })
+
+  it('shows one alert after repeated errors', () => {
+    const { form } = mountContactForm()
+
+    $(form).trigger('ajax:error')
+    $(form).trigger('ajax:error')
+
+    const alerts = form.querySelectorAll('.alert')
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0].textContent).toBe('Contacts could not be saved. Reload the page to see the current contacts.')
+  })
+})
