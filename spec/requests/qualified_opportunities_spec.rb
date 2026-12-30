@@ -116,6 +116,18 @@ RSpec.describe 'Qualified opportunities', type: :request do
           expect(response.body).not_to include(%(href="#{match_path(unopened)}"))
         end
 
+        it 'links a match before its first client step only for a user who can reject matches' do
+          _advanced, unstarted = other_matches
+          unstarted.shelter_agency_contacts << user.contact
+
+          get client_qualified_opportunities_path(client_id: client.id)
+          expect(response.body).not_to include(%(href="#{match_path(unstarted)}"))
+
+          user.roles << create(:role, can_reject_matches: true)
+          get client_qualified_opportunities_path(client_id: client.id)
+          expect(response.body).to include(%(href="#{match_path(unstarted)}"))
+        end
+
         it 'confirms which matches will be canceled when the route allows a single active match' do
           active_route.update!(allow_multiple_active_matches: false)
 
@@ -132,6 +144,19 @@ RSpec.describe 'Qualified opportunities', type: :request do
           expect(listed_matches).to match_array(match_labels)
           expect(activate_confirmation(active_route_opportunity)).to be_nil
         end
+      end
+
+      it "links only the client's own active matches that the user can open" do
+        at_client_step, unstarted, not_a_contact = Array.new(3) { create(:client_opportunity_match, match_route: active_route, client: client, active: true) }
+        [at_client_step, not_a_contact].each { |match| match.match_recommendation_shelter_agency_decision.initialize_decision!(send_notifications: false) }
+        unstarted.match_recommendation_dnd_staff_decision.initialize_decision!(send_notifications: false)
+        [at_client_step, unstarted].each { |match| match.shelter_agency_contacts << user.contact }
+
+        get client_qualified_opportunities_path(client_id: client.id)
+
+        alert = Nokogiri::HTML(response.body).at_css('.alert-info')
+        expect(alert.css('a').map { |link| link['href'] }).to eq([match_path(at_client_step)])
+        expect(alert.text).to include("Match ID: #{unstarted.id}", "Match ID: #{not_a_contact.id}")
       end
 
       it 'lists no vacancies for an unavailable client' do
@@ -265,7 +290,7 @@ RSpec.describe 'Qualified opportunities', type: :request do
         patch client_qualified_opportunity_path(client, active_route_opportunity)
 
         expect(response).to redirect_to(client_qualified_opportunities_path(client))
-        expect(flash[:alert]).to eq("#{client.full_name} no longer qualifies for vacancy #{active_route_opportunity.id}. No matches were changed.")
+        expect(flash[:alert]).to eq("#{client.full_name} can no longer be matched to vacancy #{active_route_opportunity.id}. No matches were changed.")
         expect(active_route_opportunity.reload.active_matches).to match_array(other_matches)
         expect(ClientOpportunityMatch.where(client: client)).to be_empty
       end
@@ -285,6 +310,22 @@ RSpec.describe 'Qualified opportunities', type: :request do
           expect(active_route_opportunity.reload.active_matches).to match_array(other_matches)
           expect(ClientOpportunityMatch.where(client: client)).to be_empty
         end
+      end
+
+      it 'refuses the client when another match filled the vacancy while the request waited for the lock' do
+        allow_any_instance_of(Opportunity).to receive(:with_lock).and_wrap_original do |with_lock, *args, &block|
+          filled_by = create(:client_opportunity_match, match_route: active_route, opportunity: Opportunity.find(active_route_opportunity.id))
+          filled_by.activate!
+          filled_by.succeeded!
+          with_lock.call(*args, &block)
+        end
+
+        patch client_qualified_opportunity_path(client, active_route_opportunity)
+
+        expect(response).to redirect_to(client_qualified_opportunities_path(client))
+        expect(flash[:alert]).to include("can no longer be matched to vacancy #{active_route_opportunity.id}")
+        expect(ClientOpportunityMatch.where(client: client)).to be_empty
+        expect(active_route_opportunity.reload.active_matches).to be_empty
       end
 
       it 'activates a client who is active in a match on another vacancy' do

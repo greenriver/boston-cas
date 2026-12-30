@@ -70,6 +70,12 @@ RSpec.describe 'Match activation is limited to the eligible client list', type: 
     end
   end
 
+  def fill_vacancy
+    filled_by = create(:client_opportunity_match, opportunity: Opportunity.find(opportunity.id), match_route: route)
+    filled_by.activate!
+    filled_by.succeeded!
+  end
+
   context 'when the route allows multiple active matches' do
     before { route.update!(allow_multiple_active_matches: true) }
 
@@ -83,6 +89,15 @@ RSpec.describe 'Match activation is limited to the eligible client list', type: 
 
       expect(match.match_recommendation_dnd_staff_decision.reload.status).to eq('accepted')
       expect(ClientOpportunityMatch.where(client: eligible_client, opportunity: opportunity)).to contain_exactly(match)
+    end
+
+    it 'activates no one when another match filled the vacancy first' do
+      while_waiting_for_the_lock { fill_vacancy }
+
+      post opportunity_matches_path(opportunity), params: { checkboxes: { other_eligible_client.id.to_s => '1' } }
+
+      expect(ClientOpportunityMatch.where(client: other_eligible_client)).to be_empty
+      expect(opportunity.reload.active_matches).to be_empty
     end
 
     it 'does not activate a match for an available client rejected for the opportunity' do
@@ -161,6 +176,16 @@ RSpec.describe 'Match activation is limited to the eligible client list', type: 
       expect(response).to redirect_to(root_path)
       expect(ClientOpportunityMatch.where(client: other_eligible_client, opportunity: opportunity)).to contain_exactly(first_match)
       expect(first_match.reload).to have_attributes(active: true, closed: false)
+    end
+
+    it 'refuses the client when another match filled the vacancy first' do
+      while_waiting_for_the_lock { fill_vacancy }
+
+      patch opportunity_match_path(opportunity, other_eligible_client.id)
+
+      expect(response).to redirect_to(root_path)
+      expect(ClientOpportunityMatch.where(client: other_eligible_client)).to be_empty
+      expect(opportunity.reload.active_matches).to be_empty
     end
 
     it 'keeps the current active match when activating the requested client fails' do

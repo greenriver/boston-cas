@@ -881,6 +881,9 @@ class ClientOpportunityMatch < ApplicationRecord
 
   def succeeded!(touch_referral_event: true, user: nil)
     self.class.transaction do
+      # Taken first so that a match another request has just activated is canceled below. The activation
+      # pages also lock the vacancy before writing matches; the reverse order can deadlock.
+      opportunity.lock!
       route = opportunity.match_route
       update! active: false, closed: true, closed_reason: 'success'
 

@@ -21,8 +21,9 @@ class QualifiedOpportunitiesController < ApplicationController
     @opportunities = opportunity_scope.select do |opportunity|
       client_qualifies_for?(opportunity) && ! @client_active_opportunity_ids.include?(opportunity.id)
     end
-    @viewable_match_ids = ClientOpportunityMatch.active.accessible_by_user(current_user).
-      where(opportunity_id: @opportunities.map(&:id)).
+    accessible_matches = ClientOpportunityMatch.active.accessible_by_user(current_user)
+    @viewable_match_ids = accessible_matches.where(id: @client.active_matches.select(:id)).
+      or(accessible_matches.where(opportunity_id: @opportunities.map(&:id))).
       pluck(:id).to_set
   end
 
@@ -31,7 +32,8 @@ class QualifiedOpportunitiesController < ApplicationController
     match = @opportunity.with_lock do
       existing_match = @opportunity.active_matches.find_by(client_id: @client.id)
       next existing_match if existing_match
-      next unless client_qualifies_for?(@opportunity)
+      # The before_action's check can be out of date by the time the lock is granted.
+      next unless @opportunity.match_activatable_by?(current_user) && client_qualifies_for?(@opportunity)
 
       cancel_other_matches unless @opportunity.match_route.allow_multiple_active_matches
       activate_match
@@ -40,7 +42,7 @@ class QualifiedOpportunitiesController < ApplicationController
 
     redirect_to(
       client_qualified_opportunities_path(@client),
-      alert: "#{@client.full_name} no longer qualifies for vacancy #{@opportunity.id}. No matches were changed.",
+      alert: "#{@client.full_name} can no longer be matched to vacancy #{@opportunity.id}. No matches were changed.",
     )
   end
 

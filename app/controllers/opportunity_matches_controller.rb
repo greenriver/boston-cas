@@ -148,7 +148,10 @@ class OpportunityMatchesController < ApplicationController
     @show_confidential_names = can_view_client_confidentiality? && params[:confidential_override].present?
   end
 
+  # Call under the vacancy's lock: the before_action's check can be out of date by the time the lock is granted.
   def eligible_client_ids(requested_ids)
+    return [] unless can_activate_match?
+
     eligible = @opportunity.matching_clients(Client.available_for_matching(@opportunity.match_route)).
       where(id: requested_ids).pluck(:id)
     eligible - @opportunity.active_matches.pluck(:client_id)

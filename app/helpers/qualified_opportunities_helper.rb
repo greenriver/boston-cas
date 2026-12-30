@@ -11,6 +11,12 @@ module QualifiedOpportunitiesHelper
     "Match ID: #{match.id} (#{match.current_decision&.step_name || 'not started'})"
   end
 
+  # Links only when the match page would open for this user.
+  def link_to_viewable_match(match, label)
+    viewable = @viewable_match_ids.include?(match.id) && (can_reject_matches? || match.on_or_after_first_client_step?)
+    link_to_if viewable, label, match_path(match)
+  end
+
   # nil when activating leaves every other match in place, so no dialog opens.
   def activation_confirmation(opportunity)
     return if opportunity.match_route.allow_multiple_active_matches

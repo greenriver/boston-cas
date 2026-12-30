@@ -8,7 +8,7 @@
       #{@client.full_name} is already active in at least one match:
       - @client.active_matches.each do |match|
         %p
-          = link_to "Match ID: #{match.id}", match_path(match)
+          = link_to_viewable_match match, "Match ID: #{match.id}"
 - if @opportunities.any?
   %p #{@client.full_name} meets all requirements for the following vacancies.  Any other active matches on a vacancy are listed with their current step.  Activating a match cancels those matches and returns their clients to the pool of available clients, unless the vacancy's match route allows multiple active matches.  It will not cancel other matches involving #{@client.full_name}.
 
@@ -46,7 +46,7 @@
                 %td= link_to opportunity.id, opportunity_matches_path(opportunity)
                 %td
                   - opportunity.active_matches.each do |match|
-                    .qualified-opportunity__match= link_to_if @viewable_match_ids.include?(match.id), vacancy_match_label(match), match_path(match)
+                    .qualified-opportunity__match= link_to_viewable_match match, vacancy_match_label(match)
                 %th
                   - if client_editable && opportunity.match_activatable_by?(current_user)
                     = link_to 'Activate!', client_qualified_opportunity_path(@client, opportunity), class: 'btn btn-sm btn-secondary', method: :patch, data: { confirm: activation_confirmation(opportunity) }
