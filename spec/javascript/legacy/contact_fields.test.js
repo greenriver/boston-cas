@@ -129,9 +129,10 @@ describe('a save that leaves the form in place', () => {
 
   it.each(['jContactForm', 'jDnDStaffContactForm'])('shows one alert after repeated errors on a %s', (formClass) => {
     const { form } = mountContactForm(formClass)
+    const failSave = () => ['ajax:send', 'ajax:error', 'ajax:complete'].forEach((name) => $(form).trigger(name))
 
-    $(form).trigger('ajax:error')
-    $(form).trigger('ajax:error')
+    failSave()
+    failSave()
 
     const alerts = form.querySelectorAll('.alert')
     expect(alerts).toHaveLength(1)

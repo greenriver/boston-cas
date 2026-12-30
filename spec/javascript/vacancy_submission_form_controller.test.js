@@ -88,7 +88,7 @@ describe('section loading', () => {
     return requests
   }
 
-  it('posts the CSRF token and loads the matching section into each container', async () => {
+  it('posts the CSRF token as an XHR and loads the matching section into each container', async () => {
     const sections = { route: 'route', requirements: 'requirements', documents: 'required_documents', vacancy: 'vacancy' }
     const containers = Object.keys(sections).map((name) => `<div data-vacancy-submission-form-target="${name}Container"></div>`)
     await mountForm(`<meta name="csrf-token" content="token">${containers.join('')}`)
@@ -103,6 +103,7 @@ describe('section loading', () => {
     for (const { options } of requests) {
       expect(options.method).toBe('POST')
       expect(options.headers['X-CSRF-Token']).toBe('token')
+      expect(options.headers['X-Requested-With']).toBe('XMLHttpRequest')
     }
   })
 

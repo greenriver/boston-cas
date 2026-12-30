@@ -54,5 +54,12 @@ RSpec.describe 'POST /vacancy_submissions/sub_program_section', type: :request d
 
       expect(response).to redirect_to(root_path)
     end
+
+    it 'returns 403 to a script without a stored submission' do
+      post sub_program_section_vacancy_submissions_path(section: 'vacancy', sub_program_id: sub_program.id), xhr: true
+
+      expect(response).to have_http_status(:forbidden)
+      expect(response.body).to be_empty
+    end
   end
 end

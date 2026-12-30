@@ -145,14 +145,29 @@ describe('searching permissions', () => {
   const searchInput = () => document.querySelector('[data-role-manager-target="searchInput"]')
   const shownPermissions = (roleId) => permissions.filter((permission) => !checkbox(roleId, permission).closest('.form-check').classList.contains('hide'))
 
-  it('shows only the permissions that match', async () => {
+  const search = (text) => {
+    searchInput().value = text
+    searchInput().dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }))
+  }
+
+  it('hides the rows that do not match', async () => {
     await mountRoles()
     expect(shownPermissions(1)).toEqual(permissions)
 
-    searchInput().value = 'Edit all'
-    searchInput().dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }))
+    search('Edi')
 
     expect(shownPermissions(1)).toEqual(['can_edit_all_clients'])
+  })
+
+  it('shows every row and sub-category again when the search drops below three characters', async () => {
+    await mountRoles()
+    search('Edi')
+    expect(shownPermissions(1)).toEqual(['can_edit_all_clients'])
+
+    search('Ed')
+
+    expect(shownPermissions(1)).toEqual(permissions)
+    expect(document.querySelectorAll('.sub-category-wrapper.hide')).toHaveLength(0)
   })
 
   it('does not submit the form on Enter', async () => {
