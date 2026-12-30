@@ -4,6 +4,8 @@
 # License detail: https://github.com/greenriver/boston-cas/blob/stable/LICENSE.md
 ###
 
+# frozen_string_literal: true
+
 # Tools for ensuring client availability
 module Availability
   extend ActiveSupport::Concern
@@ -75,6 +77,9 @@ module Availability
           # Cancel any active matches
           client_opportunity_matches.active.each do |active_match|
             opportunity = active_match.opportunity
+            opportunity.lock!
+            next unless active_match.reload.active?
+
             active_match.canceled!
             MatchEvents::Parked.create!(
               match_id: active_match.id,

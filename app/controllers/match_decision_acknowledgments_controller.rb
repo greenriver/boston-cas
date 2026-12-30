@@ -12,6 +12,7 @@ class MatchDecisionAcknowledgmentsController < ApplicationController
   skip_before_action :authenticate_user!
   before_action :require_match_access_context!
   before_action :find_match!
+  around_action :with_vacancy_lock
   before_action :find_decision!
   before_action :authorize_decision!
 

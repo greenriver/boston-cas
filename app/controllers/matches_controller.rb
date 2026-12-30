@@ -4,6 +4,8 @@
 # License detail: https://github.com/greenriver/boston-cas/blob/stable/LICENSE.md
 ###
 
+# frozen_string_literal: true
+
 class MatchesController < ApplicationController
   include HasMatchAccessContext
   include Decisions
@@ -30,7 +32,13 @@ class MatchesController < ApplicationController
 
   def reopen
     @match = match_scope.find(params[:match_id])
-    @match.reopen!(current_contact, user: current_user)
+    reopened = @match.opportunity.with_lock do
+      next false unless @match.reload.can_be_reopened?
+
+      @match.reopen!(current_contact, user: current_user)
+      true
+    end
+    flash[:alert] = 'This match cannot be reopened.' unless reopened
     redirect_to match_path(@match)
   end
 

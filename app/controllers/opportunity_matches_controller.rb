@@ -7,6 +7,8 @@
 # frozen_string_literal: true
 
 class OpportunityMatchesController < ApplicationController
+  include ConfirmedMatchCancellation
+
   before_action :authenticate_user!
   before_action :find_opportunity!
   before_action :require_access_to_opportunity!
@@ -53,28 +55,40 @@ class OpportunityMatchesController < ApplicationController
 
     client_ids_to_activate = params[:checkboxes]&.select { |_key, value| value == '1' }&.keys&.map(&:to_i)
 
-    eligible_client_ids(client_ids_to_activate || []).each do |client_id|
-      match = ClientOpportunityMatch.where(client_id: client_id, opportunity_id: @opportunity, closed: false).
-        first_or_create(create_match_attributes(client_id))
-      match.activate!(touch_referral_event: @opportunity.match_route.auto_initialize_event?, user: current_user)
+    # Eligibility is checked under the lock so that simultaneous requests can't activate the same client twice.
+    @opportunity.with_lock do
+      eligible_client_ids(client_ids_to_activate || []).each do |client_id|
+        match = ClientOpportunityMatch.where(client_id: client_id, opportunity_id: @opportunity, closed: false).
+          first_or_create(create_match_attributes(client_id))
+        match.activate!(touch_referral_event: @opportunity.match_route.auto_initialize_event?, user: current_user)
+      end
     end
     redirect_to opportunity_matches_path(@opportunity)
   end
 
   def update
     client_id = params[:id].to_i
-    return not_authorized! unless eligible_client_ids([client_id]).include?(client_id)
 
-    unless @opportunity.match_route.allow_multiple_active_matches
-      @opportunity.active_matches.each do |active_match|
-        MatchEvents::DecisionAction.create(match_id: active_match.id, decision_id: active_match.current_decision.id, action: :canceled, contact_id: current_user.contact&.id)
-        active_match.poached!
+    # Eligibility is checked under the lock so that simultaneous requests can't each leave a match active.
+    match = @opportunity.with_lock do
+      next unless eligible_client_ids([client_id]).include?(client_id)
+
+      unless @opportunity.match_route.allow_multiple_active_matches
+        next redirect_for_changed_matches(opportunity_matches_path(@opportunity)) if unconfirmed_active_matches?
+
+        @opportunity.active_matches.each do |active_match|
+          MatchEvents::DecisionAction.create(match_id: active_match.id, decision_id: active_match.current_decision.id, action: :canceled, contact_id: current_user.contact&.id)
+          active_match.poached!
+        end
       end
+
+      new_match = ClientOpportunityMatch.create(create_match_attributes(client_id))
+      new_match.activate!(touch_referral_event: @opportunity.match_route.auto_initialize_event?, user: current_user)
+      new_match
     end
+    return if performed?
+    return not_authorized! unless match
 
-    match = ClientOpportunityMatch.create(create_match_attributes(client_id))
-
-    match.activate!(touch_referral_event: @opportunity.match_route.auto_initialize_event?, user: current_user)
     redirect_to match_path match
   end
 
@@ -126,17 +140,8 @@ class OpportunityMatchesController < ApplicationController
         @opportunity.visible_by?(current_user)
   end
 
-  # You can activate a match if all of the following are true:
-  # 1. the opportunity's voucher is available
-  # 2. the match hasn't succeeded
-  # 3. you have can edit all clients or this opportunity is editable by you
-  # 4. you've been given the can activate matches permission
   def can_activate_match?
-    return false unless @opportunity.voucher&.available?
-    return false if @opportunity.successful_match
-    return false unless current_user.can_edit_all_clients? || @opportunity.editable_by?(current_user)
-
-    current_user.can_activate_matches?
+    @opportunity.match_activatable_by?(current_user)
   end
   helper_method :can_activate_match?
 
@@ -148,7 +153,10 @@ class OpportunityMatchesController < ApplicationController
     @show_confidential_names = can_view_client_confidentiality? && params[:confidential_override].present?
   end
 
+  # Call under the vacancy's lock: the before_action's check can be out of date by the time the lock is granted.
   def eligible_client_ids(requested_ids)
+    return [] unless can_activate_match?
+
     eligible = @opportunity.matching_clients(Client.available_for_matching(@opportunity.match_route)).
       where(id: requested_ids).pluck(:id)
     eligible - @opportunity.active_matches.pluck(:client_id)

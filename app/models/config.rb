@@ -7,6 +7,8 @@
 # frozen_string_literal: true
 
 class Config < ApplicationRecord
+  has_paper_trail
+
   after_save :invalidate_cache
   before_create :set_defaults
   serialize :non_hmis_fields, type: Array

@@ -20,10 +20,6 @@ module Notifications::Four
       match.four_match_recommendation_hsa_decision
     end
 
-    def show_client_info?
-      true
-    end
-
     def allows_registration?
       true
     end

@@ -14,3 +14,5 @@
         - @opportunity.active_matches.each do |match|
           %li= link_to "Match #{match.id}", match_path(match.id)
       %p Be sure to check the box to prevent new automatic matches.
+    - if @match.restrictions_on_reopening.include?(:opportunity_filled)
+      %h4 Another match has filled this vacancy.

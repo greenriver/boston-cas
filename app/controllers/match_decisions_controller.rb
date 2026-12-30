@@ -15,6 +15,7 @@ class MatchDecisionsController < ApplicationController
   skip_before_action :authenticate_user!
   before_action :require_match_access_context!
   before_action :find_match!
+  around_action :with_vacancy_lock, only: [:update]
   before_action :find_decision!
   before_action :authorize_decision!
   before_action :authorize_notification_recreation!, only: [:recreate_notifications]
@@ -56,13 +57,13 @@ class MatchDecisionsController < ApplicationController
       end
       @decision.update(status: status)
       redirect_to access_context.match_path(@match)
-    elsif !@decision.editable?
-      flash[:error] = 'Sorry, a response has already been recorded and this step is now locked.'
-      redirect_to access_context.match_decision_path(@match, @decision)
-
     elsif @match.closed?
       flash[:error] = 'Sorry, that match has already been closed.'
       redirect_to access_context.match_path(@match)
+
+    elsif !@decision.editable?
+      flash[:error] = 'Sorry, a response has already been recorded and this step is now locked.'
+      redirect_to access_context.match_decision_path(@match, @decision)
 
     elsif !@decision.status_allowed_for?(decision_params[:status], current_contact)
       flash[:alert] = 'Sorry, you are not authorized to access that.'

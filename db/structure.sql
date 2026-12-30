@@ -737,7 +737,8 @@ CREATE TABLE public.configs (
     include_note_in_email_default boolean,
     notify_all_on_progress_update boolean DEFAULT false,
     send_match_summary_email_on integer,
-    vacancy_submission_mechanism character varying DEFAULT 'traditional'::character varying
+    vacancy_submission_mechanism character varying DEFAULT 'traditional'::character varying,
+    include_client_name_in_notifications boolean DEFAULT true NOT NULL
 );
 
 
@@ -7863,6 +7864,7 @@ ALTER TABLE ONLY public.vouchers
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261228000001'),
 ('20261220000001'),
 ('20261209000002'),
 ('20261209000001'),

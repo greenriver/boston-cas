@@ -65,9 +65,27 @@ Decline review steps copy `fourteen_eligibility_screening_decline.rb`: statuses 
 - Shelter agency sees the client from `route.first_client_step` onward (a `match_steps_for_reporting` key).
 - Any other contact type can be given its own reveal step by overriding `client_reveal_step_for(contact_type)` on the route (route 14: HSP from Eligibility Screening, HSA from Voucher Administrator Review). Return `nil` to fall back to the default rules (`contacts_editable_by_hsa`, `client_info_approved_for_release?`, the release-of-information gate used by routes Default and Thirteen).
 
+### In notification emails
+
+An email shows the client's name only when all of these pass (`Notifications::Base#include_client_name?`):
+
+1. `show_client_info_to?` is true for the recipient. On a closed match, a contact type with its own reveal step gets the name only if the match is known to have closed at or after that step, unless the recipient is also a shelter agency contact or can view all clients.
+2. The match is not confidential, and it has reached the first client step or the recipient can reject or approve matches. A closed match is judged by the step of the last recorded response before it closed.
+3. The Site Config setting "Include client names in match notifications" is on. Turning it off does not change messages already stored.
+4. The step allows it (`include_client_name_in_notification_for?(contact)`). A step's own emails use that step. Declined, rejected, canceled and success emails use the current step when the email is delivered (after a decline with a review step, that is the review step) or, once the match is closed, the step of the last recorded response before it closed. If the last event is a step back or a reopen, or there is none, the route's default applies. A step that overrides `record_action_event!` must still record every response that closes the match, because checks 1, 2 and 4 use the last recorded response.
+
+Routes have two hooks, both defaulting to `true`. Neither can get past checks 1-3.
+
+- `MatchRoutes::Base#include_client_name_in_notifications_by_default?` sets the default for every step on the route.
+- `MatchDecisions::Base#include_client_name_in_notification_for?(contact)` overrides it for one step.
+
+When a check fails, the email shows `(name hidden)`, the client's non-HMIS identifier, or `(name withheld — <match id>)` instead.
+
+Print the name only with `= render 'client_details'`. `spec/mailers/notifications_mailer_client_name_spec.rb` checks the templates for direct uses of the client's name.
+
 ## Notifications and mail
 
-`Notifications::Base#notification_type` is the demodulized underscored class name. It is used three ways, so names must be globally unique across routes:
+`Notifications::Base#notification_type` is the demodulized underscored class name unless a class overrides it, as most route Six and Eleven classes do to add a prefix. It is used three ways, so names must be globally unique across routes:
 
 1. `NotificationsMailer#<notification_type>(notification)` must exist (the `Route<Name>MailerMethods` concern).
 2. `app/views/notifications_mailer/<notification_type>.text.haml` must exist, flat in that directory. Rails resolves templates by mailer method name; a per-route subfolder does not work.
@@ -112,6 +130,7 @@ Stall responses come from `StalledResponse.all_responses`; a step with no rows f
 | `spec/mailers/notifications_mailer_route_fourteen_spec.rb` | one real email renders |
 | `spec/requests/route_fourteen_decision_views_spec.rb` | every decision page renders; decline control present/absent where expected |
 | `spec/models/client_opportunity_match_route_fourteen_visibility_spec.rb` | reveal boundaries per contact type; an existing route unchanged |
+| `spec/mailers/notifications_mailer_client_name_spec.rb` | nothing to copy: covers every route's emails, new ones included. For each step that withholds the name, add its `[route, step]` pair to `withheld_by_rule` |
 
 Specs use `MatchRoutes::<Name>.first` (seeded by `spec_helper`), not a factory. Do not run two rspec processes at once: `after(:suite)` truncates `match_routes`, so a finishing run wipes the other's route.
 

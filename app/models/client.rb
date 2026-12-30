@@ -251,14 +251,6 @@ class Client < ApplicationRecord
     hidden ? '(name hidden)' : name
   end
 
-  def client_identifier_label contact
-    if project_client&.non_hmis_client_identifier.present? && !contact.user_can_view_all_clients?
-      'Client Identifier'
-    else
-      'Client Name'
-    end
-  end
-
   def default_client_contacts
     @default_client_contacts ||= ClientContacts.new client: self
   end

@@ -15,9 +15,5 @@ module Notifications
     def event_label
       "#{Translation.translate('Housing Search Provider')} notified of potential match (no client details sent)"
     end
-
-    def show_client_info?
-      false
-    end
   end
 end
