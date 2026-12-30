@@ -174,7 +174,7 @@ class NonHmisClientsController < ApplicationController
 
   def new
     @non_hmis_client = client_source.new(agency_id: current_user.agency&.id)
-    @contact_id = current_user.contact.id
+    @contact_id = current_user.contact&.id
   end
 
   def show

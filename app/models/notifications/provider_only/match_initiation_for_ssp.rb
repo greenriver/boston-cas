@@ -16,10 +16,6 @@ module Notifications::ProviderOnly
       "#{Translation.translate('SSP')} notified of match detail"
     end
 
-    def show_client_info?
-      true
-    end
-
     def allows_registration?
       false
     end

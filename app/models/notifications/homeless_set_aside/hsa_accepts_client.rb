@@ -16,10 +16,6 @@ module Notifications::HomelessSetAside
       "#{Translation.translate('Housing Subsidy Administrator')} reviews match with client"
     end
 
-    def show_client_info?
-      true
-    end
-
     def allows_registration?
       true
     end

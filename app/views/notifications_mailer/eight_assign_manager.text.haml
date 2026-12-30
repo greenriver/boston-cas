@@ -5,7 +5,7 @@ CAS match needs a case manager.
 View details here:
 #{notification_match_decision_url @notification, @match, @decision}
 \
-#{@match.client.client_identifier_label(@contact)}: #{@match.client_name_for_contact(@contact, hidden: false)}
+= render 'client_details'
 \
 = render 'location_details'
 \

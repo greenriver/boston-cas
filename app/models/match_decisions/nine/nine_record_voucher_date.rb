@@ -103,9 +103,9 @@ module MatchDecisions::Nine
     #   :nine_record_voucher_date_housing_subsidy_admin
     # end
 
-    # Only record an event if we moved forward (which only happens if rfta_submitted is checked)
+    # Accepting without rfta_submitted only saves the voucher date; the match stays on this step
     def record_action_event! contact:
-      return unless rfta_submitted == true || rfta_submitted.to_s == '1'
+      return if status == 'accepted' && ! (rfta_submitted == true || rfta_submitted.to_s == '1')
 
       super(contact: contact)
     end

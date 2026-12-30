@@ -92,6 +92,12 @@ module MatchDecisions
       initialized? && match_open? && saved_status !~ /\A(accepted|confirmed|declined|canceled|rejected|complete|completed|scheduled|no_hearing|mitigation_required|mitigation_not_required|decline_overridden|decline_overridden_returned|decline_confirmed)\z/
     end
 
+    # Whether this step's emails may name the client to the contact. Returning true does not
+    # bypass the checks in Notifications::Base#include_client_name?.
+    def include_client_name_in_notification_for?(_contact)
+      match_route.include_client_name_in_notifications_by_default?
+    end
+
     def expires?
       false
     end

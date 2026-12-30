@@ -143,4 +143,25 @@ RSpec.describe 'Client update authorization', type: :request do
       end
     end
   end
+
+  describe 'parking a client as a user with no contact record' do
+    let(:user) { create :user, contact: nil }
+    let(:client) { create :client }
+    let!(:match) { create :client_opportunity_match, client: client, active: true }
+
+    before do
+      create :project_client, client_id: client.id, data_source: create(:data_source, :deidentified)
+      user.roles << create(:role, can_view_all_clients: true, can_edit_all_clients: true, can_reject_matches: true)
+      sign_in user
+    end
+
+    it 'cancels the active match and records the parking without a contact' do
+      patch client_path(client), params: { client: { prevent_matching_until: (Date.current + 1.week).to_s } }
+
+      expect(response).to redirect_to(client_path(client))
+      expect(match.reload).to have_attributes(active: false, closed: true, closed_reason: 'canceled')
+      expect(MatchEvents::Parked.where(match_id: match.id).pluck(:contact_id)).to eq([nil])
+      expect(client.unavailable_as_candidate_fors).to be_present
+    end
+  end
 end

@@ -16,10 +16,6 @@ module Notifications
       "#{Translation.translate('Housing Subsidy Administrator')} notified of potential match (no client details sent)"
     end
 
-    def show_client_info?
-      false
-    end
-
     def allows_registration?
       true
     end

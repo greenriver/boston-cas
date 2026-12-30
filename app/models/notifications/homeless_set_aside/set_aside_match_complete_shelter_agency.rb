@@ -16,10 +16,6 @@ module Notifications::HomelessSetAside
       "#{Translation.translate('Shelter Agency Contact')} notified of match completion"
     end
 
-    def show_client_info?
-      true
-    end
-
     def allows_registration?
       false
     end

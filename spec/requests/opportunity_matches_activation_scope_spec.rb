@@ -62,8 +62,43 @@ RSpec.describe 'Match activation is limited to the eligible client list', type: 
     expect(Client.visible_by(user)).to be_empty
   end
 
+  # Runs the block just before the controller gets the vacancy's lock, as if another request had held it.
+  def while_waiting_for_the_lock
+    allow_any_instance_of(Opportunity).to receive(:with_lock).and_wrap_original do |with_lock, *args, &block|
+      yield
+      with_lock.call(*args, &block)
+    end
+  end
+
+  def fill_vacancy
+    filled_by = create(:client_opportunity_match, opportunity: Opportunity.find(opportunity.id), match_route: route)
+    filled_by.activate!
+    filled_by.succeeded!
+  end
+
   context 'when the route allows multiple active matches' do
     before { route.update!(allow_multiple_active_matches: true) }
+
+    it 'leaves a match alone when another request activated it first' do
+      while_waiting_for_the_lock do
+        match.activate!
+        match.match_recommendation_dnd_staff_decision.update_columns(status: 'accepted')
+      end
+
+      post opportunity_matches_path(opportunity), params: { checkboxes: { eligible_client.id.to_s => '1' } }
+
+      expect(match.match_recommendation_dnd_staff_decision.reload.status).to eq('accepted')
+      expect(ClientOpportunityMatch.where(client: eligible_client, opportunity: opportunity)).to contain_exactly(match)
+    end
+
+    it 'activates no one when another match filled the vacancy first' do
+      while_waiting_for_the_lock { fill_vacancy }
+
+      post opportunity_matches_path(opportunity), params: { checkboxes: { other_eligible_client.id.to_s => '1' } }
+
+      expect(ClientOpportunityMatch.where(client: other_eligible_client)).to be_empty
+      expect(opportunity.reload.active_matches).to be_empty
+    end
 
     it 'does not activate a match for an available client rejected for the opportunity' do
       expect do
@@ -121,12 +156,75 @@ RSpec.describe 'Match activation is limited to the eligible client list', type: 
       expect(ClientOpportunityMatch.where(client: eligible_client, opportunity: opportunity).count).to eq(1)
     end
 
+    def activate_button(client)
+      Nokogiri::HTML(response.body).at_css(%(a[data-method="patch"][href^="#{opportunity_match_path(opportunity, client.id)}"]))
+    end
+
     it 'cancels the current active match and activates the requested eligible client' do
       match.activate!
-      patch opportunity_match_path(opportunity, other_eligible_client.id)
+      get opportunity_matches_path(opportunity)
+      patch activate_button(other_eligible_client)['href']
 
       expect(match.reload.closed_reason).to eq('canceled')
       expect(ClientOpportunityMatch.find_by(client: other_eligible_client, opportunity: opportunity)&.active).to eq(true)
+    end
+
+    it 'names every active match that will be canceled in the activate warning' do
+      match.activate!
+      second_match = create(:client_opportunity_match, opportunity: opportunity, match_route: route, active: true)
+      get opportunity_matches_path(opportunity)
+
+      expect(activate_button(other_eligible_client)['data-confirm']).
+        to include("(name withheld — #{match.id})", "(name withheld — #{second_match.id})")
+    end
+
+    it 'changes nothing when a match was activated after the page showed none' do
+      while_waiting_for_the_lock { match.activate! }
+
+      patch opportunity_match_path(opportunity, other_eligible_client.id)
+
+      expect(response).to redirect_to(opportunity_matches_path(opportunity))
+      expect(flash[:alert]).to eq("The active matches on vacancy #{opportunity.id} have changed. No matches were changed.")
+      expect(opportunity.reload.active_matches).to contain_exactly(match)
+      expect(ClientOpportunityMatch.where(client: other_eligible_client)).to be_empty
+    end
+
+    it 'refuses the client when another request activated the same client first' do
+      first_match = nil
+      while_waiting_for_the_lock do
+        first_match = create(:client_opportunity_match, client: other_eligible_client, opportunity: opportunity, match_route: route)
+        first_match.activate!
+      end
+
+      patch opportunity_match_path(opportunity, other_eligible_client.id)
+
+      expect(response).to redirect_to(root_path)
+      expect(ClientOpportunityMatch.where(client: other_eligible_client, opportunity: opportunity)).to contain_exactly(first_match)
+      expect(first_match.reload).to have_attributes(active: true, closed: false)
+    end
+
+    it 'refuses the client when another match filled the vacancy first' do
+      while_waiting_for_the_lock { fill_vacancy }
+
+      patch opportunity_match_path(opportunity, other_eligible_client.id)
+
+      expect(response).to redirect_to(root_path)
+      expect(ClientOpportunityMatch.where(client: other_eligible_client)).to be_empty
+      expect(opportunity.reload.active_matches).to be_empty
+    end
+
+    it 'keeps the current active match when activating the requested client fails' do
+      match.activate!
+      allow_any_instance_of(MatchDecisions::MatchRecommendationDndStaff).
+        to receive(:initialize_decision!).and_raise('activation failed')
+
+      expect do
+        patch opportunity_match_path(opportunity, other_eligible_client.id, confirmed_match_ids: [match.id])
+      end.to raise_error('activation failed')
+
+      expect(match.reload).to have_attributes(active: true, closed: false, closed_reason: nil)
+      expect(match.decision_actions.count).to eq(0)
+      expect(ClientOpportunityMatch.where(client: other_eligible_client, opportunity: opportunity).count).to eq(0)
     end
 
     it 'withholds the current active client name in the activate warning' do

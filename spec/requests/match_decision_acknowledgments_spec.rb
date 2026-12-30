@@ -68,6 +68,19 @@ RSpec.describe 'Match decision acknowledgments', type: :request do
       expect(decision.reload.status).to eq('pending')
     end
 
+    it 'refuses a match that closes while the request waits for the vacancy' do
+      allow_any_instance_of(Opportunity).to receive(:with_lock).and_wrap_original do |with_lock, *args, &block|
+        ClientOpportunityMatch.find(match.id).update!(active: false, closed: true, closed_reason: 'canceled')
+        with_lock.call(*args, &block)
+      end
+
+      post acknowledgment_path
+
+      expect(response).to have_http_status(:forbidden)
+      expect(decision.reload.status).to eq('pending')
+      expect(next_decision.reload.status).to be_nil
+    end
+
     it 'refuses a step that is already acknowledged' do
       decision.update!(status: 'acknowledged')
       next_decision.initialize_decision!(send_notifications: false)

@@ -4,6 +4,8 @@
 # License detail: https://github.com/greenriver/boston-cas/blob/stable/LICENSE.md
 ###
 
+# frozen_string_literal: true
+
 module MatchEvents
   class ClientInformed < Base
     def name
@@ -11,7 +13,7 @@ module MatchEvents
     end
 
     def contact_name
-      match.client&.full_name
+      'Client'
     end
   end
 end
