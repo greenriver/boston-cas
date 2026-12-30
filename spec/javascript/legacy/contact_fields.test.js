@@ -42,10 +42,10 @@ const mountContactForm = (formClass = 'jContactForm') => {
   return { form, submit }
 }
 
-const picker = () => document.querySelector('[data-contact-type="shelter_agency_contacts"]')
-const pick = (value) => {
-  picker().value = value
-  picker().dispatchEvent(new Event('change', { bubbles: true }))
+const picker = (type = 'shelter_agency_contacts') => document.querySelector(`[data-contact-type="${type}"]`)
+const pick = (value, type) => {
+  picker(type).value = value
+  picker(type).dispatchEvent(new Event('change', { bubbles: true }))
 }
 const shownInPicker = () => document.querySelector('[data-contact-type="shelter_agency_contacts"] ~ .select2-container .select2-selection__rendered').textContent
 const saved = (inputName, id) => document.querySelector(`.jContactHidden[name="${inputName}"][value="${id}"]`)
@@ -53,17 +53,27 @@ const clickDelete = (inputName, id) => saved(inputName, id).parentElement.queryS
 const posted = (form) => [...new FormData(form)].filter(([, value]) => value !== '')
 
 describe('picking a contact', () => {
-  it('adds the contact to the form and submits it', () => {
+  it.each([
+    ['shelter_agency_contacts', [[shelterInput, '7'], [shelterInput, '1'], [shelterInput, '2'], [staffInput, '1']]],
+    ['dnd_staff_contacts', [[shelterInput, '1'], [shelterInput, '2'], [staffInput, '7'], [staffInput, '1']]],
+  ])('adds the contact picked in %s to the form and submits it', (type, expected) => {
     const { form, submit } = mountContactForm()
 
-    pick('7')
+    pick('7', type)
 
-    expect(posted(form)).toEqual([
-      [shelterInput, '7'],
-      [shelterInput, '1'],
-      [shelterInput, '2'],
-      [staffInput, '1'],
-    ])
+    expect(posted(form)).toEqual(expected)
+    expect(submit).toHaveBeenCalledTimes(1)
+  })
+
+  it('adds nothing and submits nothing for a blank pick', () => {
+    const { form, submit } = mountContactForm()
+    pick('7')
+    expect(submit).toHaveBeenCalledTimes(1)
+    const before = [...new FormData(form)]
+
+    pick('')
+
+    expect([...new FormData(form)]).toEqual(before)
     expect(submit).toHaveBeenCalledTimes(1)
   })
 })

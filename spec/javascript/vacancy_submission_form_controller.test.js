@@ -172,13 +172,15 @@ describe('forwarded unit data', () => {
     expect([...requests[1].options.body]).toEqual([])
   })
 
-  it('posts nested values, dropping blank scalars and empty arrays but keeping blank array entries', async () => {
+  it('posts nested values with 0 and false, dropping blank scalars and empty arrays but keeping blank array entries', async () => {
     const forward = {
       units: [
         {
           name: 'A & B = C',
           notes: '',
           floor: null,
+          bedrooms: 0,
+          accessible: false,
           tags: ['x', ''],
           features: [],
           address: { city: 'Boston', zip: '' },
@@ -193,6 +195,8 @@ describe('forwarded unit data', () => {
 
     expect([...requests[0].options.body]).toEqual([
       ['units[0][name]', 'A & B = C'],
+      ['units[0][bedrooms]', '0'],
+      ['units[0][accessible]', 'false'],
       ['units[0][tags][]', 'x'],
       ['units[0][tags][]', ''],
       ['units[0][address][city]', 'Boston'],
@@ -296,6 +300,18 @@ describe('unit errors', () => {
     }
     expect(field('filled').classList).not.toContain('is-invalid')
     expect(field('optional').classList).not.toContain('is-invalid')
+  })
+
+  it('does not apply the errors again after the sub-program changes', async () => {
+    await loadUnits([{ message: 'Something else is wrong', unit_index: 0 }], requiredFields)
+    expect(field('blank').classList).toContain('is-invalid')
+    expect(container().querySelector('.alert')).not.toBeNull()
+
+    choose('subProgramSelect', '12')
+    requests[1].respond(`<p>Reloaded</p>${requiredFields}`)
+    await vi.waitFor(() => expect(container().textContent).toContain('Reloaded'))
+
+    expect(container().querySelector('.is-invalid, .invalid-feedback, .alert')).toBeNull()
   })
 
   it('leaves blank required fields unmarked when there are no errors', async () => {

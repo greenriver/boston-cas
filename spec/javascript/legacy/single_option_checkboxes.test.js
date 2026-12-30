@@ -51,4 +51,25 @@ describe('SingleOptionCheckboxes', () => {
     box('other').click()
     expect(checked()).toEqual(['first', 'other'])
   })
+
+  it('keeps the choice in another form that uses the same name', () => {
+    const responseName = 'status_update[response][]'
+    const statusForm = (id) => `
+      <form class="new_status_update">
+        <input type="checkbox" id="${id}" name="${responseName}" value="1">
+      </form>
+    `
+    document.body.innerHTML = statusForm('engaging') + statusForm('notEngaging')
+    for (const form of document.querySelectorAll('form')) {
+      new window.App.SingleOptionCheckboxes(form, responseName)
+    }
+
+    box('engaging').click()
+    box('notEngaging').click()
+    expect(checked()).toEqual(['engaging', 'notEngaging'])
+
+    box('engaging').click()
+    box('engaging').click()
+    expect(checked()).toEqual(['engaging', 'notEngaging'])
+  })
 })

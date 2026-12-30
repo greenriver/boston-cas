@@ -81,6 +81,12 @@ describe('Select2Input', () => {
     expect(shownChoices()).toEqual([])
   })
 
+  it('labels the search field of a multiple select', () => {
+    mountSelect('multiple')
+
+    expect(document.querySelector('.select2-search__field').getAttribute('aria-label')).toBe('Search')
+  })
+
   it.each([
     ['a single select', '', '.select2-selection'],
     ['a multiple select', 'multiple', '.select2-search__field'],
