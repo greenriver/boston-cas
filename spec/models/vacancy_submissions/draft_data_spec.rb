@@ -44,12 +44,22 @@ RSpec.describe VacancySubmissions::DraftData do
       expect(result.values_at('units', 'required_document_names')).to eq([[], []])
     end
 
-    it 'does not carry stored units or documents to another sub-program' do
-      other = create(:sub_program, program: program, program_type: 'Project-Based', building: building)
+    context 'with another sub-program' do
+      let(:other) { create(:sub_program, program: program, program_type: 'Project-Based', building: building) }
 
-      result = draft_data(form_params, to: other).to_h
+      [{ units_posted: '1' }, { required_documents_posted: '1' }].each do |markers|
+        it "raises when only #{markers.keys.sole} is posted and the other section holds entries" do
+          expect { draft_data(form_params(**markers), to: other).to_h }.to raise_error(described_class::SectionNotLoaded)
+        end
+      end
 
-      expect(result.values_at('sub_program_id', 'units', 'required_document_names')).to eq([other.id, [], []])
+      it 'gives empty sections when neither is posted and none holds entries' do
+        submission.update!(draft_data: submission.draft_data.merge('units' => [], 'required_document_names' => nil))
+
+        result = draft_data(form_params, to: other).to_h
+
+        expect(result.values_at('sub_program_id', 'units', 'required_document_names')).to eq([other.id, [], []])
+      end
     end
 
     it 'ignores posted requirements and keeps the stored ones without the permission' do
@@ -94,7 +104,7 @@ RSpec.describe VacancySubmissions::DraftData do
 
     it 'takes the program, route and voucher flag from the sub-program, not the posted values' do
       other = create(:sub_program, program: create(:program), program_type: 'Tenant-Based')
-      posted = form_params(program_id: program.id.to_s, sub_program_id: sub_program.id.to_s, route: 'Posted route', is_voucher: false)
+      posted = form_params(program_id: program.id.to_s, sub_program_id: sub_program.id.to_s, route: 'Posted route', is_voucher: false, units_posted: '1', required_documents_posted: '1')
 
       result = draft_data(posted, to: other).to_h
 
@@ -106,7 +116,7 @@ RSpec.describe VacancySubmissions::DraftData do
       voucher = create(:sub_program, program: program, program_type: 'Tenant-Based')
       submission.update!(draft_data: submission.draft_data.merge('sub_program_id' => voucher.id, 'is_voucher' => true))
 
-      expect(draft_data(form_params).to_h['is_voucher']).to eq(false)
+      expect(draft_data(form_params(units_posted: '1', required_documents_posted: '1')).to_h['is_voucher']).to eq(false)
     end
 
     it 'merges into the values stored when it is called, not when it is built' do

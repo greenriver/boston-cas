@@ -16,7 +16,7 @@ module VacancySubmissions
     end
 
     def call!
-      sub_program = resolve_sub_program!
+      sub_program = vacancy_submission.open_sub_program!
 
       updated_units = Array(vacancy_submission.units).map do |unit_hash|
         unit = build_unit_for(unit_hash) if sub_program.has_buildings?
@@ -33,15 +33,6 @@ module VacancySubmissions
     private
 
     attr_reader :vacancy_submission, :user
-
-    def resolve_sub_program!
-      program = Program.find_by(id: vacancy_submission.program_id)
-      sub_program = program&.sub_programs&.find_by(id: vacancy_submission.sub_program_id)
-      return sub_program if sub_program.present? && !sub_program.closed?
-
-      vacancy_submission.errors.add(:sub_program_id, sub_program ? 'is closed' : 'could not be resolved to a Sub-Program')
-      raise ActiveRecord::RecordInvalid.new(vacancy_submission)
-    end
 
     def create_voucher!(sub_program, unit_hash, unit: nil)
       options = {

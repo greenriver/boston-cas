@@ -52,9 +52,9 @@ class VacancySubmissionsController < ApplicationController
   before_action :require_can_submit_or_review_vacancies!, only: [:show, :destroy]
   before_action :require_can_review_vacancies!, only: [:approve, :return_submission, :archive, :restore]
   before_action :require_can_add_vacancies!, only: [:resubmit, :edit, :update]
-  before_action :load_submission, only: [:approve, :return_submission, :resubmit, :archive, :restore, :destroy]
-  before_action :load_editable_submission, only: [:edit, :update]
-  # Not rescue_from, which would skip the after_action that logs the refused request.
+  before_action :load_submission, only: [:edit, :update, :approve, :return_submission, :resubmit, :archive, :restore, :destroy]
+  # Not rescue_from or a redirect in a before_action: both skip the after_action that logs the
+  # refused request.
   around_action :refuse_invalid_transition, only: [:approve, :return_submission, :resubmit, :archive, :restore, :update, :destroy]
 
   def index
@@ -110,6 +110,8 @@ class VacancySubmissionsController < ApplicationController
   end
 
   def edit
+    return refuse_transition unless @submission.may?(:edit)
+
     @program = Program.find_by(id: @submission.program_id)
     @sub_program = @program&.sub_programs&.find_by(id: @submission.sub_program_id)
     load_form_data(@submission)
@@ -118,18 +120,17 @@ class VacancySubmissionsController < ApplicationController
   # The stored status decides what a save means. The button only chooses whether a draft is
   # submitted, so a returned submission never becomes a draft.
   def update
+    return refuse_transition unless @submission.may?(:edit)
+
     choices = program_choices(@submission)
     program = choices.find_program(submission_params[:program_id])
     sub_program = program && choices.find_sub_program(submission_params[:sub_program_id], program: program)
 
     unless program && sub_program
-      @program = Program.find_by(id: @submission.program_id)
-      @sub_program = @program&.sub_programs&.find_by(id: @submission.sub_program_id)
-      load_form_data(@submission)
-      assign_posted_entries(@submission)
-      @submission.errors.add(:program_id, :blank) unless program
-      @submission.errors.add(:sub_program_id, :blank) unless sub_program
-      return render :edit, status: :unprocessable_entity
+      return render_stored_edit do |errors|
+        errors.add(:program_id, :blank) unless program
+        errors.add(:sub_program_id, :blank) unless sub_program
+      end
     end
 
     @program = program
@@ -138,6 +139,10 @@ class VacancySubmissionsController < ApplicationController
       submit_draft(sub_program)
     else
       save_changes(sub_program)
+    end
+  rescue VacancySubmissions::DraftData::SectionNotLoaded
+    render_stored_edit do |errors|
+      errors.add(:sub_program_id, 'was changed before its units and documents loaded. Nothing was saved. Select it again and wait for them to load.')
     end
   rescue ActiveRecord::RecordInvalid
     load_form_data(@submission)
@@ -229,11 +234,6 @@ class VacancySubmissionsController < ApplicationController
     @submission = visible_submissions.find(params[:id])
   end
 
-  def load_editable_submission
-    @submission = visible_submissions.find(params[:id])
-    refuse_transition unless @submission.may?(:edit)
-  end
-
   def refuse_invalid_transition
     yield
   rescue VacancySubmission::InvalidTransition
@@ -282,6 +282,16 @@ class VacancySubmissionsController < ApplicationController
 
   def posted_draft_data(submission, sub_program)
     VacancySubmissions::DraftData.new(params: submission_params, submission: submission, sub_program: sub_program, can_assign_requirements: can_assign_requirements?)
+  end
+
+  # Shows the edit form with the stored program, units and documents and the typed notes.
+  def render_stored_edit
+    @program = Program.find_by(id: @submission.program_id)
+    @sub_program = @program&.sub_programs&.find_by(id: @submission.sub_program_id)
+    load_form_data(@submission)
+    assign_posted_entries(@submission)
+    yield @submission.errors
+    render :edit, status: :unprocessable_entity
   end
 
   # Puts the typed notes on the record for a re-render that saves nothing.

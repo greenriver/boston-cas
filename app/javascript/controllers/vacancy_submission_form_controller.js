@@ -120,7 +120,7 @@ export default class extends Controller {
     return container.querySelector('[name$="_posted]"]') !== null
   }
 
-  // A save needs a sub-program, and one sent while a section is missing drops that section's entries.
+  // A save needs a sub-program and both loaded sections.
   updateSubmitButtons() {
     const missing = this.subProgramSelectTarget.value === '' ||
       [this.documentsContainerTarget, this.vacancyContainerTarget].some(el => !this.hasPostedMarker(el))

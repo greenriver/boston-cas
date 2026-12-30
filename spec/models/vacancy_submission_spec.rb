@@ -2014,6 +2014,21 @@ RSpec.describe VacancySubmission, type: :model do
         end.not_to change(VacancySubmissionNote, :count)
         expect(submission.reload.status).to eq('return_changes_requested')
       end
+
+      {
+        'whose sub-program was deleted' => -> { SubProgram.find(submission.sub_program_id).destroy },
+        'whose program was deleted' => -> { Program.find(submission.program_id).destroy },
+        'whose sub-program moved to another program' => -> { SubProgram.find(submission.sub_program_id).update!(program: create(:program)) },
+      }.each do |description, change|
+        it "refuses a submission #{description}, adding no note" do
+          instance_exec(&change)
+
+          expect do
+            expect { submission.resubmit!(user: user) }.to raise_error(ActiveRecord::RecordInvalid, /could not be resolved to a Sub-Program/)
+          end.not_to change(VacancySubmissionNote, :count)
+          expect(submission.reload.status).to eq('return_changes_requested')
+        end
+      end
     end
   end
 

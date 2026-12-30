@@ -9,6 +9,9 @@
 module VacancySubmissions
   # The draft_data a posted vacancy form saves over a submission's stored values.
   class DraftData
+    # The sub-program changed, and a section holding stored entries was not posted.
+    class SectionNotLoaded < StandardError; end
+
     # params are the permitted form params.
     def initialize(params:, submission:, sub_program:, can_assign_requirements:)
       @params = params
@@ -50,7 +53,11 @@ module VacancySubmissions
     # stored values then stay, unless they belong to another sub-program. A loaded section posts
     # its marker even when the user has emptied it.
     def keep_stored_section?(marker, key)
-      params[marker].blank? && params[key].blank? && submission.sub_program_id == sub_program.id
+      return false if params[marker].present? || params[key].present?
+      return true if submission.sub_program_id == sub_program.id
+      raise SectionNotLoaded if submission.public_send(key).present?
+
+      false
     end
 
     # Users without can_assign_requirements keep each unit's stored requirements;

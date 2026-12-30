@@ -377,6 +377,15 @@ class VacancySubmission < ApplicationRecord
     event != :restore || archived_from_status.in?(SUBMITTED_STATUSES)
   end
 
+  # The sub-program an approval would create vouchers in.
+  def open_sub_program!
+    sub_program = Program.find_by(id: program_id)&.sub_programs&.find_by(id: sub_program_id)
+    return sub_program if sub_program && !sub_program.closed?
+
+    errors.add(:sub_program_id, sub_program ? 'is closed' : 'could not be resolved to a Sub-Program')
+    raise ActiveRecord::RecordInvalid.new(self)
+  end
+
   # True once approval has created vouchers, including for a submission archived since.
   def approved?
     status == 'active' || (status == 'archived' && archived_from_status == 'active')
@@ -444,11 +453,7 @@ class VacancySubmission < ApplicationRecord
 
   def resubmit!(user:)
     transition!(:resubmit) do
-      if SubProgram.closed.exists?(id: sub_program_id)
-        errors.add(:sub_program_id, 'is closed')
-        raise ActiveRecord::RecordInvalid.new(self)
-      end
-
+      open_sub_program!
       self.enforce_required_housing_attributes = true
       update!(status: 'awaiting_approval')
       add_status_note!(user, 'Resubmitted for review.')

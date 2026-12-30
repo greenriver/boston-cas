@@ -98,12 +98,32 @@ RSpec.describe 'Archiving, restoring and deleting vacancy submissions', type: :r
       expect(flash[:alert]).to eq('This submission cannot be archived in its current state.')
     end
 
-    it 'writes a refused archive to the activity log' do
-      archived = submission_with(:archived)
-      logged = ActivityLog.where(controller_name: 'vacancy_submissions', action_name: 'archive', item_id: archived.id, user_id: reviewer.id)
+    describe 'the activity log' do
+      let(:reviewer) { user_with(can_review_vacancies: true, can_add_vacancies: true, can_view_programs: true) }
 
-      expect { post archive_vacancy_submission_path(archived) }.to change(logged, :count).by(1)
-      expect(flash[:alert]).to eq('This submission cannot be archived in its current state.')
+      {
+        'archive' => ['archived', ->(record) { post archive_vacancy_submission_path(record) }],
+        'edit' => ['edited', ->(record) { get edit_vacancy_submission_path(record) }],
+        'update' => ['edited', ->(record) { patch vacancy_submission_path(record), params: { vacancy_submission: { program_id: program.id, sub_program_id: sub_program.id } } }],
+      }.each do |action, (verb, request)|
+        it "records a refused #{action}" do
+          archived = submission_with(:archived)
+          logged = ActivityLog.where(controller_name: 'vacancy_submissions', action_name: action, item_id: archived.id, user_id: reviewer.id)
+
+          expect { instance_exec(archived, &request) }.to change(logged, :count).by(1)
+          expect(flash[:alert]).to eq("This submission cannot be #{verb} in its current state.")
+        end
+      end
+    end
+
+    it 'refuses an update with no program as a status refusal, not a form error' do
+      archived = submission_with(:archived)
+      reviewer.roles << create(:role, can_add_vacancies: true)
+
+      patch vacancy_submission_path(archived), params: { vacancy_submission: { program_id: '', sub_program_id: '' } }
+
+      expect(response).to redirect_to(vacancy_submission_path(archived))
+      expect(flash[:alert]).to eq('This submission cannot be edited in its current state.')
     end
 
     it 'sends no email for a restore of a submission that is not archived' do

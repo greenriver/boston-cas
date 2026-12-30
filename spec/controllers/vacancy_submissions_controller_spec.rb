@@ -1650,7 +1650,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     end
 
     it 'refuses update and keeps the stored form data' do
-      archive_after(:load_editable_submission)
+      archive_after(:load_submission)
       stored = submission.draft_data
       unit = stored['units'].first
 
@@ -1668,7 +1668,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     let!(:draft) { create(:vacancy_submission, :draft, user: user) }
 
     it 'refuses Save Draft and keeps the submitted form data' do
-      allow(controller).to receive(:load_editable_submission).and_wrap_original do |original|
+      allow(controller).to receive(:load_submission).and_wrap_original do |original|
         original.call
         VacancySubmission.find(draft.id).submit!(user: user)
       end
@@ -1692,7 +1692,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
 
     it 'submits the units from that save when Submit Vacancy posts no units' do
       newer_units = draft.units.map { |unit| unit.merge('unit_number' => '2B') }
-      allow(controller).to receive(:load_editable_submission).and_wrap_original do |original|
+      allow(controller).to receive(:load_submission).and_wrap_original do |original|
         original.call
         VacancySubmission.find(draft.id).update!(draft_data: draft.draft_data.merge('units' => newer_units))
       end

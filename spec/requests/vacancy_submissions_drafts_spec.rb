@@ -276,14 +276,52 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
         expect([draft.units, draft.required_document_names]).to eq([[], []])
       end
 
-      it 'does not carry units or documents over to another sub-program' do
-        draft = with_documents(draft_with)
-        other = create(:sub_program, program: program, program_type: 'Project-Based', building: building)
+      describe 'when the sub-program changes' do
+        let!(:other) { create(:sub_program, program: program, program_type: 'Project-Based', building: building) }
+        let(:message) { 'was changed before its units and documents loaded' }
 
-        save_draft(draft, sub_program_id: other.id)
+        {
+          'Save Draft without the units' => ['Save Draft', { required_documents_posted: '1' }],
+          'Save Draft without the documents' => ['Save Draft', { units_posted: '1' }],
+          'Submit Vacancy without either' => ['Submit Vacancy', {}],
+        }.each do |description, (commit, markers)|
+          it "refuses #{description} and keeps the stored entries" do
+            draft = with_documents(draft_with)
+            before = stored(draft)
 
-        draft.reload
-        expect([draft.sub_program_id, draft.units, draft.required_document_names]).to eq([other.id, [], []])
+            expect do
+              patch vacancy_submission_path(draft), params: form_params(commit, sub_program_id: other.id, notes: 'Keep me', **markers)
+            end.not_to have_enqueued_mail(VacancySubmissionsMailer, :submitted_for_review)
+
+            expect(response).to have_http_status(:unprocessable_entity)
+            expect(stored(draft)).to eq(before)
+            expect(field_errors('sub_program_id')).to include(message)
+            expect(typed_notes).to eq('Keep me')
+            expect(input_value('[units][0][unit_number]')).to eq('1A')
+          end
+        end
+
+        it 'refuses a returned submission and adds no note' do
+          record = returned_submission
+          before = stored(record)
+
+          save_draft(record, sub_program_id: other.id)
+
+          expect(response).to have_http_status(:unprocessable_entity)
+          expect(field_errors('sub_program_id')).to include(message)
+          expect(stored(record)).to eq(before)
+          expect(record.vacancy_submission_notes).to be_empty
+        end
+
+        it 'saves once both sections are posted' do
+          draft = with_documents(draft_with)
+
+          save_draft(draft, sub_program_id: other.id, units_posted: '1', units: { '0' => complete_unit.merge(unit_number: '2B') }, required_documents_posted: '1')
+
+          expect(response).to redirect_to(vacancy_submission_path(draft))
+          draft.reload
+          expect([draft.sub_program_id, draft.units.pluck('unit_number'), draft.required_document_names]).to eq([other.id, ['2B'], []])
+        end
       end
 
       it 'marks each loaded section' do
@@ -689,6 +727,34 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
 
       expect(response).to redirect_to(root_path)
       expect(VacancySubmission.find(draft.id)).to be_draft
+    end
+  end
+
+  {
+    'a submitter' => { can_view_opportunities: true, can_view_assigned_programs: true },
+    'a reviewer' => { can_view_opportunities: true, can_view_assigned_programs: true, can_review_vacancies: true },
+  }.each do |description, permissions|
+    context "when the author is #{description} who cannot add vacancies" do
+      let(:author) { user_with(**permissions) }
+
+      before { sign_in author }
+
+      {
+        'open the edit page of' => ->(record) { get edit_vacancy_submission_path(record) },
+        'save' => ->(record) { save_draft(record, units: { '0' => complete_unit }, notes: 'Changed') },
+        'submit' => ->(record) { submit(record, units: { '0' => complete_unit }, notes: 'Changed') },
+      }.each do |action, request|
+        it "refuses to #{action} their draft or returned submission" do
+          [draft_with, returned_submission].each do |record|
+            before = stored(record)
+
+            expect { instance_exec(record, &request) }.not_to have_enqueued_job
+
+            expect(response).to redirect_to(root_path), record.status
+            expect(stored(record)).to eq(before)
+          end
+        end
+      end
     end
   end
 
