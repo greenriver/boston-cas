@@ -134,6 +134,25 @@ RSpec.describe 'Qualified opportunities', type: :request do
         end
       end
 
+      it 'lists no vacancies for an unavailable client' do
+        client.update!(available: false)
+
+        get client_qualified_opportunities_path(client_id: client.id)
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).not_to include(opportunity_link(active_route_opportunity))
+      end
+
+      it 'omits only the vacancies on a route the client is blocked from' do
+        inactive_route.update!(active: true)
+        create(:unavailable_as_candidate_for, client: client, match_route_type: active_route.type)
+
+        get client_qualified_opportunities_path(client_id: client.id)
+
+        expect(response.body).not_to include(opportunity_link(active_route_opportunity))
+        expect(response.body).to include(opportunity_link(inactive_route_opportunity))
+      end
+
       it 'omits the match route column when only one route is active' do
         get client_qualified_opportunities_path(client_id: client.id)
 
@@ -249,6 +268,42 @@ RSpec.describe 'Qualified opportunities', type: :request do
         expect(flash[:alert]).to eq("#{client.full_name} no longer qualifies for vacancy #{active_route_opportunity.id}. No matches were changed.")
         expect(active_route_opportunity.reload.active_matches).to match_array(other_matches)
         expect(ClientOpportunityMatch.where(client: client)).to be_empty
+      end
+
+      {
+        'is unavailable' => -> { client.update!(available: false) },
+        "is blocked from the vacancy's route" => -> { create(:unavailable_as_candidate_for, client: client, match_route_type: active_route.type) },
+      }.each do |description, make_unavailable|
+        it "refuses a client who #{description} and keeps the vacancy's active matches" do
+          active_route.update!(allow_multiple_active_matches: false)
+          other_matches = create_other_matches
+          instance_exec(&make_unavailable)
+
+          patch client_qualified_opportunity_path(client, active_route_opportunity)
+
+          expect(response).to redirect_to(client_qualified_opportunities_path(client))
+          expect(active_route_opportunity.reload.active_matches).to match_array(other_matches)
+          expect(ClientOpportunityMatch.where(client: client)).to be_empty
+        end
+      end
+
+      it 'activates a client who is active in a match on another vacancy' do
+        elsewhere = create(:client_opportunity_match, match_route: active_route, client: client, active: true)
+
+        patch client_qualified_opportunity_path(client, active_route_opportunity)
+
+        expect(ClientOpportunityMatch.active.where(client: client).map(&:opportunity)).
+          to contain_exactly(elsewhere.opportunity, active_route_opportunity)
+      end
+
+      it "opens the client's existing match when that match blocks the client from the route" do
+        active_route.update!(routes_parked_on_active_match: [active_route.type])
+        patch client_qualified_opportunity_path(client, active_route_opportunity)
+        match = ClientOpportunityMatch.find_by!(client: client, opportunity: active_route_opportunity)
+
+        patch client_qualified_opportunity_path(client, active_route_opportunity)
+
+        expect(response).to redirect_to(match_path(match))
       end
 
       it 'refuses an opportunity on an inactive route' do

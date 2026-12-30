@@ -19,7 +19,7 @@ class QualifiedOpportunitiesController < ApplicationController
       joins(:opportunity).
       pluck(Opportunity.arel_table[:id].as('id').to_sql)
     @opportunities = opportunity_scope.select do |opportunity|
-      opportunity.matches_client?(@client) && ! @client_active_opportunity_ids.include?(opportunity.id)
+      client_qualifies_for?(opportunity) && ! @client_active_opportunity_ids.include?(opportunity.id)
     end
     @viewable_match_ids = ClientOpportunityMatch.active.accessible_by_user(current_user).
       where(opportunity_id: @opportunities.map(&:id)).
@@ -31,7 +31,7 @@ class QualifiedOpportunitiesController < ApplicationController
     match = @opportunity.with_lock do
       existing_match = @opportunity.active_matches.find_by(client_id: @client.id)
       next existing_match if existing_match
-      next unless @opportunity.matches_client?(@client)
+      next unless client_qualifies_for?(@opportunity)
 
       cancel_other_matches unless @opportunity.match_route.allow_multiple_active_matches
       activate_match
@@ -42,6 +42,19 @@ class QualifiedOpportunitiesController < ApplicationController
       client_qualified_opportunities_path(@client),
       alert: "#{@client.full_name} no longer qualifies for vacancy #{@opportunity.id}. No matches were changed.",
     )
+  end
+
+  private def client_qualifies_for?(opportunity)
+    client_available_on?(opportunity.match_route) && opportunity.matches_client?(@client)
+  end
+
+  # Client.available_for_matching would also exclude clients who are active in another match on
+  # the route, and this page lets staff activate those.
+  private def client_available_on?(route)
+    @client_available_on ||= {}
+    @client_available_on.fetch(route.id) do |route_id|
+      @client_available_on[route_id] = Client.available.available_as_candidate(route).exists?(@client.id)
+    end
   end
 
   private def cancel_other_matches
