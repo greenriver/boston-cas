@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import RoleManager from '../../app/javascript/controllers/role_manager_controller'
 import { mountController, stopStimulus } from './support/stimulus'
 
@@ -143,7 +143,14 @@ describe('role columns', () => {
 
 describe('searching permissions', () => {
   const searchInput = () => document.querySelector('[data-role-manager-target="searchInput"]')
-  const shownPermissions = (roleId) => permissions.filter((permission) => !checkbox(roleId, permission).closest('.form-check').classList.contains('hide'))
+  const shownPermissions = (roleId) => permissions.filter((permission) => !checkbox(roleId, permission).closest('.hide'))
+
+  // jsdom has no layout, so without this jQuery's :visible matches nothing.
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function () {
+      return this.closest('.hide') ? [] : [{}]
+    })
+  })
 
   const search = (text) => {
     searchInput().value = text
