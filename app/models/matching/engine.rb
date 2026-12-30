@@ -67,36 +67,38 @@ class Matching::Engine
   end
 
   def create_candidate_matches(opportunity)
-    matches_left_to_max = opportunity.matches_left_to_max
-    client_priority = 1
-    clients_for_matches(opportunity).each do |client|
-      universe_state = {
-        requirements: opportunity.requirements_for_archive,
-        services: opportunity.services_for_archive,
-        opportunity: opportunity.opportunity_details.opportunity_for_archive,
-        client: client.prepare_for_archive,
-      }
-      match = client.candidate_matches.create(
-        opportunity: opportunity,
-        client: client,
-        match_route: opportunity.match_route,
-        universe_state: universe_state,
-      )
+    # The list of vacancies loads once per run, and staff can activate a match before the engine gets to each one.
+    opportunity.with_lock do
+      next unless opportunity.available_candidate?
 
-      # If this is the highest priority client, activate the match if auto activation is enabled,
-      # Otherwise, create the match, and send a notification indicating people have been matched to the opportunity.
-      if client_priority == 1
-        if opportunity.match_route.should_activate_match
-          match.activate!(touch_referral_event: opportunity.match_route.auto_initialize_event?)
-        else
-          match.matched!
+      client_priority = 1
+      clients_for_matches(opportunity).each do |client|
+        universe_state = {
+          requirements: opportunity.requirements_for_archive,
+          services: opportunity.services_for_archive,
+          opportunity: opportunity.opportunity_details.opportunity_for_archive,
+          client: client.prepare_for_archive,
+        }
+        match = client.candidate_matches.create(
+          opportunity: opportunity,
+          client: client,
+          match_route: opportunity.match_route,
+          universe_state: universe_state,
+        )
+
+        # If this is the highest priority client, activate the match if auto activation is enabled,
+        # Otherwise, create the match, and send a notification indicating people have been matched to the opportunity.
+        if client_priority == 1
+          if opportunity.match_route.should_activate_match
+            match.activate!(touch_referral_event: opportunity.match_route.auto_initialize_event?)
+          else
+            match.matched!
+          end
         end
+
+        client_priority += 1
       end
-
-      client_priority += 1
     end
-
-    matches_left_to_max - opportunity.matches_left_to_max
   end
 
   def clients_for_matches opportunity
