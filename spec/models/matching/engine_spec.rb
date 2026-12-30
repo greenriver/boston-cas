@@ -7,7 +7,6 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
-include ActiveJob::TestHelper
 
 RSpec.describe Matching::Engine, type: :model do
   # MatchRoutes::ProviderOnly.first.update(should_cancel_other_matches: false)

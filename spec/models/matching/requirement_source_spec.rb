@@ -4,8 +4,9 @@
 # License detail: https://github.com/greenriver/boston-cas/blob/stable/LICENSE.md
 ###
 
+# frozen_string_literal: true
+
 require 'rails_helper'
-include ActiveJob::TestHelper
 
 # NOTE: requirements can be added at any of the following levels:
 # (This can be found by investigating inherited_requirements_by_source in InheritsRequirementsFromServicesOnly or the classes)

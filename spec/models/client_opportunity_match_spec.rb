@@ -7,9 +7,10 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
-include ActiveJob::TestHelper
 
 RSpec.describe ClientOpportunityMatch, type: :model do
+  include ActiveJob::TestHelper
+
   let!(:match) { create :client_opportunity_match, active: false }
   let(:priority) { create :priority_vispdat_priority }
   let(:provider_route) { create :provider_route, match_prioritization: priority }

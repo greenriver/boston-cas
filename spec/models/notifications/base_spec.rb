@@ -7,9 +7,10 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
-include ActiveJob::TestHelper
 
 RSpec.describe Notifications::Base, type: :model do
+  include ActiveJob::TestHelper
+
   describe '.create_for_match!' do
     let(:route) do
       r = MatchRoutes::Default.first
@@ -34,7 +35,6 @@ RSpec.describe Notifications::Base, type: :model do
 
     before do
       match.shelter_agency_contacts << shelter_contact
-      ActiveJob::Base.queue_adapter = :test
     end
 
     it 'passes decision_id to notifications and stores it on delivery events' do

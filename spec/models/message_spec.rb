@@ -10,7 +10,7 @@ require 'rails_helper'
 
 RSpec.describe Message, type: :model do
   include ActiveJob::TestHelper
-  ActiveJob::Base.queue_adapter = :test
+
   let!(:contact) { create :contact, email: 'noreply@greenriver.com' }
 
   describe '#sanitized_body' do

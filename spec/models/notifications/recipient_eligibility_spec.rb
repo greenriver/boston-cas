@@ -18,7 +18,6 @@ RSpec.describe 'Notification recipient eligibility', type: :model do
   let!(:inactive_user) { create(:user, contact: inactive_contact, active: false) }
 
   before do
-    ActiveJob::Base.queue_adapter = :test
     ActionMailer::Base.deliveries.clear
   end
 

@@ -7,9 +7,10 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
-include ActiveJob::TestHelper
 
 RSpec.describe MatchDecisions::Base, type: :model do
+  include ActiveJob::TestHelper
+
   describe '#notify_contact_of_action_taken_on_behalf_of' do
     let(:route) do
       r = MatchRoutes::Default.first
@@ -28,7 +29,6 @@ RSpec.describe MatchDecisions::Base, type: :model do
 
     before do
       match.shelter_agency_contacts << shelter_contact
-      ActiveJob::Base.queue_adapter = :test
     end
 
     context 'when decision has notify_on_behalf_of? true' do
