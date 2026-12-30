@@ -1,5 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import VacancySubmissionForm from '../../app/javascript/controllers/vacancy_submission_form_controller'
+import VacancyUnits from '../../app/javascript/controllers/vacancy_units_controller'
+import { loadLegacyScript } from './support/legacy'
 import { mountController } from './support/stimulus'
 
 const programs = [
@@ -201,14 +203,22 @@ describe('forwarded unit data', () => {
 })
 
 describe('unit errors', () => {
+  beforeAll(() => {
+    loadLegacyScript('vendor/assets/javascripts/select2.js')
+    loadLegacyScript('app/assets/javascripts/select_two.es6')
+  })
+
   const container = () => target('vacancyContainer')
   const field = (name) => container().querySelector(`[name="${name}"]`)
 
   const loadUnits = async (errors, html) => {
-    await mountForm(`<div data-vacancy-submission-form-target="vacancyContainer" data-field-errors='${attribute(errors)}'></div>`)
+    const { application } = await mountForm(`<div data-vacancy-submission-form-target="vacancyContainer" data-field-errors='${attribute(errors)}'></div>`)
+    // Starts select2 on the loaded selects, after the form controller has marked the errors.
+    application.register('vacancy-units', VacancyUnits)
     choose('programSelect', '1')
     requests[0].respond(html)
     await vi.waitFor(() => expect(container().children.length).toBeGreaterThan(0))
+    await settle()
   }
 
   it('marks the input named by a nested field path', async () => {
@@ -249,12 +259,15 @@ describe('unit errors', () => {
         { message: 'Unit 1 name is blank', unit_index: 0, field: 'name', field_message: 'is blank' },
         { message: 'Unit 1 rule needs a value', unit_index: 0, field: 'requirements_attributes[0][variable]', field_message: 'needs a value' },
       ],
-      `<div data-unit-entry>
-        <div><input name="${name}" required value=""></div>
-        <div data-req-entry>
-          <select multiple required data-req-multi-display></select>
-          <span class="select2-container"></span>
-          <input type="hidden" name="${variable}" value="">
+      `<div data-controller="vacancy-units">
+        <div data-vacancy-units-target="list">
+          <div data-unit-entry>
+            <div><input name="${name}" required value=""></div>
+            <div data-req-entry>
+              <select class="select2" multiple required data-req-multi-display></select>
+              <input type="hidden" name="${variable}" value="">
+            </div>
+          </div>
         </div>
       </div>`,
     )
