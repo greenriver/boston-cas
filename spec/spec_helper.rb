@@ -108,6 +108,7 @@ RSpec.configure do |config|
   # =end
 
   config.include ActiveSupport::Testing::TimeHelpers
+  config.after(:each) { travel_back }
 
   config.before(:suite) do
     Rails.application.load_seed # loading seeds
