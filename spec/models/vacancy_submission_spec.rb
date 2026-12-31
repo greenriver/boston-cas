@@ -1158,20 +1158,31 @@ RSpec.describe VacancySubmission, type: :model do
     let!(:changes) { create(:vacancy_submission, status: 'return_changes_requested') }
     let!(:active) { create(:vacancy_submission, status: 'active') }
 
-    it 'returns queue records by default' do
-      result = described_class.filtered(program_id: nil, status_filter: 'queue')
-      expect(result).to include(awaiting, changes)
-      expect(result).not_to include(active)
+    it 'returns queue records for the queue filter and when no filter is given' do
+      ['queue', nil].each do |status_filter|
+        result = described_class.filtered(program_id: nil, status_filter: status_filter)
+
+        expect(result).to contain_exactly(awaiting, changes), "status filter #{status_filter.inspect}"
+      end
     end
 
-    it 'returns all records for all filter' do
+    it 'returns every submission except archived ones for the all filter' do
+      create(:vacancy_submission, :archived)
+
       result = described_class.filtered(program_id: nil, status_filter: 'all')
-      expect(result).to include(awaiting, changes, active)
+
+      expect(result).to contain_exactly(awaiting, changes, active)
     end
 
     it 'returns only the specified status' do
       result = described_class.filtered(program_id: nil, status_filter: 'active')
       expect(result).to contain_exactly(active)
+    end
+
+    it 'returns only archived submissions for the archived filter' do
+      archived = create(:vacancy_submission, :archived)
+
+      expect(described_class.filtered(program_id: nil, status_filter: 'archived')).to contain_exactly(archived)
     end
 
     it 'returns only submissions for the given program' do
@@ -1275,55 +1286,58 @@ RSpec.describe VacancySubmission, type: :model do
     end
   end
 
-  describe 'state guard methods' do
-    it '#approvable? is true when awaiting_approval' do
-      vs = build(:vacancy_submission, status: 'awaiting_approval')
-      expect(vs.approvable?).to be true
+  describe '#may?' do
+    it 'allows each event only from its statuses' do
+      # [status, archived_from_status]
+      rows = [
+        ['draft', nil],
+        ['awaiting_approval', nil],
+        ['awaiting_approval', 'active'],
+        ['return_changes_requested', nil],
+        ['active', nil],
+        ['archived', 'awaiting_approval'],
+        ['archived', 'return_changes_requested'],
+        ['archived', 'active'],
+        ['archived', nil],
+        ['archived', 'draft'],
+        ['archived', 'archived'],
+      ]
+      drafts = [['draft', nil]]
+      returned = [['return_changes_requested', nil]]
+      queued = [['awaiting_approval', nil], ['awaiting_approval', 'active'], *returned]
+      submitted = [*queued, ['active', nil]]
+      archived = rows.select { |status, _| status == 'archived' }
+      expected = {
+        submit: drafts,
+        discard: drafts,
+        edit: drafts + returned,
+        approve: queued - returned,
+        return_for_changes: queued - returned,
+        resubmit: returned,
+        archive: submitted,
+        restore: [['archived', 'awaiting_approval'], ['archived', 'return_changes_requested'], ['archived', 'active']],
+        delete: submitted + archived,
+      }
+
+      allowed = expected.keys.index_with do |event|
+        rows.select { |status, former_status| described_class.new(status: status, archived_from_status: former_status).may?(event) }
+      end
+
+      expect(described_class::TRANSITIONS.keys).to match_array(expected.keys)
+      expect(allowed.transform_values(&:to_set)).to eq(expected.transform_values(&:to_set))
     end
 
-    it '#approvable? is true when return_changes_requested' do
-      vs = build(:vacancy_submission, status: 'return_changes_requested')
-      expect(vs.approvable?).to be true
-    end
-
-    it '#approvable? is false when active' do
-      vs = build(:vacancy_submission, :active)
-      expect(vs.approvable?).to be false
-    end
-
-    it '#returnable? is true when awaiting_approval' do
-      vs = build(:vacancy_submission, status: 'awaiting_approval')
-      expect(vs.returnable?).to be true
-    end
-
-    it '#returnable? is true when return_changes_requested' do
-      vs = build(:vacancy_submission, status: 'return_changes_requested')
-      expect(vs.returnable?).to be true
-    end
-
-    it '#returnable? is false when active' do
-      vs = build(:vacancy_submission, :active)
-      expect(vs.returnable?).to be false
-    end
-
-    it '#resubmittable? is true only when return_changes_requested' do
-      vs = build(:vacancy_submission, :changes_requested)
-      expect(vs.resubmittable?).to be true
-    end
-
-    it '#resubmittable? is false when awaiting_approval' do
-      vs = build(:vacancy_submission, status: 'awaiting_approval')
-      expect(vs.resubmittable?).to be false
-    end
-
-    it '#resubmittable? is false when active' do
-      vs = build(:vacancy_submission, :active)
-      expect(vs.resubmittable?).to be false
+    it 'raises for an event it does not know' do
+      expect { described_class.new(status: 'draft').may?(:publish) }.to raise_error(KeyError)
     end
   end
 
   describe 'state transition methods' do
     let(:user) { create(:user) }
+
+    def note_rows(record)
+      record.vacancy_submission_notes.chronological.map { |note| [note.note_type, note.body, note.user] }
+    end
 
     describe '#approve!' do
       let(:submission) { create(:vacancy_submission, status: 'awaiting_approval') }
@@ -1333,8 +1347,35 @@ RSpec.describe VacancySubmission, type: :model do
       end
 
       it 'creates a status_change note' do
-        expect { submission.approve!(user: user) }.to change(VacancySubmissionNote, :count).by(1)
-        expect(VacancySubmissionNote.last.note_type).to eq('status_change')
+        submission.approve!(user: user)
+
+        expect(note_rows(submission)).to eq([['status_change', 'Approved — status changed to Active.', user]])
+      end
+
+      it 'refuses a closed sub-program, creating no voucher, unit or note' do
+        SubProgram.find(submission.sub_program_id).update!(closed: true)
+        counts = -> { [Voucher.count, Unit.count, VacancySubmissionNote.count] }
+
+        expect do
+          expect { submission.approve!(user: user) }.to raise_error(ActiveRecord::RecordInvalid, /Sub program is closed/)
+        end.not_to(change { counts.call })
+        expect(submission.reload.status).to eq('awaiting_approval')
+      end
+
+      {
+        'a physical unit whose sub-program became Tenant-Based' => [[], -> { { program_type: 'Tenant-Based', building: nil } }],
+        'a voucher whose sub-program became Project-Based' => [[:voucher], -> { { program_type: 'Project-Based', building: building } }],
+      }.each do |description, (traits, change)|
+        it "refuses #{description}, creating no voucher, unit or note" do
+          submission = create(:vacancy_submission, *traits)
+          SubProgram.find(submission.sub_program_id).update!(instance_exec(&change))
+          counts = -> { [Voucher.count, Unit.count, VacancySubmissionNote.count] }
+
+          expect do
+            expect { submission.approve!(user: user) }.to raise_error(ActiveRecord::RecordInvalid, /Sub program changed type/)
+          end.not_to(change { counts.call })
+          expect(submission.reload.status).to eq('awaiting_approval')
+        end
       end
 
       context 'for a Tenant-Based (voucher) submission' do
@@ -1957,11 +1998,9 @@ RSpec.describe VacancySubmission, type: :model do
       end
 
       it 'creates a reviewer_note and a status_change note' do
-        expect do
-          submission.return_for_changes!(body: 'Fix it.', user: user)
-        end.to change(VacancySubmissionNote, :count).by(2)
-        types = VacancySubmissionNote.last(2).map(&:note_type)
-        expect(types).to include('reviewer_note', 'status_change')
+        submission.return_for_changes!(body: 'Fix it.', user: user)
+
+        expect(note_rows(submission)).to eq([['reviewer_note', 'Fix it.', user], ['status_change', 'Returned for changes.', user]])
       end
 
       it 'returns a submission whose units predate the building requirement without validating them' do
@@ -1983,7 +2022,42 @@ RSpec.describe VacancySubmission, type: :model do
       end
 
       it 'creates a status_change note' do
-        expect { submission.resubmit!(user: user) }.to change(VacancySubmissionNote, :count).by(1)
+        submission.resubmit!(user: user)
+
+        expect(note_rows(submission)).to eq([['status_change', 'Resubmitted for review.', user]])
+      end
+
+      it 'refuses a closed sub-program, adding no note' do
+        SubProgram.find(submission.sub_program_id).update!(closed: true)
+
+        expect do
+          expect { submission.resubmit!(user: user) }.to raise_error(ActiveRecord::RecordInvalid, /Sub program is closed/)
+        end.not_to change(VacancySubmissionNote, :count)
+        expect(submission.reload.status).to eq('return_changes_requested')
+      end
+
+      it 'refuses a unit whose sub-program became Tenant-Based, adding no note' do
+        SubProgram.find(submission.sub_program_id).update!(program_type: 'Tenant-Based', building: nil)
+
+        expect do
+          expect { submission.resubmit!(user: user) }.to raise_error(ActiveRecord::RecordInvalid, /Sub program changed type/)
+        end.not_to change(VacancySubmissionNote, :count)
+        expect(submission.reload.status).to eq('return_changes_requested')
+      end
+
+      {
+        'whose sub-program was deleted' => -> { SubProgram.find(submission.sub_program_id).destroy },
+        'whose program was deleted' => -> { Program.find(submission.program_id).destroy },
+        'whose sub-program moved to another program' => -> { SubProgram.find(submission.sub_program_id).update!(program: create(:program)) },
+      }.each do |description, change|
+        it "refuses a submission #{description}, adding no note" do
+          instance_exec(&change)
+
+          expect do
+            expect { submission.resubmit!(user: user) }.to raise_error(ActiveRecord::RecordInvalid, /could not be resolved to a Sub-Program/)
+          end.not_to change(VacancySubmissionNote, :count)
+          expect(submission.reload.status).to eq('return_changes_requested')
+        end
       end
     end
   end
@@ -1995,10 +2069,415 @@ RSpec.describe VacancySubmission, type: :model do
       expect(vs.vacancy_submission_notes).to include(note)
     end
 
-    it 'destroys notes when submission is destroyed' do
+    it 'keeps the row and notes on destroy, and restore brings the submission back with them' do
       vs = create(:vacancy_submission)
-      create(:vacancy_submission_note, vacancy_submission: vs)
-      expect { vs.destroy }.to change(VacancySubmissionNote, :count).by(-1)
+      note = create(:vacancy_submission_note, vacancy_submission: vs)
+
+      expect { vs.destroy }.not_to change(VacancySubmissionNote, :count)
+      expect(described_class.where(id: vs.id)).to be_empty
+      expect(described_class.with_deleted.find(vs.id).deleted_at).to be_present
+
+      described_class.with_deleted.find(vs.id).restore
+
+      expect(described_class.find(vs.id).vacancy_submission_notes).to contain_exactly(note)
+    end
+  end
+
+  describe 'archive, restore and delete' do
+    let(:user) { create(:user) }
+    let(:submission) { create(:vacancy_submission) }
+    let!(:bedroom_rule) { create(:bedroom_exact) }
+
+    def stored(record)
+      described_class.with_deleted.find(record.id).attributes
+    end
+
+    def note_bodies(record)
+      VacancySubmissionNote.where(vacancy_submission_id: record.id).chronological.pluck(:body)
+    end
+
+    # Fails if the block changes the row, its notes or the vouchers.
+    def expect_refused(record, error = VacancySubmission::InvalidTransition, &block)
+      before = [stored(record), note_bodies(record), Voucher.count]
+      expect(&block).to raise_error(error)
+      expect([stored(record), note_bodies(record), Voucher.count]).to eq(before)
+    end
+
+    {
+      'awaiting_approval' => 'Awaiting Approval',
+      'return_changes_requested' => 'Return / Changes Requested',
+      'active' => 'Active',
+    }.each do |status, label|
+      it "restores an archived #{status} submission to that status" do
+        submission.update!(status: status)
+
+        submission.archive!(user: user)
+        expect(stored(submission).values_at('status', 'archived_from_status')).to eq(['archived', status])
+
+        submission.unarchive!(user: user)
+        expect(stored(submission).values_at('status', 'archived_from_status')).to eq([status, nil])
+        expect(note_bodies(submission)).to eq(['Archived.', "Restored to #{label}."])
+      end
+    end
+
+    it 'returns a status_change note by the acting user holding the stripped reason' do
+      note = submission.archive!(user: user, reason: "  Filled elsewhere.\n")
+
+      expect(note.reload).to have_attributes(body: 'Archived. Filled elsewhere.', note_type: 'status_change', user: user)
+    end
+
+    it 'adds no reason to the note when the reason is blank' do
+      submission.archive!(user: user, reason: " \n ")
+
+      expect(note_bodies(submission)).to eq(['Archived.'])
+    end
+
+    it 'archives and restores a submission that no longer passes validation' do
+      submission.units = []
+      submission.save!(validate: false)
+
+      submission.archive!(user: user)
+      submission.unarchive!(user: user)
+
+      expect(stored(submission)['status']).to eq('awaiting_approval')
+    end
+
+    it 'accepts a reason of 2,000 characters, counting a CRLF line break as one' do
+      reason = "#{'a' * 1_998}\r\nb"
+
+      submission.archive!(user: user, reason: reason)
+
+      expect(note_bodies(submission)).to eq(["Archived. #{'a' * 1_998}\nb"])
+    end
+
+    { 'longer than 2,000 characters' => 'a' * 2_001, 'not a string' => { 'text' => 'x' } }.each do |description, reason|
+      it "refuses a reason that is #{description}" do
+        before = stored(submission)
+
+        expect { submission.archive!(user: user, reason: reason) }.to raise_error(VacancySubmission::InvalidReason)
+        expect(stored(submission)).to eq(before)
+        expect(note_bodies(submission)).to be_empty
+      end
+    end
+
+    it 'refuses to archive an archived submission' do
+      submission.archive!(user: user)
+
+      expect_refused(submission) { submission.archive!(user: user) }
+    end
+
+    it 'refuses to restore a submission that is not archived' do
+      submission.update_columns(archived_from_status: 'active')
+
+      expect_refused(submission) { submission.unarchive!(user: user) }
+    end
+
+    [nil, 'draft', 'archived'].each do |former_status|
+      it "refuses to restore to a former status of #{former_status.inspect}" do
+        submission.update_columns(status: 'archived', archived_from_status: former_status)
+
+        expect_refused(submission) { submission.unarchive!(user: user) }
+      end
+    end
+
+    context 'with a copy loaded before another change' do
+      it 'refuses to approve a submission archived since' do
+        stale = described_class.find(submission.id)
+        described_class.find(submission.id).archive!(user: user)
+
+        expect_refused(submission) { stale.approve!(user: user) }
+      end
+
+      it 'refuses to return a submission archived since' do
+        stale = described_class.find(submission.id)
+        described_class.find(submission.id).archive!(user: user)
+
+        expect_refused(submission) { stale.return_for_changes!(body: 'Fix it.', user: user) }
+      end
+
+      {
+        'approve' => ->(vs, user) { vs.approve!(user: user) },
+        'return' => ->(vs, user) { vs.return_for_changes!(body: 'Fix it.', user: user) },
+      }.each do |name, action|
+        it "refuses to #{name} a submission returned since" do
+          stale = described_class.find(submission.id)
+          described_class.find(submission.id).return_for_changes!(body: 'Wrong unit.', user: user)
+
+          expect_refused(submission) { action.call(stale, user) }
+        end
+      end
+
+      {
+        'approve' => ['awaiting_approval', ->(vs, user, seen) { vs.approve!(user: user, seen_version: seen) }],
+        'return' => ['awaiting_approval', ->(vs, user, seen) { vs.return_for_changes!(body: 'Fix it.', user: user, seen_version: seen) }],
+        'resubmit' => ['return_changes_requested', ->(vs, user, seen) { vs.resubmit!(user: user, seen_version: seen) }],
+        'edit' => ['return_changes_requested', ->(vs, user, seen) { vs.save_edit!(user: user, draft_data: vs.draft_data, seen_version: seen) }],
+        'submit' => ['draft', ->(vs, user, seen) { vs.submit!(user: user, seen_version: seen) }],
+      }.each do |name, (status, action)|
+        it "refuses to #{name} when the data changed after the version the user saw" do
+          submission.update_columns(status: status)
+          seen = submission.reload.version_token
+          newer = described_class.find(submission.id)
+          newer.update!(draft_data: newer.draft_data.merge('notes' => 'Newer'))
+
+          expect_refused(submission, VacancySubmission::StaleVersion) { action.call(described_class.find(submission.id), user, seen) }
+        end
+      end
+
+      it 'refuses to resubmit a submission archived since' do
+        returned = create(:vacancy_submission, :changes_requested)
+        stale = described_class.find(returned.id)
+        described_class.find(returned.id).archive!(user: user)
+
+        expect_refused(returned) { stale.resubmit!(user: user) }
+      end
+
+      it 'archives a submission approved since, and restores it to active' do
+        stale = described_class.find(submission.id)
+        described_class.find(submission.id).approve!(user: user)
+
+        stale.archive!(user: user)
+        expect(stored(submission)['archived_from_status']).to eq('active')
+
+        stale.unarchive!(user: user)
+        expect(stored(submission)['status']).to eq('active')
+      end
+
+      {
+        'approve' => ->(vs, user) { vs.approve!(user: user) },
+        'return' => ->(vs, user) { vs.return_for_changes!(body: 'Fix it.', user: user) },
+        'resubmit' => ->(vs, user) { vs.resubmit!(user: user) },
+        'archive' => ->(vs, user) { vs.archive!(user: user) },
+        'restore' => ->(vs, user) { vs.unarchive!(user: user) },
+        'delete' => ->(vs, user) { vs.delete_submission!(user: user, seen_state: 'not_approved') },
+        'edit' => ->(vs, user) { vs.save_edit!(user: user, draft_data: vs.draft_data) },
+      }.each do |name, action|
+        it "refuses to #{name} a submission deleted since" do
+          # Each action gets a status it would accept, so only the deletion can refuse it.
+          status = { 'resubmit' => 'return_changes_requested', 'edit' => 'return_changes_requested', 'restore' => 'archived' }.fetch(name, 'awaiting_approval')
+          submission.update_columns(status: status, archived_from_status: ('awaiting_approval' if status == 'archived'))
+          stale = described_class.find(submission.id)
+          described_class.find(submission.id).destroy
+
+          expect_refused(submission) { action.call(stale, user) }
+        end
+      end
+
+      it 'refuses to delete as not approved a submission approved since' do
+        stale = described_class.find(submission.id)
+        described_class.find(submission.id).approve!(user: user)
+
+        expect_refused(submission) { stale.delete_submission!(user: user, seen_state: 'not_approved') }
+      end
+    end
+
+    describe '#delete_submission!' do
+      {
+        ['awaiting_approval', nil] => 'not_approved',
+        ['return_changes_requested', nil] => 'not_approved',
+        ['active', nil] => 'approved',
+        ['archived', 'awaiting_approval'] => 'not_approved',
+        ['archived', 'active'] => 'approved',
+      }.each do |(status, former_status), state|
+        it "soft deletes a #{[status, former_status].compact.join(' from ')} submission seen as #{state}" do
+          submission.update_columns(status: status, archived_from_status: former_status)
+
+          submission.delete_submission!(user: user, seen_state: state)
+
+          expect(described_class.where(id: submission.id)).to be_empty
+          expect(stored(submission)['deleted_at']).to be_present
+          expect(VacancySubmissionNote.where(vacancy_submission_id: submission.id)).to contain_exactly(
+            have_attributes(body: 'Deleted.', note_type: 'status_change', user: user),
+          )
+        end
+      end
+
+      [nil, '', 'approved'].each do |seen_state|
+        it "refuses an unapproved submission seen as #{seen_state.inspect}" do
+          expect_refused(submission) { submission.delete_submission!(user: user, seen_state: seen_state) }
+        end
+      end
+
+      it 'leaves the voucher, unit and opportunity of an approved submission unchanged' do
+        submission.approve!(user: user)
+        unit_hash = submission.units.first
+        voucher = Voucher.find(unit_hash['voucher_id'])
+        records = -> { [Voucher.find(voucher.id), Unit.find(unit_hash['unit_id']), Opportunity.find_by!(voucher_id: voucher.id)].map(&:attributes) }
+
+        expect { submission.delete_submission!(user: user, seen_state: 'approved') }.not_to(change { records.call })
+      end
+    end
+
+    it 'records one PaperTrail version for each archive, restore and delete' do
+      PaperTrail.enabled = true
+      PaperTrail.request(enabled: true) do
+        expect { submission.archive!(user: user) }.to change { submission.versions.reload.count }.by(1)
+        expect { submission.unarchive!(user: user) }.to change { submission.versions.reload.count }.by(1)
+        expect { submission.delete_submission!(user: user, seen_state: 'not_approved') }.to change { submission.versions.reload.count }.by(1)
+        expect(submission.versions.reload.map(&:event).last(3)).to contain_exactly('update', 'update', 'destroy')
+      end
+    ensure
+      PaperTrail.enabled = false
+    end
+
+    describe '#approved?' do
+      {
+        ['awaiting_approval', nil] => false,
+        ['return_changes_requested', nil] => false,
+        ['active', nil] => true,
+        ['archived', 'awaiting_approval'] => false,
+        ['archived', 'active'] => true,
+        ['archived', nil] => false,
+      }.each do |(status, former_status), expected|
+        it "is #{expected} for #{[status, former_status].compact.join(' from ')}" do
+          vs = build(:vacancy_submission, status: status, archived_from_status: former_status)
+
+          expect(vs.approved?).to eq(expected)
+        end
+      end
+    end
+
+    it 'labels the archived status' do
+      expect(build(:vacancy_submission, :archived).status_display).to eq('Archived')
+    end
+  end
+
+  describe '#save_edit!' do
+    let(:author) { create(:user) }
+    let(:building) { create(:building) }
+    let(:requirement) { { 'rule_id' => '7', 'positive' => 'true', 'variable' => '1' } }
+    let(:unit) { { **unit_details, 'uid' => 'u1', 'building_id' => building.id.to_s, 'unit_number' => '1A', 'requirements' => [] } }
+
+    def record_with(*traits)
+      record = create(:vacancy_submission, *traits, user: author, the_program: program, the_sub_program: sub_program)
+      record.update!(draft_data: record.draft_data.merge('units' => [unit], 'required_document_names' => []))
+      record
+    end
+
+    def reload_of(record)
+      described_class.find(record.id)
+    end
+
+    def note_rows(record)
+      record.vacancy_submission_notes.reload.map { |note| [note.note_type, note.body, note.user] }
+    end
+
+    def save_elsewhere(record, **changes)
+      newer = reload_of(record)
+      newer.update!(draft_data: newer.draft_data.merge('units' => [unit.merge(changes.stringify_keys)]))
+    end
+
+    def posted(record, **fields)
+      VacancySubmissions::DraftData.new(
+        params: ActionController::Parameters.new(fields.deep_stringify_keys).permit!,
+        submission: record,
+        sub_program: sub_program,
+        can_assign_requirements: false,
+      )
+    end
+
+    it 'saves an incomplete draft and adds no note' do
+      draft = record_with(:draft)
+      data = draft.draft_data.merge('units' => [{ 'uid' => 'u1', 'unit_number' => '' }], 'notes' => 'Still typing')
+
+      draft.save_edit!(user: author, draft_data: data)
+
+      expect(reload_of(draft).draft_data).to eq(data)
+      expect(note_rows(draft)).to be_empty
+    end
+
+    it 'saves a new record as a draft' do
+      record = described_class.new(user: author, status: 'draft')
+      data = { 'program_id' => program.id, 'sub_program_id' => sub_program.id }
+
+      record.save_edit!(user: author, draft_data: data)
+
+      expect(reload_of(record).attributes.values_at('status', 'draft_data')).to eq(['draft', data])
+      expect(note_rows(record)).to be_empty
+    end
+
+    it 'adds a note naming the changed parts of a returned submission' do
+      returned = record_with(:changes_requested)
+      data = returned.draft_data.merge('units' => [unit.merge('unit_number' => '2B')], 'notes' => 'Moved')
+
+      returned.save_edit!(user: author, draft_data: data)
+
+      expect(reload_of(returned).draft_data).to eq(data)
+      expect(note_rows(returned)).to eq([['status_change', 'Updated: Vacancy, Notes.', author]])
+    end
+
+    it 'adds no note to a returned submission when nothing changed' do
+      returned = record_with(:changes_requested)
+
+      returned.save_edit!(user: author, draft_data: returned.draft_data.deep_dup)
+
+      expect(note_rows(returned)).to be_empty
+    end
+
+    it 'leaves the row and notes untouched when a returned submission would be invalid' do
+      returned = record_with(:changes_requested)
+      before = reload_of(returned).attributes
+      data = returned.draft_data.merge('units' => [unit.merge('unit_number' => '')])
+
+      expect { returned.save_edit!(user: author, draft_data: data) }.to raise_error(ActiveRecord::RecordInvalid)
+
+      expect(reload_of(returned).attributes).to eq(before)
+      expect(note_rows(returned)).to be_empty
+      expect(returned.units.sole['unit_number']).to eq('')
+    end
+
+    it 'requires the required housing attributes of a returned submission' do
+      returned = record_with(:changes_requested)
+      rent = create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rent')
+      create(:housing_attribute_required_rule, definition: rent, match_route_ids: [program.match_route_id])
+
+      expect { returned.save_edit!(user: author, draft_data: returned.draft_data) }.to raise_error(ActiveRecord::RecordInvalid)
+      expect(returned.errors.where(:units).map(&:message)).to eq(['Unit 1 Rent is required'])
+    end
+
+    context 'with a draft copy of a submission returned for changes since it was loaded' do
+      let(:record) { record_with(:draft) }
+      let!(:stale) { reload_of(record) }
+
+      before { reload_of(record).update!(status: 'return_changes_requested') }
+
+      it 'adds the note naming the changed parts' do
+        stale.save_edit!(user: author, draft_data: posted(stale, notes: 'Later'))
+
+        expect(note_rows(record)).to eq([['status_change', 'Updated: Notes.', author]])
+      end
+
+      it 'requires the required housing attributes' do
+        rent = create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rent')
+        create(:housing_attribute_required_rule, definition: rent, match_route_ids: [program.match_route_id])
+
+        expect { stale.save_edit!(user: author, draft_data: posted(stale, notes: 'Later')) }.to raise_error(ActiveRecord::RecordInvalid)
+        expect(stale.errors.where(:units).map(&:message)).to eq(['Unit 1 Rent is required'])
+      end
+    end
+
+    { 'a draft' => [:draft, []], 'a returned submission' => [:changes_requested, ['Updated: Notes.']] }.each do |kind, (trait, notes)|
+      context "with a copy of #{kind} loaded before another save" do
+        let(:record) { record_with(trait) }
+        let!(:stale) { reload_of(record) }
+
+        it 'keeps the newer units when the section was not posted' do
+          save_elsewhere(record, unit_number: '3C')
+
+          stale.save_edit!(user: author, draft_data: posted(stale, notes: 'Later'))
+
+          expect(reload_of(record).units.pluck('unit_number')).to eq(['3C'])
+          expect(note_rows(record).map(&:second)).to eq(notes)
+        end
+
+        it 'keeps the newer requirements when posted by a user who cannot assign them' do
+          save_elsewhere(record, requirements: [requirement])
+
+          stale.save_edit!(user: author, draft_data: posted(stale, units_posted: '1', units: { '0' => unit.except('requirements') }))
+
+          expect(reload_of(record).units.sole['requirements']).to eq([requirement])
+        end
+      end
     end
   end
 
@@ -2011,6 +2490,284 @@ RSpec.describe VacancySubmission, type: :model do
       submission.units = [{ 'bedrooms' => 'SRO' }, { 'bedrooms' => 'Six bedrooms' }, { 'bedrooms' => '' }]
 
       expect(submission.bedrooms_display).to eq(['Single room', 'Six bedrooms'])
+    end
+  end
+
+  describe 'drafts' do
+    def user_with(**permissions)
+      create(:user).tap { |u| u.roles << create(:role, **permissions) }
+    end
+
+    let(:author) { user_with(can_add_vacancies: true, can_view_programs: true) }
+    let(:program) { create(:program) }
+    let(:sub_program) { create(:sub_program, program: program, program_type: 'Project-Based', building: create(:building)) }
+    let!(:draft) { draft_with }
+
+    def draft_with(**attributes)
+      create(:vacancy_submission, :draft, user: author, the_program: program, the_sub_program: sub_program, **attributes)
+    end
+
+    def stored(record = draft)
+      described_class.with_deleted.find(record.id).attributes
+    end
+
+    def incomplete_data
+      draft.draft_data.merge('units' => [{ 'uid' => 'u1', 'unit_number' => '' }], 'notes' => 'Still typing')
+    end
+
+    it 'saves with no units or a blank unit' do
+      [[], [{ 'uid' => 'u1', 'unit_number' => '', 'building_id' => '' }]].each do |units|
+        draft.draft_data = draft.draft_data.merge('units' => units)
+
+        expect(draft.save).to be(true), "units #{units.inspect} were refused"
+      end
+    end
+
+    ['program_id', 'sub_program_id'].each do |key|
+      it "does not save without a #{key}" do
+        draft.draft_data = draft.draft_data.merge(key => nil)
+
+        expect(draft).not_to be_valid
+        expect(draft.errors.attribute_names).to eq([key.to_sym])
+      end
+    end
+
+    describe '.visible_by' do
+      let(:viewers) do
+        assigned = user_with(can_view_assigned_programs: true)
+        EntityViewPermission.create!(entity: program, agency: assigned.agency, editable: false)
+        {
+          'a user who can view all programs' => user_with(can_view_programs: true),
+          'a user who can edit all programs' => user_with(can_edit_programs: true),
+          'a reviewer at the author\'s agency' => user_with(can_review_vacancies: true).tap { |u| u.update!(agency: author.agency) },
+          'a user assigned to the program' => assigned,
+        }
+      end
+
+      it 'returns a draft to its author only, and to the others once submitted' do
+        viewers.each do |description, viewer|
+          expect(described_class.visible_by(viewer)).to be_empty, "#{description} saw the draft"
+        end
+        expect(described_class.visible_by(author)).to contain_exactly(draft)
+
+        draft.submit!(user: author)
+
+        viewers.each do |description, viewer|
+          expect(described_class.visible_by(viewer)).to contain_exactly(draft), "#{description} did not see the submission"
+        end
+      end
+
+      it 'keeps the conditions of the relation it is chained onto' do
+        submitted = create(:vacancy_submission, user: author, the_program: program, the_sub_program: sub_program)
+
+        viewers.each_value do |viewer|
+          expect(described_class.where(id: draft.id).visible_by(viewer)).to be_empty
+          expect(described_class.where(id: submitted.id).visible_by(viewer)).to contain_exactly(submitted)
+        end
+        expect(described_class.by_status('draft').visible_by(author)).to contain_exactly(draft)
+      end
+    end
+
+    it 'is left out of the queue and listed under all and draft' do
+      expect(described_class.filtered(program_id: nil, status_filter: 'queue')).to be_empty
+      expect(described_class.filtered(program_id: nil, status_filter: 'all')).to contain_exactly(draft)
+      expect(described_class.filtered(program_id: nil, status_filter: 'draft')).to contain_exactly(draft)
+    end
+
+    it 'is labelled and confirmed for deletion as a draft' do
+      expect(draft.draft?).to be(true)
+      expect(draft.status_display).to eq('Draft')
+      expect(draft.deletion_state).to eq('draft')
+    end
+
+    {
+      'approve' => ->(vs, user) { vs.approve!(user: user) },
+      'return' => ->(vs, user) { vs.return_for_changes!(body: 'Fix it', user: user) },
+      'resubmit' => ->(vs, user) { vs.resubmit!(user: user) },
+      'archive' => ->(vs, user) { vs.archive!(user: user) },
+      'delete as a submitted submission' => ->(vs, user) { vs.delete_submission!(user: user, seen_state: 'draft') },
+    }.each do |action, run|
+      it "refuses to #{action}" do
+        before = stored
+
+        expect { run.call(draft, author) }.to raise_error(described_class::InvalidTransition)
+        expect(stored).to eq(before)
+        expect(draft.vacancy_submission_notes).to be_empty
+      end
+    end
+
+    it 'submits, dating the submission and logging it' do
+      travel_to Time.zone.local(2026, 3, 4, 12) do
+        draft.submit!(user: author)
+      end
+
+      draft.reload
+      expect(draft.status).to eq('awaiting_approval')
+      expect(draft.submitted_at).to eq(Time.zone.local(2026, 3, 4, 12))
+      expect(draft.vacancy_submission_notes.map { |note| [note.note_type, note.body, note.user] }).to eq([['status_change', 'Initial submission.', author]])
+    end
+
+    it 'leaves the stored draft unchanged and keeps the posted data in memory when submit fails' do
+      before = stored
+      data = incomplete_data
+
+      expect { draft.submit!(user: author, draft_data: data) }.to raise_error(ActiveRecord::RecordInvalid)
+
+      expect(stored).to eq(before)
+      expect(draft.vacancy_submission_notes.reload).to be_empty
+      expect([draft.status, draft.submitted_at, draft.notes]).to eq(['draft', nil, 'Still typing'])
+    end
+
+    it 'stays an unsaved draft when a new submission fails to submit' do
+      submission = described_class.new(user: author, status: 'draft')
+
+      expect { submission.submit!(user: author, draft_data: incomplete_data) }.to raise_error(ActiveRecord::RecordInvalid)
+
+      expect(submission).to be_new_record
+      expect([submission.status, submission.submitted_at]).to eq(['draft', nil])
+      expect(described_class.with_deleted.count).to eq(1)
+    end
+
+    it 'refuses an attribute retired after the draft was saved' do
+      laundry = create(:housing_attribute_definition, :applies_everywhere, name: 'Laundry')
+      units = [draft.units.first.merge('uid' => 'u1', 'housing_attributes' => [{ 'definition_id' => laundry.id, 'definition_value_id' => nil }])]
+      draft.update!(draft_data: draft.draft_data.merge('units' => units))
+      laundry.update!(active: false)
+
+      expect { draft.submit!(user: author) }.to raise_error(ActiveRecord::RecordInvalid)
+      expect(draft.errors.where(:units).map(&:message)).to eq(['Unit 1 Laundry is retired'])
+      expect(stored['status']).to eq('draft')
+    end
+
+    it 'requires the required housing attributes' do
+      rent = create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rent')
+      create(:housing_attribute_required_rule, definition: rent, match_route_ids: [program.match_route_id])
+
+      expect { draft.submit!(user: author) }.to raise_error(ActiveRecord::RecordInvalid)
+      expect(draft.errors.where(:units).map(&:message)).to eq(['Unit 1 Rent is required'])
+    end
+
+    it 'refuses a closed sub-program on the sub-program field' do
+      sub_program.update!(closed: true)
+
+      expect { draft.submit!(user: author) }.to raise_error(ActiveRecord::RecordInvalid)
+      expect(draft.errors.attribute_names).to eq([:sub_program_id])
+      expect(stored['status']).to eq('draft')
+    end
+
+    it "refuses another program's sub-program on the sub-program field" do
+      other = create(:sub_program, program: create(:program), program_type: 'Project-Based', building: create(:building))
+      draft.update!(draft_data: draft.draft_data.merge('sub_program_id' => other.id))
+
+      expect { draft.submit!(user: author) }.to raise_error(ActiveRecord::RecordInvalid)
+      expect(draft.errors.attribute_names).to eq([:sub_program_id])
+      expect(stored['status']).to eq('draft')
+    end
+
+    it 'refuses a program the author can no longer access on the program field' do
+      outsider = user_with(can_add_vacancies: true)
+      record = draft_with(user: outsider)
+
+      expect { record.submit!(user: outsider) }.to raise_error(ActiveRecord::RecordInvalid)
+      expect(record.errors.attribute_names).to eq([:program_id])
+      expect(stored(record)['status']).to eq('draft')
+    end
+
+    it 'does not apply the program check to a later save by someone without access' do
+      draft.submit!(user: author)
+      sub_program.update!(closed: true)
+
+      expect(draft.save).to be(true)
+    end
+
+    describe 'stale copies of a draft submitted meanwhile' do
+      let!(:stale) { described_class.find(draft.id) }
+
+      before { described_class.find(draft.id).submit!(user: author) }
+
+      {
+        'save it' => ->(vs, user) { vs.save_edit!(user: user, draft_data: vs.draft_data.merge('notes' => 'stale')) },
+        'submit it again' => ->(vs, user) { vs.submit!(user: user) },
+        'discard it' => ->(vs, user) { vs.discard!(user: user) },
+      }.each do |action, run|
+        it "refuses to #{action}" do
+          before = stored
+
+          expect { run.call(stale, author) }.to raise_error(described_class::InvalidTransition)
+          expect(stored).to eq(before)
+          expect(draft.vacancy_submission_notes.reload.map(&:body)).to eq(['Initial submission.'])
+        end
+      end
+    end
+
+    it 'requires the required housing attributes to resubmit' do
+      returned = create(:vacancy_submission, :changes_requested, user: author, the_program: program, the_sub_program: sub_program)
+      rent = create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rent')
+      create(:housing_attribute_required_rule, definition: rent, match_route_ids: [program.match_route_id])
+
+      expect { returned.resubmit!(user: author) }.to raise_error(ActiveRecord::RecordInvalid)
+      expect(returned.errors.where(:units).map(&:message)).to eq(['Unit 1 Rent is required'])
+      expect(stored(returned)['status']).to eq('return_changes_requested')
+    end
+
+    it 'selects the row for update when it changes status' do
+      record = draft
+      statements = []
+      collect = ->(*, payload) { statements << payload[:sql] }
+
+      ActiveSupport::Notifications.subscribed(collect, 'sql.active_record') { record.discard!(user: author) }
+
+      expect(statements).to include(a_string_matching(/\ASELECT .+ FROM "vacancy_submissions" .+ FOR UPDATE/))
+    end
+
+    it 'discards by soft deleting, adding no note' do
+      draft.discard!(user: author)
+
+      expect(described_class.with_deleted.find(draft.id)).to be_deleted
+      expect(VacancySubmissionNote.where(vacancy_submission_id: draft.id)).to be_empty
+    end
+
+    it 'refuses a discard by someone other than the author' do
+      before = stored
+
+      expect { draft.discard!(user: user_with(can_add_vacancies: true)) }.to raise_error(described_class::InvalidTransition)
+      expect(stored).to eq(before)
+    end
+
+    it 'falls back to created_at for a submitted row with no submitted_at, not for a draft' do
+      submitted = create(:vacancy_submission, submitted_at: nil, created_at: 3.days.ago)
+
+      expect(submitted.reload.submitted_at).to eq(submitted.created_at)
+      expect(draft.reload.submitted_at).to be_nil
+    end
+
+    it 'does not count a draft or a deleted submission as holding a housing attribute' do
+      heating = create(:housing_attribute_definition, :with_values, name: 'Heating')
+      pairs = heating.definition_values.map { |value| { 'definition_id' => heating.id, 'definition_value_id' => value.id } }
+      hold = ->(record) { record.update_column(:draft_data, record.draft_data.merge('units' => [{ 'uid' => 'u1', 'housing_attributes' => pairs }])) }
+      deleted = create(:vacancy_submission)
+      [draft, deleted].each(&hold)
+      deleted.destroy
+
+      expect(described_class.holding_housing_attribute_definition(heating.id)).to be_empty
+      expect(described_class.holding_multiple_housing_attribute_values(heating.id)).to be_empty
+      expect(described_class.housing_attribute_definition_counts).to eq({})
+      expect(HousingAttributeDefinitions::Usage.new(heating).entries).to be_empty
+      expect(heating.destroy).to be_truthy
+    end
+
+    [:awaiting_approval, :archived].each do |state|
+      it "counts an #{state} submission as holding a housing attribute" do
+        laundry = create(:housing_attribute_definition, :with_values, name: 'Laundry')
+        record = state == :archived ? create(:vacancy_submission, :archived) : create(:vacancy_submission)
+        pairs = laundry.definition_values.first(2).map { |value| { 'definition_id' => laundry.id, 'definition_value_id' => value.id } }
+        record.update_column(:draft_data, record.draft_data.merge('units' => [{ 'housing_attributes' => pairs }]))
+
+        expect(described_class.holding_housing_attribute_definition(laundry.id)).to contain_exactly(record)
+        expect(described_class.holding_multiple_housing_attribute_values(laundry.id)).to contain_exactly(record)
+        expect(described_class.housing_attribute_definition_counts).to eq(laundry.id => 1)
+        expect(laundry).to be_in_use
+      end
     end
   end
 end

@@ -47,9 +47,17 @@ export default class extends Controller {
       this.populateSubPrograms(this.initialProgramValue, this.initialSubProgramValue)
     }
     this.isInitializing = false
-    if (this.initialSubProgramValue) {
-      this.refreshAll()
-    }
+    // The page renders the sections that post entries; request only what it lacks.
+    const showsInitialSubProgram = this.subProgramSelectTarget.value === String(this.initialSubProgramValue)
+    this.constructor.sectionDefs.forEach((def) => {
+      const container = `${def.target}Target`
+      if (showsInitialSubProgram && this.hasPostedMarker(this[container])) {
+        this.applyErrors(this[container])
+      } else {
+        this.refreshSection(def)
+      }
+    })
+    this.updateSubmitButtons()
   }
 
   disconnect() {
@@ -105,6 +113,21 @@ export default class extends Controller {
 
   refreshAll() {
     this.constructor.sectionDefs.forEach(def => this.refreshSection(def))
+    this.updateSubmitButtons()
+  }
+
+  hasPostedMarker(container) {
+    return container.querySelector('[name$="_posted]"]') !== null
+  }
+
+  // A save needs a sub-program and both loaded sections.
+  updateSubmitButtons() {
+    const missing = this.subProgramSelectTarget.value === '' ||
+      [this.documentsContainerTarget, this.vacancyContainerTarget].some(el => !this.hasPostedMarker(el))
+    // jquery_ujs disables the buttons after a submit; a late response must not enable them.
+    if (missing === this.sectionMissing) return
+    this.sectionMissing = missing
+    this.element.querySelectorAll('input[type=submit]').forEach((button) => { button.disabled = missing })
   }
 
   async refreshSection({ target, section, emptyHtml }) {
@@ -119,61 +142,43 @@ export default class extends Controller {
     const requestId = (this.sectionRequestIds[target] || 0) + 1
     this.sectionRequestIds[target] = requestId
 
+    const container = this[containerProp]
+
     const subProgramId = this.subProgramSelectTarget.value
     if (!subProgramId) {
-      this[containerProp].innerHTML = emptyHtml
+      container.innerHTML = emptyHtml
+      this.updateSubmitButtons()
       return
     }
 
     let url = `/vacancy_submissions/sub_program_section?sub_program_id=${subProgramId}&section=${section}`
     if (this.vacancySubmissionIdValue) url += `&vacancy_submission_id=${this.vacancySubmissionIdValue}`
 
-    // Forwarded unit data goes in the POST body, not the URL.
-    let body = new URLSearchParams()
-    const rawForward = this[containerProp].dataset.forwardParams
-    if (rawForward) {
-      body = new URLSearchParams(this.encodeParams(JSON.parse(rawForward)))
-      delete this[containerProp].dataset.forwardParams
-    }
+    // Emptying the section removes its posted marker, which disables the save buttons until it loads.
+    container.innerHTML = '<p class="text-muted">Loading…</p>'
     const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content
 
     let html
     try {
       const response = await fetch(url, {
         method: 'POST',
-        body,
         headers: { 'X-CSRF-Token': csrfToken, 'X-Requested-With': 'XMLHttpRequest' },
       })
-      if (!response.ok) throw new Error(`${section} section request failed with status ${response.status}`)
+      if (!response.ok || response.redirected) throw new Error(`${section} section request failed with status ${response.status}`)
       html = await response.text()
     } catch (error) {
       if (this.sectionRequestIds[target] !== requestId) return
       console.error(error)
-      this[containerProp].innerHTML = '<p class="text-danger">This section could not be loaded. Reload the page to try again.</p>'
+      container.innerHTML = '<p class="text-danger" role="alert">This section could not be loaded. <button type="button" class="btn btn-sm btn-outline-secondary">Try again</button></p>'
+      container.querySelector('button').addEventListener('click', () => this.refreshSection({ target, section, emptyHtml }))
+      this.updateSubmitButtons()
       return
     }
     if (this.sectionRequestIds[target] !== requestId) return
 
     this[containerProp].innerHTML = html
     this.applyErrors(this[containerProp])
-  }
-
-  encodeParams(obj, prefix = '') {
-    return Object.entries(obj).flatMap(([key, value]) => {
-      const fullKey = prefix ? `${prefix}[${key}]` : key
-      if (Array.isArray(value)) {
-        if (value.length === 0) return []
-        if (typeof value[0] === 'object' && value[0] !== null) {
-          return value.flatMap((item, i) => this.encodeParams(item, `${fullKey}[${i}]`))
-        }
-        return value.map(v => `${encodeURIComponent(fullKey)}[]=${encodeURIComponent(v)}`)
-      }
-      if (typeof value === 'object' && value !== null) {
-        return this.encodeParams(value, fullKey)
-      }
-      if (value === null || value === undefined || value === '') return []
-      return [`${encodeURIComponent(fullKey)}=${encodeURIComponent(value)}`]
-    }).join('&')
+    this.updateSubmitButtons()
   }
 
   applyErrors(container) {

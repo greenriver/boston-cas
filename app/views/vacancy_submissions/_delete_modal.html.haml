@@ -1,0 +1,16 @@
+.modal.fade#delete-modal{ tabindex: '-1', aria: { labelledby: 'delete-modal-label', hidden: 'true' } }
+  .modal-dialog
+    .modal-content
+      .modal-header
+        %h5.modal-title#delete-modal-label Delete Submission
+        %button.btn-close{ type: 'button', data: { bs_dismiss: 'modal' }, aria: { label: 'Close' } }
+      = form_with url: vacancy_submission_path(@submission), method: :delete, local: true do
+        = hidden_field_tag :deletion_state, @submission.deletion_state
+        .modal-body
+          - if @submission.approved?
+            %p.mb-0 This submission was approved, and its vouchers and any units already exist. Deleting it does not remove them. It only removes the record of where they came from. This can't be undone here.
+          - else
+            %p.mb-0 This submission has not been approved. Deleting it removes the submission and everything entered in it. No vacancy will be created. This can't be undone here.
+        .modal-footer
+          %button.btn.btn-outline-secondary{ type: 'button', data: { bs_dismiss: 'modal' } } Cancel
+          = submit_tag 'Delete', class: 'btn btn-danger'

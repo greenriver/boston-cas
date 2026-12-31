@@ -16,13 +16,13 @@ class VacancySubmissionsMailer < DatabaseMailer
   def submitted_for_review(vacancy_submission, reviewer)
     setup(vacancy_submission, reviewer)
     @body = reviewer_body('A new vacancy submission is awaiting your review.')
-    mail to: reviewer.email, subject: Translation.translate('Vacancy submission awaiting review')
+    mail_unless_deleted(subject: Translation.translate('Vacancy submission awaiting review'))
   end
 
   def resubmitted_for_review(vacancy_submission, reviewer)
     setup(vacancy_submission, reviewer)
     @body = reviewer_body('A vacancy submission has been resubmitted for your review.')
-    mail to: reviewer.email, subject: Translation.translate('Vacancy submission resubmitted for review')
+    mail_unless_deleted(subject: Translation.translate('Vacancy submission resubmitted for review'))
   end
 
   def changes_requested(vacancy_submission, submitter)
@@ -30,8 +30,24 @@ class VacancySubmissionsMailer < DatabaseMailer
     @intro = changes_requested_intro
     @note = latest_reviewer_note&.body.presence || '—'
     @outro = view_submission_link
-    @body = [@intro, '', requested_changes_quote, '', @outro].join("\n")
-    mail to: submitter.email, subject: Translation.translate('Changes requested on your vacancy submission')
+    @body = [@intro, '', quote(@note), '', @outro].join("\n")
+    mail_unless_deleted(subject: Translation.translate('Changes requested on your vacancy submission'))
+  end
+
+  # Takes the archive note, not its reason, so the text is not copied into the queued job.
+  def archived(vacancy_submission, submitter, note)
+    setup(vacancy_submission, submitter)
+    @reason = note.archive_reason
+    @intro = archived_intro
+    @outro = view_submission_link
+    @body = [@intro, *(['', quote(@reason)] if @reason), '', @outro].join("\n")
+    mail_unless_deleted(subject: Translation.translate('Your vacancy submission has been archived'))
+  end
+
+  def restored(vacancy_submission, submitter, status_label)
+    setup(vacancy_submission, submitter)
+    @body = [restored_intro(status_label), '', view_submission_link].join("\n")
+    mail_unless_deleted(subject: Translation.translate('Your vacancy submission has been restored'))
   end
 
   private
@@ -40,6 +56,13 @@ class VacancySubmissionsMailer < DatabaseMailer
     @submission = vacancy_submission
     @recipient = recipient
     @url = vacancy_submission_url(@submission, host: ENV['FQDN'])
+  end
+
+  # A queued email can run after its submission is deleted, when its link would not open.
+  def mail_unless_deleted(subject:)
+    return if @submission.deleted?
+
+    mail to: @recipient.email, subject: subject
   end
 
   def reviewer_body(intro_key)
@@ -64,12 +87,30 @@ class VacancySubmissionsMailer < DatabaseMailer
     ].join("\n")
   end
 
+  def archived_intro
+    [
+      Translation.translate('Your vacancy submission has been archived.'),
+      '',
+      "- **#{Translation.translate('Program')}:** #{program_name}",
+      *(['', "**#{Translation.translate('Reason')}:**"] if @reason),
+    ].join("\n")
+  end
+
+  def restored_intro(status_label)
+    [
+      Translation.translate('Your vacancy submission has been restored.'),
+      '',
+      "- **#{Translation.translate('Program')}:** #{program_name}",
+      "- **#{Translation.translate('Status')}:** #{status_label}",
+    ].join("\n")
+  end
+
   def view_submission_link
     "[#{Translation.translate('View submission')}](#{@url})"
   end
 
-  def requested_changes_quote
-    @note.lines(chomp: true).map { |line| "> #{line}".rstrip }.join("\n")
+  def quote(text)
+    text.lines(chomp: true).map { |line| "> #{line}".rstrip }.join("\n")
   end
 
   def latest_reviewer_note

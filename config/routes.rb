@@ -55,9 +55,10 @@ Rails.application.routes.draw do
       get :closed, on: :collection
     end
   end
-  resources :vacancy_submissions, only: [:index, :new, :create, :show, :edit, :update] do
+  resources :vacancy_submissions, only: [:index, :new, :create, :show, :edit, :update, :destroy], concerns: [:restorable] do
     post :sub_program_section, on: :collection
     member do
+      post :archive
       post :approve
       post :return_submission
       post :resubmit

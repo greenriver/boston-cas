@@ -54,6 +54,46 @@ RSpec.describe VacancySubmissionNote, type: :model do
     end
   end
 
+  describe '#action_label' do
+    {
+      'Archived.' => 'Archived',
+      'Archived. Filled elsewhere.' => 'Archived',
+      'Restored to Active.' => 'Restored',
+    }.each do |body, label|
+      it "labels #{body.inspect} as #{label}" do
+        expect(described_class.new(note_type: 'status_change', body: body).action_label).to eq(label)
+      end
+    end
+  end
+
+  describe '#archive_reason' do
+    it 'returns the text after the Archived. prefix' do
+      note = submission.archive!(user: user, reason: 'Archived. Twice over.')
+
+      expect(note.archive_reason).to eq('Archived. Twice over.')
+    end
+
+    it 'is nil when the submission was archived without a reason' do
+      expect(submission.archive!(user: user).archive_reason).to be_nil
+    end
+  end
+
+  describe 'on a soft-deleted submission' do
+    let!(:note) { create(:vacancy_submission_note, vacancy_submission: submission) }
+
+    before { submission.destroy }
+
+    it 'still reads its submission' do
+      expect(described_class.find(note.id).vacancy_submission).to eq(submission)
+    end
+
+    it 'can still be added' do
+      added = described_class.create!(vacancy_submission_id: submission.id, note_type: 'status_change', body: 'Recovered.')
+
+      expect(added.reload.vacancy_submission).to eq(submission)
+    end
+  end
+
   describe 'associations' do
     it 'belongs to a vacancy_submission' do
       note = create(:vacancy_submission_note, vacancy_submission: submission)

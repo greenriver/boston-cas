@@ -7,6 +7,10 @@
 # frozen_string_literal: true
 
 class VacancySubmissionsController < ApplicationController
+  # The labels of the form's submit buttons, which the browser posts as params[:commit].
+  SAVE_DRAFT = 'Save Draft'
+  SUBMIT_VACANCY = 'Submit Vacancy'
+
   SECTIONS = {
     'route' => ->(sp, _vs) {
       { partial: 'vacancy_submissions/route',
@@ -30,13 +34,28 @@ class VacancySubmissionsController < ApplicationController
         held_pairs_by_uid: vs.held_housing_pairs_by_uid(sp.id) }
     },
   }.freeze
+
+  # How each action names itself when the submission's state refuses it.
+  REFUSED_VERBS = {
+    'approve' => 'approved',
+    'return_submission' => 'returned',
+    'resubmit' => 'resubmitted',
+    'archive' => 'archived',
+    'restore' => 'restored',
+    'edit' => 'edited',
+    'update' => 'edited',
+    'destroy' => 'deleted',
+  }.freeze
+
   before_action :authenticate_user!
   before_action :require_can_view_opportunities!, only: [:index, :new, :create]
-  before_action :require_can_submit_or_review_vacancies!, only: [:show]
-  before_action :require_can_review_vacancies!, only: [:approve, :return_submission]
+  before_action :require_can_submit_or_review_vacancies!, only: [:show, :destroy]
+  before_action :require_can_review_vacancies!, only: [:approve, :return_submission, :archive, :restore]
   before_action :require_can_add_vacancies!, only: [:resubmit, :edit, :update]
-  before_action :load_submission, only: [:approve, :return_submission, :resubmit]
-  before_action :load_resubmittable_submission, only: [:edit, :update]
+  before_action :load_submission, only: [:edit, :update, :approve, :return_submission, :resubmit, :archive, :restore, :destroy]
+  # Not rescue_from or a redirect in a before_action: both skip the after_action that logs the
+  # refused request.
+  around_action :refuse_invalid_transition, only: [:approve, :return_submission, :resubmit, :archive, :restore, :update, :destroy]
 
   def index
     @vacancy_submissions = visible_submissions
@@ -46,6 +65,7 @@ class VacancySubmissionsController < ApplicationController
 
     program_ids = @vacancy_submissions.map(&:program_id).uniq.compact
     @programs_by_id = Program.where(id: program_ids).index_by(&:id)
+    @buildings_by_id = VacancySubmission.buildings_by_id(@vacancy_submissions)
     @programs = Program.where(id: visible_submissions.program_ids_in_use).order(:name).pluck(:name, :id)
   end
 
@@ -53,7 +73,7 @@ class VacancySubmissionsController < ApplicationController
     @submission = visible_submissions.includes(user: [:contact, :agency]).find(params[:id])
     @notes = @submission.vacancy_submission_notes.includes(:user).order(created_at: :asc)
     @program = Program.find_by(id: @submission.program_id)
-    @sub_program = @program.sub_programs.find_by(id: @submission.sub_program_id)
+    @sub_program = @program&.sub_programs&.find_by(id: @submission.sub_program_id)
   end
 
   def new
@@ -62,80 +82,71 @@ class VacancySubmissionsController < ApplicationController
   end
 
   def create
-    program = allowed_programs.find_by(id: submission_params[:program_id])
-    sub_program = program&.sub_programs&.find_by(id: submission_params[:sub_program_id])
+    saving_draft = params[:commit] == SAVE_DRAFT
+    return not_authorized! if saving_draft && !can_add_vacancies?
+
+    choices = program_choices
+    program = choices.find_program(submission_params[:program_id])
+    sub_program = program && choices.find_sub_program(submission_params[:sub_program_id], program: program)
 
     unless program && sub_program
       @vacancy_submission = VacancySubmission.new(
         program_id: submission_params[:program_id],
         sub_program_id: submission_params[:sub_program_id],
       )
+      assign_posted_entries(@vacancy_submission)
       @vacancy_submission.errors.add(:program_id, :blank) unless program
       @vacancy_submission.errors.add(:sub_program_id, :blank) unless sub_program
-      load_form_data
+      load_form_data(@vacancy_submission)
       return render :new, status: :unprocessable_entity
     end
 
-    @vacancy_submission = VacancySubmission.new(
-      user: current_user,
-      status: 'awaiting_approval',
-      draft_data: build_draft_data(program: program, sub_program: sub_program),
-    )
-
-    @vacancy_submission.enforce_required_housing_attributes = true
-    if @vacancy_submission.save
-      @vacancy_submission.vacancy_submission_notes.create!(
-        user: current_user,
-        note_type: 'status_change',
-        body: 'Initial submission.',
-      )
-      VacancySubmissions::Notifier.new(@vacancy_submission).notify_submitted!
-      redirect_to vacancy_submissions_path, notice: 'Vacancy submission created.'
-    else
-      load_form_data
-      render :new, status: :unprocessable_entity
-    end
+    @vacancy_submission = VacancySubmission.new(user: current_user, status: 'draft')
+    draft_data = posted_draft_data(@vacancy_submission, sub_program)
+    saving_draft ? create_draft(draft_data) : create_submission(draft_data)
+  rescue ActiveRecord::RecordInvalid
+    load_form_data(@vacancy_submission)
+    render :new, status: :unprocessable_entity
   end
 
   def edit
+    return refuse_transition unless @submission.may?(:edit)
+
     @program = Program.find_by(id: @submission.program_id)
-    @sub_program = @program.sub_programs.find_by(id: @submission.sub_program_id)
+    @sub_program = @program&.sub_programs&.find_by(id: @submission.sub_program_id)
     load_form_data(@submission)
   end
 
+  # The stored status decides what a save means. The button only chooses whether a draft is
+  # submitted, so a returned submission never becomes a draft.
   def update
-    program = allowed_programs(@submission).find_by(id: submission_params[:program_id])
-    sub_program = allowed_sub_programs(@submission).find_by(id: submission_params[:sub_program_id], program_id: program&.id)
+    return refuse_transition unless @submission.may?(:edit)
+
+    choices = program_choices(@submission)
+    program = choices.find_program(submission_params[:program_id])
+    sub_program = program && choices.find_sub_program(submission_params[:sub_program_id], program: program)
 
     unless program && sub_program
-      @program = Program.find_by(id: @submission.program_id)
-      @sub_program = @program&.sub_programs&.find_by(id: @submission.sub_program_id)
-      load_form_data(@submission)
-      @submission.errors.add(:program_id, :blank) unless program
-      @submission.errors.add(:sub_program_id, :blank) unless sub_program
-      return render :edit, status: :unprocessable_entity
-    end
-
-    draft_data = @submission.draft_data.merge(build_draft_data(program: program, sub_program: sub_program))
-
-    changed_sections = detect_changed_sections(@submission.draft_data, draft_data)
-
-    @submission.enforce_required_housing_attributes = true
-    if @submission.update(draft_data: draft_data)
-      if changed_sections.any?
-        @submission.vacancy_submission_notes.create!(
-          user: current_user,
-          note_type: 'status_change',
-          body: "Updated: #{changed_sections.join(', ')}.",
-        )
+      return render_stored_edit do |errors|
+        errors.add(:program_id, :blank) unless program
+        errors.add(:sub_program_id, :blank) unless sub_program
       end
-      redirect_to vacancy_submission_path(@submission), notice: 'Submission updated.'
-    else
-      @program = program
-      @sub_program = sub_program
-      load_form_data(@submission)
-      render :edit, status: :unprocessable_entity
     end
+
+    @program = program
+    @sub_program = sub_program
+    if params[:commit] == SUBMIT_VACANCY && @submission.draft?
+      submit_draft(sub_program)
+    else
+      save_changes(sub_program)
+    end
+  rescue VacancySubmissions::DraftData::SectionNotLoaded
+    render_stored_edit do |errors|
+      errors.add(:sub_program_id, 'was changed before its units and documents loaded. Nothing was saved. Select it again and wait for them to load.')
+    end
+  rescue ActiveRecord::RecordInvalid
+    load_form_data(@submission)
+    render :edit, status: :unprocessable_entity
   end
 
   def sub_program_section
@@ -150,19 +161,19 @@ class VacancySubmissionsController < ApplicationController
     else
       VacancySubmission.new
     end
-    sub_program = allowed_sub_programs(vacancy_submission).find(params[:sub_program_id])
-    vacancy_submission.required_document_names = Array(params[:required_document_names]) if params[:required_document_names].present?
-    vacancy_submission.units = normalize_units(params[:units], stored_submission: vacancy_submission) if params[:units].present?
+    sub_program = program_choices(vacancy_submission).find_sub_program(params[:sub_program_id])
+    raise ActiveRecord::RecordNotFound unless sub_program
 
     locals = config.call(sub_program, vacancy_submission)
     render partial: locals.delete(:partial), locals: locals
   end
 
   def approve
-    return redirect_to vacancy_submission_path(@submission), alert: 'This submission cannot be approved in its current state.' unless @submission.approvable?
-
-    @submission.approve!(user: current_user)
+    @submission.approve!(user: current_user, seen_version: params[:seen_version])
     redirect_to vacancy_submission_path(@submission), notice: 'Submission approved.'
+  rescue VacancySubmission::InvalidTransition
+    # Ahead of rescue StandardError, which would report an unexpected error.
+    raise
   rescue ActiveRecord::RecordInvalid => e
     redirect_to vacancy_submission_path(@submission), alert: "Could not approve: #{e.record.errors.full_messages.to_sentence}"
   rescue HousingAttributes::Apply::Invalid => e
@@ -176,9 +187,7 @@ class VacancySubmissionsController < ApplicationController
   def return_submission
     return redirect_to vacancy_submission_path(@submission), alert: 'Note is required when returning a submission.' if params[:body].blank?
 
-    return redirect_to vacancy_submission_path(@submission), alert: 'This submission cannot be returned in its current state.' unless @submission.returnable?
-
-    @submission.return_for_changes!(body: params[:body], user: current_user)
+    @submission.return_for_changes!(body: params[:body], user: current_user, seen_version: params[:seen_version])
     VacancySubmissions::Notifier.new(@submission).notify_changes_requested!
     redirect_to vacancy_submission_path(@submission), notice: 'Submission returned for changes.'
   rescue ActiveRecord::RecordInvalid => e
@@ -186,14 +195,37 @@ class VacancySubmissionsController < ApplicationController
   end
 
   def resubmit
-    return redirect_to vacancy_submission_path(@submission), alert: 'This submission cannot be resubmitted in its current state.' unless @submission.resubmittable?
-
-    @submission.enforce_required_housing_attributes = true
-    @submission.resubmit!(user: current_user)
+    @submission.resubmit!(user: current_user, seen_version: params[:seen_version])
     VacancySubmissions::Notifier.new(@submission).notify_resubmitted!
     redirect_to vacancy_submission_path(@submission), notice: 'Submission resubmitted for review.'
   rescue ActiveRecord::RecordInvalid => e
     redirect_to vacancy_submission_path(@submission), alert: "Could not resubmit: #{e.record.errors.full_messages.to_sentence}"
+  end
+
+  def archive
+    reason = params[:reason] if params[:reason].is_a?(String)
+    note = @submission.archive!(user: current_user, reason: reason)
+    VacancySubmissions::Notifier.new(@submission).notify_archived!(note: note)
+    redirect_to vacancy_submission_path(@submission), notice: 'Submission archived.'
+  rescue VacancySubmission::InvalidReason
+    limit = helpers.number_with_delimiter(VacancySubmission::MAX_ARCHIVE_REASON_LENGTH)
+    redirect_to vacancy_submission_path(@submission), alert: "The reason must be #{limit} characters or fewer."
+  end
+
+  def restore
+    @submission.unarchive!(user: current_user)
+    VacancySubmissions::Notifier.new(@submission).notify_restored!
+    redirect_to vacancy_submission_path(@submission), notice: 'Submission restored.'
+  end
+
+  # The posted state picks the permission to check, and each permission allows only its own
+  # statuses, so a stale Discard Draft cannot delete a submitted vacancy.
+  def destroy
+    return discard_draft if params[:deletion_state] == 'draft'
+    return not_authorized! unless can_review_vacancies?
+
+    @submission.delete_submission!(user: current_user, seen_state: params[:deletion_state])
+    redirect_after_removal('Submission deleted.')
   end
 
   private
@@ -202,64 +234,81 @@ class VacancySubmissionsController < ApplicationController
     @submission = visible_submissions.find(params[:id])
   end
 
-  def load_resubmittable_submission
-    @submission = visible_submissions.find(params[:id])
-    redirect_to vacancy_submission_path(@submission), alert: 'This submission cannot be edited in its current state.' unless @submission.resubmittable?
+  def refuse_invalid_transition
+    yield
+  rescue VacancySubmission::StaleVersion
+    path = action_name == 'update' ? edit_vacancy_submission_path(@submission) : vacancy_submission_path(@submission)
+    redirect_to path, alert: 'This submission was changed after you opened it. Nothing was saved. Review it and try again.'
+  rescue VacancySubmission::InvalidTransition
+    refuse_transition
   end
 
-  def build_draft_data(program:, sub_program:)
-    {
-      'program_id' => program.id,
-      'sub_program_id' => sub_program.id,
-      'route' => VacancySubmission.derive_route(sub_program),
-      'is_voucher' => VacancySubmission.derive_is_voucher(sub_program),
-      'units' => normalize_units(submission_params[:units], stored_submission: @submission),
-      'required_document_names' => Array(submission_params[:required_document_names]),
-      'notes' => submission_params[:notes].to_s.strip.presence,
-    }
+  def refuse_transition
+    discarding = action_name == 'destroy' && params[:deletion_state] == 'draft'
+    verb = discarding ? 'discarded' : REFUSED_VERBS.fetch(action_name)
+    redirect_to vacancy_submission_path(@submission), alert: "This submission cannot be #{verb} in its current state."
   end
 
-  def detect_changed_sections(old_data, new_data)
-    sections = []
-    sections << 'Program' if old_data['program_id'] != new_data['program_id']
-    sections << 'Sub-Program' if old_data['sub_program_id'] != new_data['sub_program_id']
-    sections << 'Unit Type' if old_data['is_voucher'] != new_data['is_voucher']
-    sections << 'Vacancy' if comparable_units(old_data) != comparable_units(new_data)
-    sections << 'Required Documents' if old_data['required_document_names'] != new_data['required_document_names']
-    sections << 'Notes' if old_data['notes'] != new_data['notes']
-    sections
+  def discard_draft
+    return not_authorized! unless can_add_vacancies?
+
+    @submission.discard!(user: current_user)
+    redirect_after_removal('Draft discarded.')
   end
 
-  # The form posts housing attribute pairs in catalog display order, which changes when an admin
-  # re-sorts groups, attributes or values, so pair order is not part of a unit's contents.
-  # Voucher units are compared without housing attributes because saving drops them.
-  def comparable_units(data)
-    Array(data['units']).map do |unit|
-      next unit unless unit.is_a?(Hash)
-      next unit.except('housing_attributes') if data['is_voucher']
+  def redirect_after_removal(notice)
+    redirect_to (can_view_opportunities? ? vacancy_submissions_path : root_path), notice: notice
+  end
 
-      unit.merge('housing_attributes' => Array(unit['housing_attributes']).sort_by { |pair| [pair['definition_id'].to_i, pair['definition_value_id'].to_i, pair['text_value'].to_s] })
-    end
+  def create_draft(draft_data)
+    @vacancy_submission.save_edit!(user: current_user, draft_data: draft_data)
+    redirect_to vacancy_submission_path(@vacancy_submission), notice: 'Draft saved.'
+  end
+
+  def create_submission(draft_data)
+    @vacancy_submission.submit!(user: current_user, draft_data: draft_data)
+    VacancySubmissions::Notifier.new(@vacancy_submission).notify_submitted!
+    redirect_to vacancy_submissions_path, notice: 'Vacancy submission created.'
+  end
+
+  # Mail is queued after the submit commits.
+  def submit_draft(sub_program)
+    @submission.submit!(user: current_user, draft_data: posted_draft_data(@submission, sub_program), seen_version: params[:seen_version])
+    VacancySubmissions::Notifier.new(@submission).notify_submitted!
+    redirect_to vacancy_submission_path(@submission), notice: 'Vacancy submitted.'
+  end
+
+  def save_changes(sub_program)
+    @submission.save_edit!(user: current_user, draft_data: posted_draft_data(@submission, sub_program), seen_version: params[:seen_version])
+    redirect_to vacancy_submission_path(@submission), notice: (@submission.draft? ? 'Draft saved.' : 'Submission updated.')
+  end
+
+  def posted_draft_data(submission, sub_program)
+    VacancySubmissions::DraftData.new(params: submission_params, submission: submission, sub_program: sub_program, can_assign_requirements: can_assign_requirements?)
+  end
+
+  # Shows the edit form with the stored program, units and documents and the typed notes.
+  def render_stored_edit
+    @program = Program.find_by(id: @submission.program_id)
+    @sub_program = @program&.sub_programs&.find_by(id: @submission.sub_program_id)
+    load_form_data(@submission)
+    assign_posted_entries(@submission)
+    yield @submission.errors
+    render :edit, status: :unprocessable_entity
+  end
+
+  # Puts the typed notes on the record for a re-render that saves nothing.
+  def assign_posted_entries(submission)
+    submission.notes = submission_params[:notes]
   end
 
   def visible_submissions
     VacancySubmission.visible_by(current_user)
   end
 
-  # A saved submission keeps its program and sub-program selectable even when
-  # the user has no access to that program.
-  def allowed_programs(submission = nil)
-    programs = Program.visible_or_editable_by(current_user)
-    return programs unless submission&.persisted?
-
-    programs.or(Program.where(id: submission.program_id))
-  end
-
-  def allowed_sub_programs(submission = nil)
-    sub_programs = SubProgram.where(program_id: Program.visible_or_editable_by(current_user).select(:id))
-    return sub_programs unless submission&.persisted?
-
-    sub_programs.or(SubProgram.where(id: submission.sub_program_id))
+  # Not memoized: the lists depend on the program and sub-program the submission holds when built.
+  def program_choices(submission = nil)
+    VacancySubmissions::ProgramChoices.new(user: current_user, submission: submission)
   end
 
   def require_can_submit_or_review_vacancies!
@@ -268,7 +317,7 @@ class VacancySubmissionsController < ApplicationController
 
   def submission_params
     params.require(:vacancy_submission).permit(
-      :program_id, :sub_program_id, :notes,
+      :program_id, :sub_program_id, :notes, :units_posted, :required_documents_posted,
       units: [
         :uid, :name, :building_id, :unit_number,
         :date_ready, :age_limit, :bedrooms, :notes,
@@ -283,75 +332,23 @@ class VacancySubmissionsController < ApplicationController
     )
   end
 
-  # Users without can_assign_requirements keep each unit's stored requirements;
-  # whatever requirements they post are ignored.
-  def normalize_units(units_params, stored_submission: nil)
-    return [] if units_params.blank? || !units_params.respond_to?(:values)
-
-    stored_requirements = stored_submission&.persisted? ? stored_submission.requirements_by_unit_uid : {}
-    units_params.values.map do |unit|
-      h = unit.respond_to?(:to_unsafe_h) ? unit.to_unsafe_h : unit.to_h
-      h['housing_attributes'] = posted_housing_attributes(h)
-      h['media_links'] = Array(h['media_links']&.values).reject { |l| l['url'].blank? && l['label'].blank? }
-      h['uid'] = h['uid'].presence || SecureRandom.uuid
-      posted_requirements = posted_unit_requirements(h)
-      # Removed from the hash so a uid posted twice keeps its requirements on one unit only.
-      h['requirements'] = can_assign_requirements? ? posted_requirements : stored_requirements.delete(h['uid']) || []
-      h
-    end
-  end
-
-  # The form posts definition and value ids; units forwarded back after a failed save or on edit
-  # carry housing_attributes as a numeric-keyed hash of pairs. Both end up as cleaned pairs.
-  def posted_housing_attributes(unit_hash)
-    definition_ids = unit_hash.delete('housing_attribute_definition_ids')
-    value_ids = unit_hash.delete('housing_attribute_value_ids')
-    texts = unit_hash.delete('housing_attribute_texts')
-    forwarded = unit_hash['housing_attributes']
-    if forwarded.present? && definition_ids.nil? && value_ids.nil? && texts.nil?
-      pairs = (forwarded.is_a?(Hash) ? forwarded.values : Array(forwarded)).select { |pair| pair.respond_to?(:key?) }
-      return VacancySubmission.existing_housing_attribute_pairs(pairs)
-    end
-
-    VacancySubmission.normalize_housing_attributes(definition_ids: definition_ids, value_ids: value_ids, texts: texts || {})
-  end
-
-  # requirements_attributes comes from the form submit; requirements (as a
-  # numeric-keyed hash) comes from forward-params on re-render after failure.
-  def posted_unit_requirements(unit_hash)
-    return normalize_requirements(unit_hash.delete('requirements_attributes')) if unit_hash.key?('requirements_attributes')
-
-    reqs = unit_hash['requirements']
-    reqs.is_a?(Hash) ? reqs.values : Array(reqs)
-  end
-
-  def normalize_requirements(reqs_params)
-    return [] if reqs_params.blank?
-
-    reqs_params.values.reject { |r| r['_destroy'].to_s == '1' }.map do |r|
-      { 'rule_id' => r['rule_id'].to_s, 'positive' => r['positive'].to_s, 'variable' => r['variable'].to_s }
-    end
-  end
-
   def load_form_data(submission = nil)
-    @programs = allowed_programs(submission).order(:name).includes(:match_route)
-    sub_programs = allowed_sub_programs(submission).open
-    sub_programs = sub_programs.or(SubProgram.where(id: submission.sub_program_id)) if submission&.persisted?
-    sub_programs_by_program = sub_programs.order(:name).group_by(&:program_id)
-    @programs_data = @programs.map do |p|
-      {
-        id: p.id,
-        name: p.name,
-        resource_type: nil,
-        sub_programs: sub_programs_by_program.fetch(p.id, []).map do |sp|
-          {
-            id: sp.id,
-            name: sp.name.presence || '(unnamed)',
-            is_voucher: VacancySubmission.derive_is_voucher(sp),
-            program_type: sp.program_type,
-          }
-        end,
-      }
+    choices = program_choices(submission)
+    @programs = choices.programs
+    @programs_data = choices.as_json_data
+    load_form_sections(choices, submission)
+  end
+
+  # These sections hold what the user typed, so the page renders them itself: a save sent
+  # before the form's JavaScript requests them still posts those values.
+  def load_form_sections(choices, submission)
+    @form_sub_program = choices.find_sub_program(submission&.sub_program_id)
+    @form_sections = {}
+    return unless @form_sub_program
+
+    ['required_documents', 'vacancy'].each do |section|
+      locals = SECTIONS[section].call(@form_sub_program, submission)
+      @form_sections[section] = { partial: locals.delete(:partial), locals: locals }
     end
   end
 end

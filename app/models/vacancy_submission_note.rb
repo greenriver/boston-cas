@@ -9,7 +9,9 @@
 class VacancySubmissionNote < ApplicationRecord
   NOTE_TYPES = ['reviewer_note', 'status_change'].freeze
 
-  belongs_to :vacancy_submission
+  ARCHIVED_PREFIX = 'Archived.'
+
+  belongs_to :vacancy_submission, -> { with_deleted }
   belongs_to :user, optional: true
 
   ACTION_LABELS = {
@@ -17,6 +19,8 @@ class VacancySubmissionNote < ApplicationRecord
     'Approved' => 'Approved',
     'Resubmitted' => 'Resubmitted',
     'Updated:' => 'Submission Edited',
+    'Archived' => 'Archived',
+    'Restored' => 'Restored',
   }.freeze
 
   validates :note_type, inclusion: { in: NOTE_TYPES }
@@ -29,5 +33,10 @@ class VacancySubmissionNote < ApplicationRecord
     return 'Return / Changes Requested' if note_type == 'reviewer_note'
 
     ACTION_LABELS.detect { |prefix, _| body.start_with?(prefix) }&.last || 'Status Change'
+  end
+
+  # For an archive note.
+  def archive_reason
+    body.delete_prefix(ARCHIVED_PREFIX).strip.presence
   end
 end

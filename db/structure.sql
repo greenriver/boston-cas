@@ -1473,7 +1473,7 @@ CREATE TABLE public.housing_attribute_definitions (
     value_type character varying NOT NULL,
     hint text,
     allow_multiple boolean DEFAULT false NOT NULL,
-    CONSTRAINT housing_attribute_definitions_value_type_check CHECK (((value_type)::text = ANY ((ARRAY['none'::character varying, 'list'::character varying, 'text'::character varying])::text[])))
+    CONSTRAINT housing_attribute_definitions_value_type_check CHECK (((value_type)::text = ANY (ARRAY[('none'::character varying)::text, ('list'::character varying)::text, ('text'::character varying)::text])))
 );
 
 
@@ -1508,7 +1508,7 @@ CREATE TABLE public.housing_attribute_groups (
     updated_at timestamp(6) without time zone NOT NULL,
     deleted_at timestamp(6) without time zone,
     vacancy_placement character varying DEFAULT 'below_details'::character varying NOT NULL,
-    CONSTRAINT housing_attribute_groups_vacancy_placement_check CHECK (((vacancy_placement)::text = ANY ((ARRAY['above_details'::character varying, 'below_details'::character varying])::text[])))
+    CONSTRAINT housing_attribute_groups_vacancy_placement_check CHECK (((vacancy_placement)::text = ANY (ARRAY[('above_details'::character varying)::text, ('below_details'::character varying)::text])))
 );
 
 
@@ -4497,7 +4497,10 @@ CREATE TABLE public.vacancy_submissions (
     status character varying DEFAULT 'awaiting_approval'::character varying NOT NULL,
     draft_data jsonb DEFAULT '{}'::jsonb NOT NULL,
     created_at timestamp(6) without time zone NOT NULL,
-    updated_at timestamp(6) without time zone NOT NULL
+    updated_at timestamp(6) without time zone NOT NULL,
+    archived_from_status character varying,
+    deleted_at timestamp(6) without time zone,
+    submitted_at timestamp(6) without time zone
 );
 
 
@@ -7548,6 +7551,13 @@ CREATE INDEX index_vacancy_submission_notes_on_vacancy_submission_id ON public.v
 
 
 --
+-- Name: index_vacancy_submissions_on_deleted_at; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX index_vacancy_submissions_on_deleted_at ON public.vacancy_submissions USING btree (deleted_at);
+
+
+--
 -- Name: index_vacancy_submissions_on_draft_data; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -7864,6 +7874,8 @@ ALTER TABLE ONLY public.vouchers
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261228000003'),
+('20261228000002'),
 ('20261228000001'),
 ('20261220000001'),
 ('20261209000002'),

@@ -65,6 +65,26 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         expect(response.body).not_to include('Never Submitted')
       end
     end
+
+    context 'rendering the locations' do
+      render_views
+
+      it 'shows the building of every unit, loading the buildings in one query' do
+        sites = ['Elm Apartments', 'Oak House', 'Pine Court'].map { |name| create(:building, name: name) }
+        units = sites.map.with_index { |site, index| { 'building_id' => site.id.to_s, 'unit_number' => "#{index}A" } }
+        [units.first(2), units.last(1)].each do |held|
+          record = create(:vacancy_submission)
+          record.update_column(:draft_data, record.draft_data.merge('is_voucher' => false, 'units' => held))
+        end
+
+        building_selects = 0
+        counter = ->(*, payload) { building_selects += 1 if payload[:sql].match?(/FROM "buildings"/) }
+        ActiveSupport::Notifications.subscribed(counter, 'sql.active_record') { get :index }
+
+        expect(response.body).to include('Elm Apartments, Unit 0A', 'Oak House, Unit 1A', 'Pine Court, Unit 2A')
+        expect(building_selects).to eq(1)
+      end
+    end
   end
 
   describe 'GET #new' do
@@ -78,10 +98,14 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect(assigns(:vacancy_submission)).to be_a_new(VacancySubmission)
     end
 
-    it 'assigns @programs' do
-      create(:program)
+    it 'offers only programs with an open sub-program' do
+      open_sub_program = create(:sub_program, program: create(:program))
+      create(:sub_program, program: create(:program), closed: true)
+
       get :new
-      expect(assigns(:programs)).to be_present
+
+      expect(assigns(:programs)).to eq([open_sub_program.program])
+      expect(assigns(:programs_data).pluck(:id)).to eq([open_sub_program.program_id])
     end
   end
 
@@ -432,13 +456,6 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         end
       end
 
-      it 'renders one blank unit when units is not a list of units' do
-        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id, units: 'foo' }
-
-        expect(response).to have_http_status(:ok)
-        expect(page.css('input[name="vacancy_submission[units][0][unit_number]"]').map { |input| input['value'] }).to eq([''])
-      end
-
       it 'offers an applicable attribute and omits a retired one and one restricted to another type' do
         create(:housing_attribute_definition, :applies_everywhere, :inactive, name: 'Retired Thing')
         project_only.sync_applicabilities!('program_type' => ['Tenant-Based'])
@@ -477,12 +494,10 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         expect(select.css('option').map(&:text)).to eq(['One', 'Two'])
       end
 
-      it 'renders a capped text box per free-text attribute, filled from forwarded text' do
+      it 'renders a capped text box per free-text attribute, filled from stored text' do
         rent = create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rent')
-        post :sub_program_section, params: {
-          section: 'vacancy', sub_program_id: sub_program.id,
-          units: { '0' => { **unit_details, housing_attributes: { '0' => { definition_id: rent.id, text_value: '$1,200' } } } }
-        }
+        stored_pairs([{ 'definition_id' => rent.id, 'text_value' => '$1,200' }])
+        get_stored_section
 
         input = page.at_css("input[name='vacancy_submission[units][0][housing_attribute_texts][#{rent.id}]']")
         expect([input['value'], input['maxlength']]).to eq(['$1,200', '255'])
@@ -522,12 +537,11 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         expect(page.at_css("input##{field_id}")['aria-describedby']).to eq("#{field_id}_note")
       end
 
-      it 'renders the section from POST body data, including free text and unit notes' do
+      it 'renders the stored free text and unit notes' do
         rent = create(:housing_attribute_definition, :applies_everywhere, :free_text, name: 'Rent')
-        post :sub_program_section, params: {
-          section: 'vacancy', sub_program_id: sub_program.id,
-          units: { '0' => { 'name' => 'Unit 4B', 'notes' => 'Corner unit', 'housing_attributes' => { '0' => { 'definition_id' => rent.id, 'definition_value_id' => '', 'text_value' => '$1,200' } } } }
-        }
+        submission.units = [submission.units.first.merge('uid' => 'u1', 'notes' => 'Corner unit', 'housing_attributes' => [{ 'definition_id' => rent.id, 'text_value' => '$1,200' }])]
+        submission.save!
+        get_stored_section
 
         text_input = page.at_css("input[name='vacancy_submission[units][0][housing_attribute_texts][#{rent.id}]']")
         notes_input = page.at_css("textarea[name='vacancy_submission[units][0][notes]']")
@@ -632,24 +646,11 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         expect(page.css("select#unit_1_housing_attribute_#{utilities.id} option[selected]").map(&:text)).to eq(['Old (retired)'])
       end
 
-      it 'checks a forwarded pair for an applicable definition' do
-        laundry
-        post :sub_program_section, params: {
-          section: 'vacancy', sub_program_id: sub_program.id,
-          units: { '0' => { **unit_details, housing_attributes: { '0' => { definition_id: laundry.id } } } }
-        }
+      it 'checks a stored pair for an applicable definition' do
+        stored_pairs([{ 'definition_id' => laundry.id }])
+        get_stored_section
 
         expect(checkbox(laundry)['checked']).to be_present
-      end
-
-      it 'does not render a retired definition posted in forwarded units' do
-        laundry.update!(active: false)
-        post :sub_program_section, params: {
-          section: 'vacancy', sub_program_id: sub_program.id,
-          units: { '0' => { **unit_details, housing_attributes: { '0' => { definition_id: laundry.id } } } }
-        }
-
-        expect(response.body).not_to include('Laundry')
       end
 
       it 'does not treat stored attributes as held when the posted sub-program differs' do
@@ -694,10 +695,8 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       end
 
       it 'renders above-placement groups before Unit Details and below-placement groups after, in posted and template cards' do
-        post :sub_program_section, params: {
-          section: 'vacancy', sub_program_id: sub_program.id,
-          units: { '0' => { **unit_details, building_id: building_one.id, unit_number: '1A' } }
-        }
+        hold([])
+        render_stored_section
 
         cards = [page.at_css('[data-unit-entry]'), page.at_css('template[data-unit-template] [data-unit-entry]')]
         expect(cards.compact.size).to eq(2)
@@ -831,11 +830,11 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         end
       end
 
-      it 'checks the options forwarded from the draft after a sub-program change' do
-        post :sub_program_section, params: {
-          section: 'vacancy', sub_program_id: sub_program.id,
-          units: { '0' => { **unit_details, accessibility: ['Ground floor unit'] } }
-        }
+      it 'checks the stored accessibility options' do
+        submission = create(:vacancy_submission, :changes_requested, the_program: program, the_sub_program: sub_program)
+        submission.units = [submission.units.first.merge('accessibility' => ['Ground floor unit'])]
+        submission.save!
+        post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id, vacancy_submission_id: submission.id }
 
         checked = page.css("input[type=checkbox][name='#{name}'][checked]").map { |box| box['value'] }
         expect(checked).to eq(['Ground floor unit'])
@@ -872,18 +871,18 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         expect(response.body).not_to include('requirements_attributes')
       end
 
-      # The edit form loads this section with the stored units forwarded as params.
-      it 'lists the stored requirements when forwarded units omit them and the user cannot assign requirements' do
+      it 'lists the stored requirements on a refused update by a user who cannot assign requirements' do
         user.roles = [create(:admin_role, can_assign_requirements: false)]
+        unit = { **unit_details, building_id: submission.units.first['building_id'], unit_number: '', uid: 'position-0' }
 
-        post :sub_program_section, params: {
-          section: 'vacancy',
-          sub_program_id: submission.sub_program_id,
-          vacancy_submission_id: submission.id,
-          units: { '0' => { **unit_details, building_id: submission.units.first['building_id'], unit_number: '1A', uid: 'position-0' } },
+        patch :update, params: {
+          id: submission.id,
+          vacancy_submission: { program_id: submission.program_id, sub_program_id: submission.sub_program_id, units_posted: '1', units: { '0' => unit } },
         }
 
+        expect(response).to have_http_status(:unprocessable_entity)
         expect(response.body).to include('Must have Bedroom exact')
+        expect(response.body).not_to include('requirements_attributes')
       end
 
       it 'renders the fallback uid of a stored unit saved without one as a hidden field' do
@@ -922,6 +921,23 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       note2 = create(:vacancy_submission_note, vacancy_submission: submission, created_at: 1.minute.ago)
       get :show, params: { id: submission.id }
       expect(assigns(:notes).to_a).to eq([note1, note2])
+    end
+
+    context 'when the sub-program has no name' do
+      render_views
+
+      [nil, ''].each do |name|
+        it "links to the sub-program as (unnamed) when the name is #{name.inspect}" do
+          user.roles << create(:role, name: 'program editor', can_edit_programs: true)
+          sub_program = SubProgram.find(submission.sub_program_id)
+          sub_program.update_columns(name: name)
+
+          get :show, params: { id: submission.id }
+
+          link = Nokogiri::HTML(response.body).at_css("a[href='#{edit_program_sub_program_path(sub_program.program, sub_program)}']")
+          expect(link.text).to eq('(unnamed)')
+        end
+      end
     end
 
     context 'when a unit stores the SRO bedroom option' do
@@ -1080,7 +1096,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect(assigns(:submission)).to eq(submission)
     end
 
-    it 'redirects with alert when submission is not resubmittable' do
+    it 'redirects with alert when submission is not editable' do
       submission.update!(status: 'awaiting_approval')
       get :edit, params: { id: submission.id }
       expect(response).to redirect_to(vacancy_submission_path(submission))
@@ -1200,7 +1216,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect(response).to redirect_to(vacancy_submission_path(submission))
     end
 
-    it 'redirects with alert when submission is not resubmittable' do
+    it 'redirects with alert when submission is not editable' do
       submission.update!(status: 'awaiting_approval')
       patch :update, params: update_params
       expect(response).to redirect_to(vacancy_submission_path(submission))
@@ -1381,7 +1397,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect do
         post :approve, params: { id: submission.id }
       end.to change(VacancySubmissionNote, :count).by(1)
-      expect(VacancySubmissionNote.last.note_type).to eq('status_change')
+      expect(submission.vacancy_submission_notes.sole).to have_attributes(note_type: 'status_change', body: 'Approved — status changed to Active.', user: user)
     end
 
     it 'redirects to the show page' do
@@ -1493,8 +1509,8 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect do
         post :return_submission, params: { id: submission.id, body: 'Fix it.' }
       end.to change(VacancySubmissionNote, :count).by(2)
-      types = VacancySubmissionNote.last(2).map(&:note_type)
-      expect(types).to include('reviewer_note', 'status_change')
+      notes = submission.vacancy_submission_notes.chronological.map { |note| [note.note_type, note.body, note.user] }
+      expect(notes).to eq([['reviewer_note', 'Fix it.', user], ['status_change', 'Returned for changes.', user]])
     end
 
     it 'notifies the submitter that changes were requested' do
@@ -1516,6 +1532,12 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect(response).to redirect_to(vacancy_submission_path(submission))
       expect(flash[:alert]).to be_present
       expect(submission.reload.status).to eq('awaiting_approval')
+    end
+
+    it 'asks for the note before refusing an active submission' do
+      submission.update!(status: 'active')
+      post :return_submission, params: { id: submission.id, body: '' }
+      expect(flash[:alert]).to eq('Note is required when returning a submission.')
     end
 
     it 'redirects with alert when submission is active' do
@@ -1550,6 +1572,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect do
         post :resubmit, params: { id: submission.id }
       end.to change(VacancySubmissionNote, :count).by(1)
+      expect(submission.vacancy_submission_notes.sole).to have_attributes(note_type: 'status_change', body: 'Resubmitted for review.', user: user)
     end
 
     it 'redirects to the show page' do
@@ -1581,6 +1604,109 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         post :resubmit, params: { id: submission.id }
         expect(response).to redirect_to(root_path)
       end
+    end
+  end
+
+  describe 'a submission archived after the action loaded it' do
+    let!(:submission) { create(:vacancy_submission, :changes_requested) }
+
+    def archive_after(loader)
+      allow(controller).to receive(loader).and_wrap_original do |original|
+        original.call
+        VacancySubmission.find(submission.id).archive!(user: user)
+      end
+    end
+
+    def expect_refusal(verb)
+      expect(response).to redirect_to(vacancy_submission_path(submission))
+      expect(flash[:alert]).to eq("This submission cannot be #{verb} in its current state.")
+      expect(submission.reload.status).to eq('archived')
+      expect(submission.vacancy_submission_notes.pluck(:body)).to eq(['Archived.'])
+    end
+
+    before { expect(VacancySubmissions::Notifier).not_to receive(:new) }
+
+    it 'refuses approve' do
+      archive_after(:load_submission)
+
+      post :approve, params: { id: submission.id }
+
+      expect_refusal('approved')
+    end
+
+    it 'refuses return for changes' do
+      archive_after(:load_submission)
+
+      post :return_submission, params: { id: submission.id, body: 'Fix it.' }
+
+      expect_refusal('returned')
+    end
+
+    it 'refuses resubmit' do
+      archive_after(:load_submission)
+
+      post :resubmit, params: { id: submission.id }
+
+      expect_refusal('resubmitted')
+    end
+
+    it 'refuses update and keeps the stored form data' do
+      archive_after(:load_submission)
+      stored = submission.draft_data
+      unit = stored['units'].first
+
+      patch :update, params: {
+        id: submission.id,
+        vacancy_submission: { program_id: stored['program_id'], sub_program_id: stored['sub_program_id'], units: { '0' => unit.merge('unit_number' => '9Z') } },
+      }
+
+      expect_refusal('edited')
+      expect(submission.draft_data).to eq(stored)
+    end
+  end
+
+  describe 'a draft submitted after the action loaded it' do
+    let!(:draft) { create(:vacancy_submission, :draft, user: user) }
+
+    it 'refuses Save Draft and keeps the submitted form data' do
+      allow(controller).to receive(:load_submission).and_wrap_original do |original|
+        original.call
+        VacancySubmission.find(draft.id).submit!(user: user)
+      end
+      stored = draft.draft_data
+
+      patch :update, params: {
+        id: draft.id,
+        commit: 'Save Draft',
+        vacancy_submission: { program_id: stored['program_id'], sub_program_id: stored['sub_program_id'], units_posted: '1' },
+      }
+
+      expect(response).to redirect_to(vacancy_submission_path(draft))
+      expect(flash[:alert]).to eq('This submission cannot be edited in its current state.')
+      expect(draft.reload.status).to eq('awaiting_approval')
+      expect(draft.draft_data).to eq(stored)
+    end
+  end
+
+  describe 'a draft saved after the action loaded it' do
+    let!(:draft) { create(:vacancy_submission, :draft, user: user) }
+
+    it 'submits the units from that save when Submit Vacancy posts no units' do
+      newer_units = draft.units.map { |unit| unit.merge('unit_number' => '2B') }
+      allow(controller).to receive(:load_submission).and_wrap_original do |original|
+        original.call
+        VacancySubmission.find(draft.id).update!(draft_data: draft.draft_data.merge('units' => newer_units))
+      end
+
+      patch :update, params: {
+        id: draft.id,
+        commit: 'Submit Vacancy',
+        vacancy_submission: { program_id: draft.program_id, sub_program_id: draft.sub_program_id },
+      }
+
+      draft.reload
+      expect(draft.status).to eq('awaiting_approval')
+      expect(draft.units.map { |unit| unit['unit_number'] }).to eq(['2B'])
     end
   end
 
