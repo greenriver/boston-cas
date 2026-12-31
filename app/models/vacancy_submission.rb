@@ -9,6 +9,8 @@
 class VacancySubmission < ApplicationRecord
   # A status change or edit that the stored row no longer allows.
   class InvalidTransition < StandardError; end
+  # The row was saved after the page the user acted from was rendered.
+  class StaleVersion < InvalidTransition; end
   class InvalidReason < StandardError; end
 
   has_paper_trail
@@ -82,9 +84,8 @@ class VacancySubmission < ApplicationRecord
     submit: ['draft'],
     discard: ['draft'],
     edit: ['draft', 'return_changes_requested'],
-    # Approving a returned submission overrides the need to resubmit it.
-    approve: REVIEW_QUEUE_STATUSES,
-    return_for_changes: REVIEW_QUEUE_STATUSES,
+    approve: ['awaiting_approval'],
+    return_for_changes: ['awaiting_approval'],
     resubmit: ['return_changes_requested'],
     archive: SUBMITTED_STATUSES,
     restore: ['archived'],
@@ -377,12 +378,25 @@ class VacancySubmission < ApplicationRecord
     event != :restore || archived_from_status.in?(SUBMITTED_STATUSES)
   end
 
-  # The sub-program an approval would create vouchers in.
+  # Identifies the saved state a page shows. Pages post it back as seen_version.
+  def version_token
+    updated_at&.utc&.iso8601(6)
+  end
+
+  # The sub-program an approval would create vouchers in. The units are stored for one kind of
+  # sub-program, with or without buildings, so a change of kind needs an edit first.
   def open_sub_program!
     sub_program = Program.find_by(id: program_id)&.sub_programs&.find_by(id: sub_program_id)
-    return sub_program if sub_program && !sub_program.closed?
+    problem = if sub_program.nil?
+      'could not be resolved to a Sub-Program'
+    elsif sub_program.closed?
+      'is closed'
+    elsif self.class.derive_is_voucher(sub_program) != voucher?.present?
+      'changed type after this vacancy was last saved. The vacancy must be edited before it can be approved.'
+    end
+    return sub_program unless problem
 
-    errors.add(:sub_program_id, sub_program ? 'is closed' : 'could not be resolved to a Sub-Program')
+    errors.add(:sub_program_id, problem)
     raise ActiveRecord::RecordInvalid.new(self)
   end
 
@@ -400,8 +414,8 @@ class VacancySubmission < ApplicationRecord
 
   # Sends a draft to reviewers. On failure the status goes back to draft, and draft_data keeps what
   # was passed in.
-  def submit!(user:, draft_data: nil)
-    transition!(:submit) do
+  def submit!(user:, draft_data: nil, seen_version: nil)
+    transition!(:submit, seen_version: seen_version) do
       self.draft_data = draft_data.to_h if draft_data
       self.status = 'awaiting_approval'
       self.submitted_at = Time.current
@@ -426,16 +440,16 @@ class VacancySubmission < ApplicationRecord
     end
   end
 
-  def approve!(user:)
-    transition!(:approve) do
+  def approve!(user:, seen_version: nil)
+    transition!(:approve, seen_version: seen_version) do
       update!(status: 'active')
       VacancySubmissions::Approval.new(self, user: user).call!
       add_status_note!(user, 'Approved — status changed to Active.')
     end
   end
 
-  def return_for_changes!(body:, user:)
-    transition!(:return_for_changes) do
+  def return_for_changes!(body:, user:, seen_version: nil)
+    transition!(:return_for_changes, seen_version: seen_version) do
       # Returning is how a reviewer sends a submission back to be fixed, so it
       # must work even when the draft is invalid (e.g. units captured under an
       # older address mechanism). Only the reviewer note is required here; that
@@ -451,8 +465,8 @@ class VacancySubmission < ApplicationRecord
     end
   end
 
-  def resubmit!(user:)
-    transition!(:resubmit) do
+  def resubmit!(user:, seen_version: nil)
+    transition!(:resubmit, seen_version: seen_version) do
       open_sub_program!
       self.enforce_required_housing_attributes = true
       update!(status: 'awaiting_approval')
@@ -493,8 +507,8 @@ class VacancySubmission < ApplicationRecord
 
   # Saves an edit to a draft or returned submission. A returned submission must hold every required
   # attribute and gets a note of what changed. draft_data.to_h is called under the row lock.
-  def save_edit!(user:, draft_data:)
-    transition!(:edit) do
+  def save_edit!(user:, draft_data:, seen_version: nil)
+    transition!(:edit, seen_version: seen_version) do
       stored = self.draft_data
       self.draft_data = draft_data.to_h
       if draft?
@@ -512,10 +526,11 @@ class VacancySubmission < ApplicationRecord
 
   # with_lock reloads the row, soft-deleted or not, so the check sees changes made
   # since this copy was loaded. It raises on unsaved changes: assign inside the block.
-  # A new record has no row to lock.
-  def transition!(event)
+  # A new record has no row to lock. A blank seen_version skips the version check.
+  def transition!(event, seen_version: nil)
     checked = proc do
       raise InvalidTransition if deleted? || !may?(event)
+      raise StaleVersion if seen_version.present? && seen_version != version_token
 
       yield
     end

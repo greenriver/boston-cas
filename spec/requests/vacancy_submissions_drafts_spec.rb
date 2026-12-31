@@ -402,6 +402,152 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
         expect(draft.reload.status).to eq('awaiting_approval')
         expect(stored_entries(draft)).to eq([[['u1', building.id.to_s, '2030-01-01']], ['ID Card']])
       end
+
+      context 'when the author can assign requirements' do
+        let(:rule) { create(:bedroom_exact) }
+        # The blank variable makes Submit refuse the vacancy.
+        let(:typed_requirements) do
+          {
+            '0' => { rule_id: rule.id.to_s, positive: 'false', variable: '2' },
+            '1' => { rule_id: rule.id.to_s, positive: 'true', variable: '' },
+          }
+        end
+        let(:stored_requirements) { typed_requirements.values.map(&:stringify_keys) }
+
+        before { author.roles << create(:role, can_assign_requirements: true) }
+
+        def repost_refused(unit, chosen: sub_program)
+          post vacancy_submissions_path, params: form_params('Submit Vacancy', sub_program_id: chosen.id, units_posted: '1', units: { '0' => unit })
+          expect(response).to have_http_status(:unprocessable_entity)
+
+          post_rendered_form('Save Draft')
+
+          expect(flash[:notice]).to eq('Draft saved.')
+        end
+
+        it 'stores every field typed for a unit' do
+          checkbox = create(:housing_attribute_definition, :applies_everywhere)
+          list = create(:housing_attribute_definition, :applies_everywhere, :with_values)
+          text = create(:housing_attribute_definition, :applies_everywhere, :free_text)
+          chosen_value = list.definition_values.find_by!(value: 'Two')
+          details = complete_unit.merge(
+            date_ready: '2030-01-01',
+            age_limit: '55+',
+            bedrooms: 'Two bedrooms',
+            notes: "Third floor.\nNo pets.",
+            accessibility: ['Wheelchair accessible unit', 'Ground floor unit'],
+          )
+
+          repost_refused(
+            details.merge(
+              housing_attribute_definition_ids: [checkbox.id],
+              housing_attribute_value_ids: [chosen_value.id],
+              housing_attribute_texts: { text.id.to_s => '$900' },
+              media_links: {
+                '0' => { url: 'https://example.com/kitchen.jpg', label: 'Kitchen' },
+                '1' => { url: 'https://example.com/hall.jpg', label: 'Hall' },
+              },
+              requirements_attributes: typed_requirements,
+            ),
+          )
+
+          unit = VacancySubmission.sole.units.sole
+          expect(unit.merge('notes' => unit['notes'].gsub("\r\n", "\n"))).to eq(
+            details.stringify_keys.merge(
+              'housing_attributes' => [
+                { 'definition_id' => checkbox.id, 'definition_value_id' => nil },
+                { 'definition_id' => list.id, 'definition_value_id' => chosen_value.id },
+                { 'definition_id' => text.id, 'definition_value_id' => nil, 'text_value' => '$900' },
+              ],
+              'media_links' => [
+                { 'url' => 'https://example.com/kitchen.jpg', 'label' => 'Kitchen' },
+                { 'url' => 'https://example.com/hall.jpg', 'label' => 'Hall' },
+              ],
+              'requirements' => stored_requirements,
+            ),
+          )
+        end
+
+        it 'stores every field typed for a voucher' do
+          tenant_based = create(:sub_program, program: program, program_type: 'Tenant-Based')
+
+          repost_refused({ uid: 'v1', name: 'Voucher 1', requirements_attributes: typed_requirements }, chosen: tenant_based)
+
+          stored_voucher = VacancySubmission.sole.units.sole.slice('uid', 'name', 'requirements')
+          expect(stored_voucher).to eq('uid' => 'v1', 'name' => 'Voucher 1', 'requirements' => stored_requirements)
+        end
+      end
+    end
+
+    describe 'saving an edit page opened before another save' do
+      let(:changed) { 'This submission was changed after you opened it. Nothing was saved. Review it and try again.' }
+
+      def save_elsewhere(record)
+        newer = VacancySubmission.find(record.id)
+        newer.update!(draft_data: newer.draft_data.merge('units' => [complete_unit.merge(unit_number: '9Z').stringify_keys], 'notes' => 'Newer'))
+      end
+
+      {
+        'Save Draft' => -> { draft_with },
+        'Submit Vacancy' => -> { draft_with },
+        'Save Changes' => -> { returned_submission },
+      }.each do |button, build|
+        it "refuses #{button}, keeping the newer save and queuing no mail" do
+          record = instance_exec(&build)
+          get edit_vacancy_submission_path(record)
+          save_elsewhere(record)
+          before = stored(record)
+
+          expect do
+            post_rendered_form(button, 'vacancy_submission[units][0][unit_number]' => '1B')
+          end.not_to have_enqueued_mail(VacancySubmissionsMailer, :submitted_for_review)
+
+          expect(response).to redirect_to(edit_vacancy_submission_path(record))
+          expect(flash[:alert]).to eq(changed)
+          expect(stored(record)).to eq(before)
+          expect(record.vacancy_submission_notes).to be_empty
+        end
+      end
+
+      it 'still refuses after the page is shown again with a form error' do
+        record = returned_submission
+        get edit_vacancy_submission_path(record)
+        save_elsewhere(record)
+        before = stored(record)
+
+        post_rendered_form('Save Changes', 'vacancy_submission[program_id]' => '')
+        expect(response).to have_http_status(:unprocessable_entity)
+        post_rendered_form('Save Changes')
+
+        expect(flash[:alert]).to eq(changed)
+        expect(stored(record)).to eq(before)
+      end
+
+      it 'saves twice in a row when each page shows the latest save' do
+        record = returned_submission
+
+        ['1B', '1C'].each do |unit_number|
+          get edit_vacancy_submission_path(record)
+          post_rendered_form('Save Changes', 'vacancy_submission[units][0][unit_number]' => unit_number)
+
+          expect(flash[:notice]).to eq('Submission updated.')
+          expect(record.reload.units.sole['unit_number']).to eq(unit_number)
+        end
+      end
+    end
+
+    it 'resubmits a unit as a voucher once it is edited after its sub-program became Tenant-Based' do
+      record = returned_submission
+      sub_program.update!(program_type: 'Tenant-Based', building: nil)
+
+      post resubmit_vacancy_submission_path(record)
+      expect(flash[:alert]).to eq('Could not resubmit: Sub program changed type after this vacancy was last saved. The vacancy must be edited before it can be approved.')
+
+      get edit_vacancy_submission_path(record)
+      post_rendered_form('Save Changes')
+      post resubmit_vacancy_submission_path(record)
+
+      expect(record.reload).to have_attributes(status: 'awaiting_approval', is_voucher: true)
     end
 
     describe 'submitting to a sub-program that is no longer open to the author' do

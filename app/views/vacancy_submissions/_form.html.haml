@@ -6,6 +6,9 @@
 
 = simple_form_for vacancy_submission, html: { id: 'vacancy_submission_form', data: stimulus_data } do |f|
   = f.error_notification
+  - if editing
+    -# A page shown again after a refused save keeps the version it was first opened with.
+    = hidden_field_tag :seen_version, params[:seen_version].presence || vacancy_submission.version_token
 
   %p.text-muted.small
     Fields marked with

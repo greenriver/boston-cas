@@ -169,7 +169,7 @@ class VacancySubmissionsController < ApplicationController
   end
 
   def approve
-    @submission.approve!(user: current_user)
+    @submission.approve!(user: current_user, seen_version: params[:seen_version])
     redirect_to vacancy_submission_path(@submission), notice: 'Submission approved.'
   rescue VacancySubmission::InvalidTransition
     # Ahead of rescue StandardError, which would report an unexpected error.
@@ -187,7 +187,7 @@ class VacancySubmissionsController < ApplicationController
   def return_submission
     return redirect_to vacancy_submission_path(@submission), alert: 'Note is required when returning a submission.' if params[:body].blank?
 
-    @submission.return_for_changes!(body: params[:body], user: current_user)
+    @submission.return_for_changes!(body: params[:body], user: current_user, seen_version: params[:seen_version])
     VacancySubmissions::Notifier.new(@submission).notify_changes_requested!
     redirect_to vacancy_submission_path(@submission), notice: 'Submission returned for changes.'
   rescue ActiveRecord::RecordInvalid => e
@@ -195,7 +195,7 @@ class VacancySubmissionsController < ApplicationController
   end
 
   def resubmit
-    @submission.resubmit!(user: current_user)
+    @submission.resubmit!(user: current_user, seen_version: params[:seen_version])
     VacancySubmissions::Notifier.new(@submission).notify_resubmitted!
     redirect_to vacancy_submission_path(@submission), notice: 'Submission resubmitted for review.'
   rescue ActiveRecord::RecordInvalid => e
@@ -236,6 +236,9 @@ class VacancySubmissionsController < ApplicationController
 
   def refuse_invalid_transition
     yield
+  rescue VacancySubmission::StaleVersion
+    path = action_name == 'update' ? edit_vacancy_submission_path(@submission) : vacancy_submission_path(@submission)
+    redirect_to path, alert: 'This submission was changed after you opened it. Nothing was saved. Review it and try again.'
   rescue VacancySubmission::InvalidTransition
     refuse_transition
   end
@@ -270,13 +273,13 @@ class VacancySubmissionsController < ApplicationController
 
   # Mail is queued after the submit commits.
   def submit_draft(sub_program)
-    @submission.submit!(user: current_user, draft_data: posted_draft_data(@submission, sub_program))
+    @submission.submit!(user: current_user, draft_data: posted_draft_data(@submission, sub_program), seen_version: params[:seen_version])
     VacancySubmissions::Notifier.new(@submission).notify_submitted!
     redirect_to vacancy_submission_path(@submission), notice: 'Vacancy submitted.'
   end
 
   def save_changes(sub_program)
-    @submission.save_edit!(user: current_user, draft_data: posted_draft_data(@submission, sub_program))
+    @submission.save_edit!(user: current_user, draft_data: posted_draft_data(@submission, sub_program), seen_version: params[:seen_version])
     redirect_to vacancy_submission_path(@submission), notice: (@submission.draft? ? 'Draft saved.' : 'Submission updated.')
   end
 

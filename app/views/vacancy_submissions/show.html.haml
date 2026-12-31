@@ -104,15 +104,15 @@
     .c-card__header
       %h2 Actions
     .c-card__content
-      %p Notifies #{last_reviewer_note.user&.name || 'the CAS Admin'} that your corrections are ready for re-review.
-      = button_to 'Resubmit for Approval', resubmit_vacancy_submission_path(@submission), method: :post, class: 'btn btn-primary'
-- elsif @submission.status == 'awaiting_approval' && can_review_vacancies?
+      %p Notifies #{last_reviewer_note&.user&.name || 'the CAS Admin'} that your corrections are ready for re-review.
+      = button_to 'Resubmit for Approval', resubmit_vacancy_submission_path(@submission), method: :post, params: { seen_version: @submission.version_token }, class: 'btn btn-primary'
+- elsif @submission.may?(:approve) && can_review_vacancies?
   .c-card
     .c-card__header
       %h2 Actions
     .c-card__content
       .d-flex.gap-2
-        = button_to 'Approve', approve_vacancy_submission_path(@submission), method: :post, class: 'btn btn-success'
+        = button_to 'Approve', approve_vacancy_submission_path(@submission), method: :post, params: { seen_version: @submission.version_token }, class: 'btn btn-success'
         %button.btn.btn-warning{"data-bs-toggle": "modal", "data-bs-target": "#return-modal"}
           Return for Changes
 
@@ -169,7 +169,7 @@
       .p-3
         %p.text-muted.mb-0 No activity yet.
 
-- unless @submission.draft?
+- if @submission.may?(:return_for_changes) && can_review_vacancies?
   = render 'return_modal'
 - if @submission.draft? && can_add_vacancies?
   = render 'discard_modal'

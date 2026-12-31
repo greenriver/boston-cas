@@ -5,6 +5,7 @@
         %h5.modal-title#return-modal-label Return for Changes
         %button.btn-close{type: 'button', "data-bs-dismiss": "modal", aria: {label: 'Close'}}
       = form_with url: return_submission_vacancy_submission_path(@submission), method: :post, local: true do |f|
+        = hidden_field_tag :seen_version, @submission.version_token
         .modal-body
           .mb-3
             = f.label :body, 'Note for submitter', class: 'form-label'

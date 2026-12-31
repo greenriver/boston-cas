@@ -1311,8 +1311,8 @@ RSpec.describe VacancySubmission, type: :model do
         submit: drafts,
         discard: drafts,
         edit: drafts + returned,
-        approve: queued,
-        return_for_changes: queued,
+        approve: queued - returned,
+        return_for_changes: queued - returned,
         resubmit: returned,
         archive: submitted,
         restore: [['archived', 'awaiting_approval'], ['archived', 'return_changes_requested'], ['archived', 'active']],
@@ -1335,6 +1335,10 @@ RSpec.describe VacancySubmission, type: :model do
   describe 'state transition methods' do
     let(:user) { create(:user) }
 
+    def note_rows(record)
+      record.vacancy_submission_notes.chronological.map { |note| [note.note_type, note.body, note.user] }
+    end
+
     describe '#approve!' do
       let(:submission) { create(:vacancy_submission, status: 'awaiting_approval') }
 
@@ -1343,8 +1347,9 @@ RSpec.describe VacancySubmission, type: :model do
       end
 
       it 'creates a status_change note' do
-        expect { submission.approve!(user: user) }.to change(VacancySubmissionNote, :count).by(1)
-        expect(VacancySubmissionNote.last.note_type).to eq('status_change')
+        submission.approve!(user: user)
+
+        expect(note_rows(submission)).to eq([['status_change', 'Approved — status changed to Active.', user]])
       end
 
       it 'refuses a closed sub-program, creating no voucher, unit or note' do
@@ -1355,6 +1360,22 @@ RSpec.describe VacancySubmission, type: :model do
           expect { submission.approve!(user: user) }.to raise_error(ActiveRecord::RecordInvalid, /Sub program is closed/)
         end.not_to(change { counts.call })
         expect(submission.reload.status).to eq('awaiting_approval')
+      end
+
+      {
+        'a physical unit whose sub-program became Tenant-Based' => [[], -> { { program_type: 'Tenant-Based', building: nil } }],
+        'a voucher whose sub-program became Project-Based' => [[:voucher], -> { { program_type: 'Project-Based', building: building } }],
+      }.each do |description, (traits, change)|
+        it "refuses #{description}, creating no voucher, unit or note" do
+          submission = create(:vacancy_submission, *traits)
+          SubProgram.find(submission.sub_program_id).update!(instance_exec(&change))
+          counts = -> { [Voucher.count, Unit.count, VacancySubmissionNote.count] }
+
+          expect do
+            expect { submission.approve!(user: user) }.to raise_error(ActiveRecord::RecordInvalid, /Sub program changed type/)
+          end.not_to(change { counts.call })
+          expect(submission.reload.status).to eq('awaiting_approval')
+        end
       end
 
       context 'for a Tenant-Based (voucher) submission' do
@@ -1977,11 +1998,9 @@ RSpec.describe VacancySubmission, type: :model do
       end
 
       it 'creates a reviewer_note and a status_change note' do
-        expect do
-          submission.return_for_changes!(body: 'Fix it.', user: user)
-        end.to change(VacancySubmissionNote, :count).by(2)
-        types = VacancySubmissionNote.last(2).map(&:note_type)
-        expect(types).to include('reviewer_note', 'status_change')
+        submission.return_for_changes!(body: 'Fix it.', user: user)
+
+        expect(note_rows(submission)).to eq([['reviewer_note', 'Fix it.', user], ['status_change', 'Returned for changes.', user]])
       end
 
       it 'returns a submission whose units predate the building requirement without validating them' do
@@ -2003,7 +2022,9 @@ RSpec.describe VacancySubmission, type: :model do
       end
 
       it 'creates a status_change note' do
-        expect { submission.resubmit!(user: user) }.to change(VacancySubmissionNote, :count).by(1)
+        submission.resubmit!(user: user)
+
+        expect(note_rows(submission)).to eq([['status_change', 'Resubmitted for review.', user]])
       end
 
       it 'refuses a closed sub-program, adding no note' do
@@ -2011,6 +2032,15 @@ RSpec.describe VacancySubmission, type: :model do
 
         expect do
           expect { submission.resubmit!(user: user) }.to raise_error(ActiveRecord::RecordInvalid, /Sub program is closed/)
+        end.not_to change(VacancySubmissionNote, :count)
+        expect(submission.reload.status).to eq('return_changes_requested')
+      end
+
+      it 'refuses a unit whose sub-program became Tenant-Based, adding no note' do
+        SubProgram.find(submission.sub_program_id).update!(program_type: 'Tenant-Based', building: nil)
+
+        expect do
+          expect { submission.resubmit!(user: user) }.to raise_error(ActiveRecord::RecordInvalid, /Sub program changed type/)
         end.not_to change(VacancySubmissionNote, :count)
         expect(submission.reload.status).to eq('return_changes_requested')
       end
@@ -2067,9 +2097,9 @@ RSpec.describe VacancySubmission, type: :model do
     end
 
     # Fails if the block changes the row, its notes or the vouchers.
-    def expect_refused(record, &block)
+    def expect_refused(record, error = VacancySubmission::InvalidTransition, &block)
       before = [stored(record), note_bodies(record), Voucher.count]
-      expect(&block).to raise_error(VacancySubmission::InvalidTransition)
+      expect(&block).to raise_error(error)
       expect([stored(record), note_bodies(record), Voucher.count]).to eq(before)
     end
 
@@ -2163,6 +2193,35 @@ RSpec.describe VacancySubmission, type: :model do
         described_class.find(submission.id).archive!(user: user)
 
         expect_refused(submission) { stale.return_for_changes!(body: 'Fix it.', user: user) }
+      end
+
+      {
+        'approve' => ->(vs, user) { vs.approve!(user: user) },
+        'return' => ->(vs, user) { vs.return_for_changes!(body: 'Fix it.', user: user) },
+      }.each do |name, action|
+        it "refuses to #{name} a submission returned since" do
+          stale = described_class.find(submission.id)
+          described_class.find(submission.id).return_for_changes!(body: 'Wrong unit.', user: user)
+
+          expect_refused(submission) { action.call(stale, user) }
+        end
+      end
+
+      {
+        'approve' => ['awaiting_approval', ->(vs, user, seen) { vs.approve!(user: user, seen_version: seen) }],
+        'return' => ['awaiting_approval', ->(vs, user, seen) { vs.return_for_changes!(body: 'Fix it.', user: user, seen_version: seen) }],
+        'resubmit' => ['return_changes_requested', ->(vs, user, seen) { vs.resubmit!(user: user, seen_version: seen) }],
+        'edit' => ['return_changes_requested', ->(vs, user, seen) { vs.save_edit!(user: user, draft_data: vs.draft_data, seen_version: seen) }],
+        'submit' => ['draft', ->(vs, user, seen) { vs.submit!(user: user, seen_version: seen) }],
+      }.each do |name, (status, action)|
+        it "refuses to #{name} when the data changed after the version the user saw" do
+          submission.update_columns(status: status)
+          seen = submission.reload.version_token
+          newer = described_class.find(submission.id)
+          newer.update!(draft_data: newer.draft_data.merge('notes' => 'Newer'))
+
+          expect_refused(submission, VacancySubmission::StaleVersion) { action.call(described_class.find(submission.id), user, seen) }
+        end
       end
 
       it 'refuses to resubmit a submission archived since' do

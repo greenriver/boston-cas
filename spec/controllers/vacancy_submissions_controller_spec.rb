@@ -1397,7 +1397,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect do
         post :approve, params: { id: submission.id }
       end.to change(VacancySubmissionNote, :count).by(1)
-      expect(VacancySubmissionNote.last.note_type).to eq('status_change')
+      expect(submission.vacancy_submission_notes.sole).to have_attributes(note_type: 'status_change', body: 'Approved — status changed to Active.', user: user)
     end
 
     it 'redirects to the show page' do
@@ -1509,8 +1509,8 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect do
         post :return_submission, params: { id: submission.id, body: 'Fix it.' }
       end.to change(VacancySubmissionNote, :count).by(2)
-      types = VacancySubmissionNote.last(2).map(&:note_type)
-      expect(types).to include('reviewer_note', 'status_change')
+      notes = submission.vacancy_submission_notes.chronological.map { |note| [note.note_type, note.body, note.user] }
+      expect(notes).to eq([['reviewer_note', 'Fix it.', user], ['status_change', 'Returned for changes.', user]])
     end
 
     it 'notifies the submitter that changes were requested' do
@@ -1572,6 +1572,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       expect do
         post :resubmit, params: { id: submission.id }
       end.to change(VacancySubmissionNote, :count).by(1)
+      expect(submission.vacancy_submission_notes.sole).to have_attributes(note_type: 'status_change', body: 'Resubmitted for review.', user: user)
     end
 
     it 'redirects to the show page' do
