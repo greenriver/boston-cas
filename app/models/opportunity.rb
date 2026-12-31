@@ -122,10 +122,24 @@ class Opportunity < ApplicationRecord
 
     from_match = active_matches.map do |match|
       route = match.match_route
-      match.send(route.initial_contacts_for_match).where(id: user.contact.id).exists?
+      match.send(route.initial_contacts_for_match).where(id: user.contact&.id).exists?
     end.any?
-    from_program = sub_program.send(match_route.initial_contacts_for_match).where(id: user.contact.id).exists?
+    from_program = sub_program.send(match_route.initial_contacts_for_match).where(id: user.contact&.id).exists?
     from_match || from_program
+  end
+
+  # Covers the user and the vacancy. Callers check that the client is eligible.
+  # A match can be activated if all of the following are true:
+  # 1. the user has the "can activate matches permission"
+  # 2. the opportunity's voucher is available
+  # 3. the match hasn't succeeded
+  # 4. the user can edit all clients or this opportunity is editable by you
+  def match_activatable_by?(user)
+    return false unless user&.can_activate_matches?
+    return false unless voucher&.available?
+    return false if successful_match
+
+    user.can_edit_all_clients? || editable_by?(user)
   end
 
   def multiple_active_matches?

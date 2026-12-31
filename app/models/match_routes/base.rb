@@ -107,6 +107,11 @@ module MatchRoutes
       on_first_client_step?(current_decision) || after_first_client_step?(current_decision)
     end
 
+    # Default for every step on the route; a step overrides include_client_name_in_notification_for?.
+    def include_client_name_in_notifications_by_default?
+      true
+    end
+
     # Step class name at or after which `contact_type` may see the client; nil means the default rules apply.
     def client_reveal_step_for(_contact_type)
       nil

@@ -51,6 +51,21 @@ RSpec.describe ClientOpportunityMatch, type: :model do
       expect(decision.administrative_cancel_reason_other_explanation).to be_nil
     end
 
+    it 'cancels a match that another request activated on the opportunity before the lock was granted' do
+      create(:match_decision_reason, name: MatchDecisionReasons::Base::VACANCY_FILLED_NAME)
+      other_match = create(:client_opportunity_match, opportunity: opportunity, match_route: route, active: false)
+      allow_any_instance_of(Opportunity).to receive(:lock!).and_wrap_original do |lock, *args|
+        ClientOpportunityMatch.find(other_match.id).activate!(user: user)
+        lock.call(*args)
+      end
+
+      successful_match.succeeded!(user: user)
+
+      closed_match = ClientOpportunityMatch.find_by(id: other_match.id)
+      expect(closed_match).to have_attributes(active: false, closed: true, closed_reason: 'canceled')
+      expect(opportunity.reload.active_matches).to be_empty
+    end
+
     it "cancels the client's match on another opportunity when the route requires an explanation for the reason" do
       other_match = create(:client_opportunity_match, client: successful_match.client, match_route: route, active: false)
       other_match.activate!(user: user)

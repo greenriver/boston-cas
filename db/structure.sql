@@ -737,7 +737,8 @@ CREATE TABLE public.configs (
     include_note_in_email_default boolean,
     notify_all_on_progress_update boolean DEFAULT false,
     send_match_summary_email_on integer,
-    vacancy_submission_mechanism character varying DEFAULT 'traditional'::character varying
+    vacancy_submission_mechanism character varying DEFAULT 'traditional'::character varying,
+    include_client_name_in_notifications boolean DEFAULT true NOT NULL
 );
 
 
@@ -1472,7 +1473,7 @@ CREATE TABLE public.housing_attribute_definitions (
     value_type character varying NOT NULL,
     hint text,
     allow_multiple boolean DEFAULT false NOT NULL,
-    CONSTRAINT housing_attribute_definitions_value_type_check CHECK (((value_type)::text = ANY ((ARRAY['none'::character varying, 'list'::character varying, 'text'::character varying])::text[])))
+    CONSTRAINT housing_attribute_definitions_value_type_check CHECK (((value_type)::text = ANY (ARRAY[('none'::character varying)::text, ('list'::character varying)::text, ('text'::character varying)::text])))
 );
 
 
@@ -1507,7 +1508,7 @@ CREATE TABLE public.housing_attribute_groups (
     updated_at timestamp(6) without time zone NOT NULL,
     deleted_at timestamp(6) without time zone,
     vacancy_placement character varying DEFAULT 'below_details'::character varying NOT NULL,
-    CONSTRAINT housing_attribute_groups_vacancy_placement_check CHECK (((vacancy_placement)::text = ANY ((ARRAY['above_details'::character varying, 'below_details'::character varying])::text[])))
+    CONSTRAINT housing_attribute_groups_vacancy_placement_check CHECK (((vacancy_placement)::text = ANY (ARRAY[('above_details'::character varying)::text, ('below_details'::character varying)::text])))
 );
 
 
@@ -7875,6 +7876,7 @@ SET search_path TO "$user", public;
 INSERT INTO "schema_migrations" (version) VALUES
 ('20261228000003'),
 ('20261228000002'),
+('20261228000001'),
 ('20261220000001'),
 ('20261209000002'),
 ('20261209000001'),

@@ -28,6 +28,7 @@ module Admin
         :warehouse_url,
         :require_cori_release,
         :limit_client_names_on_matches,
+        :include_client_name_in_notifications,
         :ami,
         :vispdat_prioritization_scheme,
         :unavailable_for_length,

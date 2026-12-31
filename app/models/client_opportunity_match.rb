@@ -302,7 +302,7 @@ class ClientOpportunityMatch < ApplicationRecord
 
     # Allow logged-in users to see any match they are a contact on, and the ones they are granted via program visibility
     # Subqueries rather than plucked ids, so the scope's SQL stays small
-    where(id: ClientOpportunityMatchContact.where(contact_id: user.contact.id).select(:match_id)).
+    where(id: ClientOpportunityMatchContact.where(contact_id: user.contact&.id).select(:match_id)).
       or(where(id: visible_by(user).select(:id)))
   end
 
@@ -310,7 +310,7 @@ class ClientOpportunityMatch < ApplicationRecord
     Rails.cache.fetch([__method__, user], expires_in: 3.minutes) do
       contact = user.contact
       contact_subquery = ClientOpportunityMatchContact.
-        where(contact_id: contact.id).
+        where(contact_id: contact&.id).
         pluck(:match_id)
       visible_subquery = visible_by(user).pluck(:id)
       (contact_subquery + visible_subquery).to_set
@@ -338,6 +338,14 @@ class ClientOpportunityMatch < ApplicationRecord
     return on_or_after_first_client_step? if (contact.in?(housing_subsidy_admin_contacts) || contact.in?(ssp_contacts) || contact.in?(hsp_contacts)) && client_info_approved_for_release?
 
     client&.accessible_by_user?(contact.user)
+  end
+
+  # The match list's rule for showing a client's name, also the basis for notification emails.
+  # It does not check access: callers must also use show_client_info_to?.
+  def client_name_listed_for?(contact, show_confidential: false)
+    return false if confidential? && !show_confidential
+
+    !!(contact&.user_can_reject_matches? || on_or_after_first_client_step?)
   end
 
   # Get visibility from the associated Program
@@ -401,13 +409,17 @@ class ClientOpportunityMatch < ApplicationRecord
   def client_name_for_contact contact, hidden:
     return '' unless client.present?
 
-    if show_client_info_to?(contact)
-      hide_name(name: client.full_name, hidden: hidden)
-    elsif client&.project_client&.non_hmis_client_identifier.blank?
-      "(name withheld — #{id})"
-    else
-      hide_name(name: client&.project_client&.non_hmis_client_identifier, hidden: hidden)
-    end
+    return hide_name(name: client.full_name, hidden: hidden) if show_client_info_to?(contact)
+
+    client_reference_without_name(hidden: hidden)
+  end
+
+  # What stands in for the client's name when it is withheld.
+  def client_reference_without_name(hidden: false)
+    identifier = client&.project_client&.non_hmis_client_identifier
+    return "(name withheld — #{id})" if identifier.blank?
+
+    hide_name(name: identifier, hidden: hidden)
   end
 
   def hide_name name:, hidden:
@@ -729,6 +741,7 @@ class ClientOpportunityMatch < ApplicationRecord
 
   def reset_and_destroy!
     self.class.transaction do
+      opportunity.lock!
       client.make_available_in(match_route: match_route)
       update(active: false)
       opportunity.update! available_candidate: !opportunity.active_matches.exists?
@@ -755,14 +768,19 @@ class ClientOpportunityMatch < ApplicationRecord
     opportunity.active_matches.exists? && !match_route.allow_multiple_active_matches
   end
 
+  def vacancy_filled_by_other_match
+    opportunity_related_matches.success.exists?
+  end
+
   def can_be_reopened?
-    !(active || would_be_client_multiple_match || would_be_opportunity_multiple_match)
+    !(active || would_be_client_multiple_match || would_be_opportunity_multiple_match || vacancy_filled_by_other_match)
   end
 
   def restrictions_on_reopening
     restrictions = []
     restrictions << :client_multiple_match if would_be_client_multiple_match
     restrictions << :opportunity_multiple_match if would_be_opportunity_multiple_match
+    restrictions << :opportunity_filled if vacancy_filled_by_other_match
     restrictions
   end
 
@@ -783,6 +801,7 @@ class ClientOpportunityMatch < ApplicationRecord
         client.make_unavailable_in(match_route: park_route.constantize, user: user, match: self, reason: UnavailableAsCandidateFor::ACTIVE_MATCH_TEXT)
       end
       update(closed: false, active: true, closed_reason: nil)
+      opportunity.update!(available_candidate: false)
       (decision_to_reopen || current_decision).update(status: :pending)
       MatchEvents::Reopened.create(match_id: id, contact_id: contact.id)
 
@@ -823,6 +842,7 @@ class ClientOpportunityMatch < ApplicationRecord
 
   def rejected!(touch_referral_event: true)
     self.class.transaction do
+      opportunity.lock!
       update! active: false, closed: true, closed_reason: 'rejected'
       unpark_routes_parked_for_active_match
       opportunity.update! available_candidate: !opportunity.active_matches.exists?
@@ -838,6 +858,7 @@ class ClientOpportunityMatch < ApplicationRecord
 
   def canceled!(touch_referral_event: true)
     self.class.transaction do
+      opportunity.lock!
       update! active: false, closed: true, closed_reason: 'canceled'
       unpark_routes_parked_for_active_match
       opportunity.update! available_candidate: !opportunity.active_matches.exists?
@@ -856,6 +877,7 @@ class ClientOpportunityMatch < ApplicationRecord
   # put the opportunity
   def poached!(touch_referral_event: true)
     self.class.transaction do
+      opportunity.lock!
       update! active: false, closed: true, closed_reason: 'canceled'
       unpark_routes_parked_for_active_match
       opportunity.update! available_candidate: false
@@ -869,6 +891,10 @@ class ClientOpportunityMatch < ApplicationRecord
 
   def succeeded!(touch_referral_event: true, user: nil)
     self.class.transaction do
+      # Taken first so that a match another request has just activated is canceled below. Every method that
+      # ends a match, and the activation pages, lock the vacancy before writing matches; the reverse order
+      # can deadlock.
+      opportunity.lock!
       route = opportunity.match_route
       update! active: false, closed: true, closed_reason: 'success'
 

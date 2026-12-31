@@ -22,10 +22,6 @@ module Notifications::Eleven
       "#{Translation.translate('SSP Eleven')} notified of #{Translation.translate('Housing Subsidy Administrator Eleven')} acceptance"
     end
 
-    def show_client_info?
-      true
-    end
-
     def allows_registration?
       false
     end

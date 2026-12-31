@@ -132,7 +132,7 @@ class ClientsController < ApplicationController
       prevent_matching_until = requested_prevent_matching_until
       should_prevent_matching = prevent_matching_until.present? && prevent_matching_until > Date.current
 
-      @client.unavailable(permanent: false, contact_id: current_contact.id, cancel_all: true, expires_at: prevent_matching_until, user: current_user) if should_prevent_matching
+      @client.unavailable(permanent: false, contact_id: current_contact&.id, cancel_all: true, expires_at: prevent_matching_until, user: current_user) if should_prevent_matching
 
       if request.xhr?
         head :ok

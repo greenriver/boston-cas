@@ -63,4 +63,40 @@ RSpec.describe Matching::Engine, type: :model do
       expect(ClientOpportunityMatch.first.opportunity).to be_in([simple_opportunity, complex_opportunity, income_opportunity, voucher_requirement_opportunity])
     end
   end
+
+  describe 'a vacancy that changes after the engine has loaded its list' do
+    let(:engine) do
+      simple_opportunity.update!(matchability: 1)
+      Matching::Engine.new(Client.where(id: client.id), Opportunity.where(id: simple_opportunity.id))
+    end
+    let(:staff_match) { create(:client_opportunity_match, opportunity: Opportunity.find(simple_opportunity.id), match_route: route, active: false) }
+
+    before(:each) do
+      route.update!(should_activate_match: true)
+      engine.prioritized_candidate_opportunities.load
+    end
+
+    it 'activates a client on a vacancy that is still open' do
+      engine.create_candidates
+
+      expect(simple_opportunity.reload.active_matches.map(&:client)).to eq([client])
+    end
+
+    it 'keeps only the match staff activated in the meantime' do
+      staff_match.activate!
+
+      engine.create_candidates
+
+      expect(simple_opportunity.client_opportunity_matches.reload).to contain_exactly(staff_match)
+    end
+
+    it 'creates no match on a vacancy filled in the meantime' do
+      staff_match.activate!
+      staff_match.succeeded!
+
+      engine.create_candidates
+
+      expect(simple_opportunity.client_opportunity_matches.reload).to contain_exactly(staff_match)
+    end
+  end
 end
