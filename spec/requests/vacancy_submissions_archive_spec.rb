@@ -220,7 +220,7 @@ RSpec.describe 'Archiving, restoring and deleting vacancy submissions', type: :r
 
       expect(form_for(archive_vacancy_submission_path(submission)).at_css('textarea[name=reason]')['maxlength']).to eq('2000')
       expect(page.at_css('#archive-modal .modal-body').text.squish).to include(
-        'The submitter will be emailed.',
+        'The submitter may be emailed.',
         'The submission can be restored.',
         "Don't include client details in the reason.",
         'Anyone who can view this submission can read the reason.',
@@ -236,7 +236,7 @@ RSpec.describe 'Archiving, restoring and deleting vacancy submissions', type: :r
 
       expect(page.at_css('h1 + span.badge').text).to eq('Archived')
       expect(form_for(restore_vacancy_submission_path(archived))).to be_present
-      expect(page.text.squish).to include('Restoring emails the submitter.')
+      expect(page.text.squish).to include('The submitter may be emailed.')
       expect(delete_form(archived)).to be_present
       expect(form_for(archive_vacancy_submission_path(archived))).to be_nil
       expect(page.at_css('#archive-modal')).to be_nil

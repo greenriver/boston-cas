@@ -104,7 +104,7 @@
     .c-card__header
       %h2 Actions
     .c-card__content
-      %p Notifies #{last_reviewer_note&.user&.name || 'the CAS Admin'} that your corrections are ready for re-review.
+      %p Sends your corrections for re-review.
       = button_to 'Resubmit for Approval', resubmit_vacancy_submission_path(@submission), method: :post, params: { seen_version: @submission.version_token }, class: 'btn btn-primary'
 - elsif @submission.may?(:approve) && can_review_vacancies?
   .c-card
@@ -132,7 +132,7 @@
       %h2 Manage Submission
     .c-card__content
       - if @submission.may?(:restore)
-        %p Restoring emails the submitter.
+        %p The submitter may be emailed.
       .d-flex.gap-2
         - if @submission.may?(:archive)
           %button.btn.btn-outline-secondary{ type: 'button', data: { bs_toggle: 'modal', bs_target: '#archive-modal' } }

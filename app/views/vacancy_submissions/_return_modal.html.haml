@@ -8,12 +8,12 @@
         = hidden_field_tag :seen_version, @submission.version_token
         .modal-body
           .mb-3
-            = f.label :body, 'Note for submitter', class: 'form-label'
+            = f.label :body, 'Requested changes', class: 'form-label'
             %span.text-danger *
             = f.text_area :body, class: 'form-control', rows: 4,
                 aria: { describedby: 'return-note-help' },
                 data: { 'return-modal-target': 'textarea', action: 'input->return-modal#onInput' }
-            .form-text#return-note-help This note is emailed to the submitter. Don't include client details.
+            .form-text#return-note-help This note may be emailed to the submitter and the sub-program's #{Translation.translate('Development Officer Contacts')}. Anyone who can view this submission can read it. Don't include client details.
         .modal-footer
           %button.btn.btn-outline-secondary{type: 'button', "data-bs-dismiss": "modal"} Cancel
           = f.submit 'Return for Changes', class: 'btn btn-warning', disabled: true,
