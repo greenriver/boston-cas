@@ -1,6 +1,6 @@
 # Vacancy Submissions
 
-A vacancy submission is a request to open one or more units or vouchers in a sub-program. A submitter fills it in, a reviewer approves it or returns it for changes, and approval creates the vouchers. The record is `VacancySubmission`.
+A vacancy submission is a request to make one or more units or vouchers available in a sub-program. A submitter fills it in, a reviewer approves it or returns it for changes, and approval creates the vouchers. The record is `VacancySubmission`.
 
 This doc covers the workflow, who can see a submission, and who is emailed about it. For setup steps, see [Setting Up Vacancy Submission Notifications](../end-user/vacancy-submission-notifications/index.md). Housing attributes on the form are covered in [Managing Housing Attributes](../end-user/housing-attributes/index.md).
 
