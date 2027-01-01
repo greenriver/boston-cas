@@ -16,8 +16,12 @@ const programs = [
 
 const attribute = (value) => JSON.stringify(value).replace(/&/g, '&amp;').replace(/'/g, '&#39;')
 
+// The form view always renders all four section containers.
+const sectionContainer = (name, { html = '', fieldErrors = [] } = {}) =>
+  `<div data-vacancy-submission-form-target="${name}" data-field-errors='${attribute(fieldErrors)}'>${html}</div>`
+
 // The ids are 0 for a new submission with nothing chosen.
-const mountForm = (containers = '', { programId = 0, subProgramId = 0, submissionId = 0 } = {}) => mountController('vacancy-submission-form', VacancySubmissionForm, `
+const mountForm = ({ vacancy, documents, programId = 0, subProgramId = 0, submissionId = 0 } = {}) => mountController('vacancy-submission-form', VacancySubmissionForm, `
   <form data-controller="vacancy-submission-form" data-vacancy-submission-form-programs-value='${attribute(programs)}' data-vacancy-submission-form-initial-program-value="${programId}" data-vacancy-submission-form-initial-sub-program-value="${subProgramId}" data-vacancy-submission-form-vacancy-submission-id-value="${submissionId}">
     <select data-vacancy-submission-form-target="programSelect">
       <option value="">Select a program</option>
@@ -25,7 +29,10 @@ const mountForm = (containers = '', { programId = 0, subProgramId = 0, submissio
       <option value="2">Program missing from the data</option>
     </select>
     <select disabled data-vacancy-submission-form-target="subProgramSelect"></select>
-    ${containers}
+    ${sectionContainer('routeContainer')}
+    ${sectionContainer('requirementsContainer')}
+    ${sectionContainer('documentsContainer', documents)}
+    ${sectionContainer('vacancyContainer', vacancy)}
   </form>
 `)
 
@@ -42,6 +49,9 @@ const choose = (targetName, value) => {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 let requests
+
+const queryOf = (request) => Object.fromEntries(new URL(request.url, 'http://test').searchParams)
+const requestsFor = (section) => requests.filter((request) => queryOf(request).section === section)
 
 beforeEach(() => {
   requests = []
@@ -77,29 +87,31 @@ describe('program selection', () => {
 
 describe('section loading', () => {
   const mountRequirements = async () => {
-    await mountForm('<div data-vacancy-submission-form-target="requirementsContainer"></div>')
+    await mountForm()
     choose('programSelect', '1')
   }
 
   const requestTwice = async () => {
     await mountRequirements()
     choose('subProgramSelect', '12')
-    expect(requests.map((r) => new URL(r.url, 'http://test').searchParams.get('sub_program_id'))).toEqual(['11', '12'])
-    return requests
+    const requirements = requestsFor('requirements')
+    expect(requirements.map((request) => queryOf(request).sub_program_id)).toEqual(['11', '12'])
+    return requirements
   }
 
   it('posts the CSRF token as an XHR and loads the matching section into each container', async () => {
     const sections = { route: 'route', requirements: 'requirements', documents: 'required_documents', vacancy: 'vacancy' }
-    const containers = Object.keys(sections).map((name) => `<div data-vacancy-submission-form-target="${name}Container"></div>`)
-    await mountForm(`<meta name="csrf-token" content="token">${containers.join('')}`)
+    await mountForm()
+    document.body.insertAdjacentHTML('beforeend', '<meta name="csrf-token" content="token">')
 
     choose('programSelect', '1')
-    requests.forEach((r) => r.respond(new URL(r.url, 'http://test').searchParams.get('section')))
+    requests.forEach((request) => request.respond(queryOf(request).section))
     await settle()
 
     for (const [name, section] of Object.entries(sections)) {
       expect(target(`${name}Container`).textContent).toBe(section)
     }
+    expect(requests).toHaveLength(4)
     for (const { options } of requests) {
       expect(options.method).toBe('POST')
       expect(options.headers['X-CSRF-Token']).toBe('token')
@@ -111,11 +123,11 @@ describe('section loading', () => {
     await mountRequirements()
 
     choose('programSelect', '')
-    requests[0].respond('<p>late</p>')
+    requestsFor('requirements')[0].respond('<p>late</p>')
     await settle()
 
     expect(target('requirementsContainer').textContent).toBe('Select a sub-program to see inherited requirements.')
-    expect(requests).toHaveLength(1)
+    expect(requestsFor('requirements')).toHaveLength(1)
   })
 
   it('keeps the newer response when an older one arrives after it', async () => {
@@ -140,70 +152,62 @@ describe('section loading', () => {
     expect(target('requirementsContainer').innerHTML).toBe('<p>newer</p>')
   })
 
-  it('shows a reload message for a 500 response', async () => {
+  it('offers a retry after a 500 response, which loads the section', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     await mountRequirements()
 
-    requests[0].respond('<p>Internal Server Error</p>', 500)
+    requestsFor('requirements')[0].respond('<p>Internal Server Error</p>', 500)
     await settle()
 
-    expect(target('requirementsContainer').textContent).toBe('This section could not be loaded. Reload the page to try again.')
+    const container = target('requirementsContainer')
+    expect(container.querySelector('[role="alert"]').textContent).toBe('This section could not be loaded. Try again')
+
+    container.querySelector('button').click()
+    expect(requestsFor('requirements')).toHaveLength(2)
+    expect(queryOf(requestsFor('requirements')[1]).sub_program_id).toBe('11')
+    requestsFor('requirements')[1].respond('<p>loaded</p>')
+    await settle()
+
+    expect(container.innerHTML).toBe('<p>loaded</p>')
   })
 })
 
-describe('forwarded unit data', () => {
-  it('sends it once on page load, for the saved sub-program', async () => {
-    const forward = { units: [{ name: 'Unit A' }] }
+describe('sections rendered by the page', () => {
+  const unitNumber = 'vacancy_submission[units][0][unit_number]'
+  const vacancyHtml = `
+    <input type="hidden" name="vacancy_submission[units_posted]" value="1">
+    <div data-unit-entry><input name="${unitNumber}" value="2B"></div>
+  `
+  const documents = { html: '<input type="hidden" name="vacancy_submission[required_documents_posted]" value="1">' }
+  const saved = { programId: 1, subProgramId: 12, submissionId: 5 }
 
-    await mountForm(
-      `<div data-vacancy-submission-form-target="vacancyContainer" data-forward-params='${attribute(forward)}'></div>`,
-      { programId: 1, subProgramId: 12, submissionId: 5 },
-    )
+  it('keeps their entries on page load and requests only the other sections, until the sub-program changes', async () => {
+    await mountForm({ vacancy: { html: vacancyHtml }, documents, ...saved })
 
     expect(target('subProgramSelect').value).toBe('12')
-    expect(requests).toHaveLength(1)
-    expect(Object.fromEntries(new URL(requests[0].url, 'http://test').searchParams)).toEqual({
-      sub_program_id: '12', section: 'vacancy', vacancy_submission_id: '5',
-    })
-    expect([...requests[0].options.body]).toEqual([['units[0][name]', 'Unit A']])
+    expect(requests.map(queryOf)).toEqual([
+      { sub_program_id: '12', section: 'route', vacancy_submission_id: '5' },
+      { sub_program_id: '12', section: 'requirements', vacancy_submission_id: '5' },
+    ])
+    expect(document.querySelector(`[name="${unitNumber}"]`).value).toBe('2B')
 
+    requests = []
     choose('subProgramSelect', '11')
 
-    expect(requests).toHaveLength(2)
-    expect([...requests[1].options.body]).toEqual([])
+    expect(requests.map((request) => [queryOf(request).section, queryOf(request).sub_program_id])).toEqual([
+      ['route', '11'], ['requirements', '11'], ['required_documents', '11'], ['vacancy', '11'],
+    ])
+    expect(document.querySelector(`[name="${unitNumber}"]`)).toBeNull()
   })
 
-  it('posts nested values with 0 and false, dropping blank scalars and empty arrays but keeping blank array entries', async () => {
-    const forward = {
-      units: [
-        {
-          name: 'A & B = C',
-          notes: '',
-          floor: null,
-          bedrooms: 0,
-          accessible: false,
-          tags: ['x', ''],
-          features: [],
-          address: { city: 'Boston', zip: '' },
-          media_links: [{ url: 'https://example.com/?a=1&b=2', label: '' }],
-        },
-        { name: 'Second' },
-      ],
-    }
-    await mountForm(`<div data-vacancy-submission-form-target="vacancyContainer" data-forward-params='${attribute(forward)}'></div>`)
+  it('marks their errors on page load', async () => {
+    const fieldErrors = [{ message: 'Unit 1 number is taken', unit_index: 0, field: 'unit_number', field_message: 'is taken' }]
 
-    choose('programSelect', '1')
+    await mountForm({ vacancy: { html: vacancyHtml, fieldErrors }, documents, ...saved })
 
-    expect([...requests[0].options.body]).toEqual([
-      ['units[0][name]', 'A & B = C'],
-      ['units[0][bedrooms]', '0'],
-      ['units[0][accessible]', 'false'],
-      ['units[0][tags][]', 'x'],
-      ['units[0][tags][]', ''],
-      ['units[0][address][city]', 'Boston'],
-      ['units[0][media_links][0][url]', 'https://example.com/?a=1&b=2'],
-      ['units[1][name]', 'Second'],
-    ])
+    const input = document.querySelector(`[name="${unitNumber}"]`)
+    expect(input.classList).toContain('is-invalid')
+    expect(input.nextElementSibling.textContent).toBe('is taken')
   })
 })
 
@@ -216,13 +220,13 @@ describe('unit errors', () => {
   const container = () => target('vacancyContainer')
   const field = (name) => container().querySelector(`[name="${name}"]`)
 
-  const loadUnits = async (errors, html) => {
-    const { application } = await mountForm(`<div data-vacancy-submission-form-target="vacancyContainer" data-field-errors='${attribute(errors)}'></div>`)
+  const loadUnits = async (fieldErrors, html) => {
+    const { application } = await mountForm({ vacancy: { fieldErrors } })
     // Starts select2 on the loaded selects, after the form controller has marked the errors.
     application.register('vacancy-units', VacancyUnits)
     choose('programSelect', '1')
-    requests[0].respond(html)
-    await vi.waitFor(() => expect(container().children.length).toBeGreaterThan(0))
+    requestsFor('vacancy')[0].respond(html)
+    await vi.waitFor(() => expect(container().textContent).not.toContain('Loading…'))
     await settle()
   }
 
@@ -309,7 +313,7 @@ describe('unit errors', () => {
     expect(container().querySelector('.alert')).not.toBeNull()
 
     choose('subProgramSelect', '12')
-    requests[1].respond(`<p>Reloaded</p>${requiredFields}`)
+    requestsFor('vacancy')[1].respond(`<p>Reloaded</p>${requiredFields}`)
     await vi.waitFor(() => expect(container().textContent).toContain('Reloaded'))
 
     expect(container().querySelector('.is-invalid, .invalid-feedback, .alert')).toBeNull()
