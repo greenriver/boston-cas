@@ -1265,14 +1265,14 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         )
       end
 
-      it 'forwards the posted unit details instead of the stored ones' do
+      it 'renders the posted unit details instead of the stored ones' do
         patch :update, params: params_with_invalid_link
 
         container = Nokogiri::HTML(response.body).at_css("[data-vacancy-submission-form-target='vacancyContainer']")
-        units = JSON.parse(container['data-forward-params'])['units']
-        expect(units.map { |unit| [unit['unit_number'], unit['media_links']] }).to eq(
-          [['2B', [{ 'url' => 'ftp://example.com/bath.jpg', 'label' => 'Bath' }]]],
-        )
+        values = ->(field) { container.css("input[name='vacancy_submission[units][0]#{field}']").map { |input| input['value'] } }
+        expect(values.call('[unit_number]')).to eq(['2B'])
+        expect(values.call('[media_links][0][url]')).to eq(['ftp://example.com/bath.jpg'])
+        expect(values.call('[media_links][0][label]')).to eq(['Bath'])
         expect(submission.reload.draft_data['units'].pluck('unit_number')).not_to include('2B')
       end
 
