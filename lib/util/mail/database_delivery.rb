@@ -51,7 +51,7 @@ module Mail
       contacts = Contact.where(email: mail[:to].addresses).order(:id).to_a
       return contacts unless @one_message_per_user
 
-      contacts.uniq { |contact| contact.user_id || contact.id }
+      contacts.uniq { |contact| [contact.user_id, (contact.id unless contact.user_id)] }
     end
 
     # save content as HTML if possible
