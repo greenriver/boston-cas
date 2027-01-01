@@ -132,4 +132,15 @@ RSpec.describe 'Contact linked to an invited user', type: :request do
     expect(pending.reload.contact.id).to eq(own.id)
     expect(unlinked.reload.user_id).to be_nil
   end
+
+  it "stores the login address on a pending user's own contact, so mail reaches it" do
+    own = create(:contact, email: 'old@greenriver.com')
+    User.invite!({ email: email, first_name: 'Ann', last_name: 'Vited', agency: agency, contact: own }, admin)
+
+    invitee = invite(email)
+
+    expect(invitee.contact.id).to eq(own.id)
+    expect(own.reload.email).to eq(email)
+    expect { deliver_to(email) }.to change(Message.where(contact_id: own.id), :count).by(1)
+  end
 end

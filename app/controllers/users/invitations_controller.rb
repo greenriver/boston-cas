@@ -71,7 +71,7 @@ class Users::InvitationsController < Devise::InvitationsController
     User.transaction do
       contact = @user.contact || Contact.unlinked_with_email(@user.email).lock.first || Contact.new
       # Mail delivery matches the address exactly.
-      contact.email = @user.email unless contact.user_id
+      contact.email = @user.email
       contact.update!(first_name: @user.first_name, last_name: @user.last_name, user: @user)
       @user.reclaim_email_from_other_users_contacts
     end
