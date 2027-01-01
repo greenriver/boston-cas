@@ -143,6 +143,46 @@ RSpec.describe 'Contact linked to an invited user', type: :request do
     expect(ActionMailer::Base.deliveries.map(&:to)).to eq([[email]])
   end
 
+  it 'gives a new user the posted role and sends them one invitation' do
+    posted = create(:role, name: 'posted role')
+    admin
+    ActionMailer::Base.deliveries.clear
+
+    invitee = invite(email, role_ids: ['', posted.id.to_s])
+
+    expect(invitee.role_ids).to eq([posted.id])
+    expect(ActionMailer::Base.deliveries.map(&:to)).to eq([[email]])
+  end
+
+  describe 'when the invitation email cannot be sent' do
+    def fail_delivery
+      allow_any_instance_of(Mail::TestMailer).to receive(:deliver!).and_raise(Net::ReadTimeout)
+    end
+
+    it 'leaves no account or contact for a new address' do
+      fail_delivery
+
+      expect { invite(email) }.to raise_error(Net::ReadTimeout)
+
+      expect(User.find_by(email: email)).to be_nil
+      expect(Contact.where(email: email)).to be_empty
+    end
+
+    it "keeps a pending user's role and earlier invitation" do
+      held = create(:role, name: 'held role')
+      posted = create(:role, name: 'posted role')
+      pending = User.invite!({ email: email, first_name: 'Ann', last_name: 'Vited', agency: agency }, admin)
+      pending.roles << held
+      earlier_token = pending.reload.invitation_token
+      fail_delivery
+
+      expect { invite(email, role_ids: ['', posted.id.to_s]) }.to raise_error(Net::ReadTimeout)
+
+      expect(pending.reload.role_ids).to eq([held.id])
+      expect(pending.invitation_token).to eq(earlier_token)
+    end
+  end
+
   it 'leaves no contact behind when linking fails, and links one on the next invitation' do
     allow_any_instance_of(Contact).to receive(:update!).and_wrap_original do |original, *args|
       original.call(*args)
