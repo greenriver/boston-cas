@@ -66,7 +66,7 @@ class User < ApplicationRecord
 
   belongs_to :agency
 
-  accepts_nested_attributes_for :contact
+  accepts_nested_attributes_for :contact, update_only: true
   after_update :move_contacts_to_new_email, if: :saved_change_to_email?
   def contact_attributes= contact_attributes
     super
