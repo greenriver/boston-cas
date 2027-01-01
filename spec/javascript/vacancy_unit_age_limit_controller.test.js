@@ -45,6 +45,7 @@ describe('requirements for the chosen age', () => {
 
   it.each(['N/A', ''])('hides every block when "%s" is chosen', async (value) => {
     await mount(unit('one', '18-24'))
+    expect(shown('one')).toEqual(['18-24'])
 
     choose('one', value)
 

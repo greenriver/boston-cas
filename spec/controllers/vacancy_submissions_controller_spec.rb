@@ -1822,7 +1822,10 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     let(:sub_program) { create(:sub_program, program: program, program_type: 'Project-Based', building: building) }
     let(:submission) { create(:vacancy_submission, :changes_requested, the_program: program, the_sub_program: sub_program) }
     let(:between_18_and_24) { [['Must', 'be Age greater than 18'], ["Can't", 'be Age greater than 25']] }
-    let(:at_least_62) { [['Must', 'be Age greater than 62']] }
+    let(:at_least_62) { [['Must', 'be at least 62 years old']] }
+
+    # Unit pages name a rule by its alternate name when it has one.
+    before { Rule.where(type: 'Rules::AgeGreaterThanSixtyTwo').update_all(alternate_name: 'be at least 62 years old') }
 
     def store_ages(*age_limits)
       units = age_limits.map.with_index do |age_limit, index|
@@ -1893,6 +1896,17 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       request_form
 
       expect(form_cards.map { |card| shown_in_form(card) }).to eq([[['18-24', between_18_and_24]], [['62+', at_least_62]]])
+    end
+
+    it 'loads the age limit rules in one query for all units' do
+      store_ages('18-24', '62+')
+      age_rule_selects = 0
+      counter = ->(*, payload) { age_rule_selects += 1 if payload[:sql].match?(/FROM "rules" WHERE .*"rules"\."type" IN/) }
+
+      ActiveSupport::Notifications.subscribed(counter, 'sql.active_record') { request_form }
+
+      expect(form_cards.map { |card| shown_in_form(card) }).to eq([[['18-24', between_18_and_24]], [['62+', at_least_62]]])
+      expect(age_rule_selects).to eq(1)
     end
 
     it 'shows no requirements on the form for a blank or unknown stored age' do

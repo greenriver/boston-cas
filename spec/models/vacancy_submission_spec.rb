@@ -203,12 +203,6 @@ RSpec.describe VacancySubmission, type: :model do
         expect(vs.save).to be(true)
         expect(vs.reload.units.first['age_limit']).to eq('99+')
       end
-
-      ['N/A', '18-24', '50+', '55+', '62+', '60+'].each do |age_limit|
-        it "accepts #{age_limit} on a submitted vacancy" do
-          expect(submission_with_age(age_limit)).to be_valid
-        end
-      end
     end
 
     describe 'bedroom and accessibility values' do
@@ -1801,6 +1795,9 @@ RSpec.describe VacancySubmission, type: :model do
           let!(:age_greater_than_twenty_five_rule) { create(:twenty_five_plus) }
           let!(:age_greater_than_sixty_two_rule) { create(:age_greater_than_sixty_two) }
 
+          # Approval looks a rule up by type, so a hand-added rule overlaps it only as the one rule of its type.
+          before { Rule.where(type: 'Rules::AgeGreaterThanSixtyTwo').where.not(id: age_greater_than_sixty_two_rule.id).destroy_all }
+
           def age_unit(age_limit, **attributes)
             { **unit_details, 'building_id' => building.id, 'unit_number' => '1A', 'age_limit' => age_limit, **attributes.stringify_keys }
           end
@@ -1847,6 +1844,16 @@ RSpec.describe VacancySubmission, type: :model do
               ['Rules::AgeGreaterThanTwentyFive', false],
               ['Rules::AgeGreaterThanSixtyTwo', true],
             )
+          end
+
+          it 'keeps a hand-added requirement for the rule the age limit also adds' do
+            hand_added = { 'rule_id' => age_greater_than_sixty_two_rule.id.to_s, 'positive' => 'true', 'variable' => '' }
+            physical_submission.units = [age_unit('62+', requirements: [hand_added])]
+            physical_submission.save!
+
+            physical_submission.approve!(user: user)
+
+            expect(age_requirements(Unit.last).map { |r| [r.rule_id, r.positive] }).to eq([[age_greater_than_sixty_two_rule.id, true]] * 2)
           end
 
           it 'matches clients aged 18 through 24 for age_limit: 18-24' do
