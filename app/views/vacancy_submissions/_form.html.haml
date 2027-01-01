@@ -66,8 +66,7 @@
   .d-flex.gap-2
     - if drafting
       -# Save Draft comes first because pressing Enter uses the first submit button.
-      - if can_add_vacancies?
-        = f.submit VacancySubmissionsController::SAVE_DRAFT, class: 'btn btn-outline-primary'
+      = f.submit VacancySubmissionsController::SAVE_DRAFT, class: 'btn btn-outline-primary'
       = f.submit VacancySubmissionsController::SUBMIT_VACANCY, class: 'btn btn-primary'
     - else
       = f.submit 'Save Changes', class: 'btn btn-primary'

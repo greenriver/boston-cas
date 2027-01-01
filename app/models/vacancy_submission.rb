@@ -105,15 +105,24 @@ class VacancySubmission < ApplicationRecord
 
   scope :queue,     -> { where(status: REVIEW_QUEUE_STATUSES) }
   scope :by_status, ->(s) { where(status: s) }
-  # Only the author sees a draft.
+  # Access from each permission adds up. Only the author sees a draft.
   scope :visible_by, ->(user) do
-    own_or_submitted = arel_table[:status].not_eq('draft').or(arel_table[:user_id].eq(user.id))
-    return where(own_or_submitted) if user.can_view_programs? || user.can_edit_programs?
+    return none unless user.can_view_some_vacancy_submissions?
 
-    submitter_ids = user.can_review_vacancies? ? User.where(agency_id: user.agency_id).select(:id) : [user.id]
-    where("(draft_data ->> 'program_id')::integer IN (?)", Program.visible_or_editable_by(user).select(:id)).
-      or(where(user_id: submitter_ids)).
-      where(own_or_submitted)
+    own_or_submitted = arel_table[:status].not_eq('draft').or(arel_table[:user_id].eq(user.id))
+    return where(own_or_submitted) if user.can_view_all_vacancy_submissions?
+
+    allowed = []
+    if user.can_add_vacancies? || user.can_review_vacancies?
+      # A nil agency_id would match every other user without an agency.
+      submitter_ids = user.agency_id ? User.where(agency_id: user.agency_id).select(:id) : [user.id]
+      allowed << where(user_id: submitter_ids)
+    end
+    if user.can_view_assigned_vacancy_submissions?
+      sub_program_ids = SubProgramContact.development_officers.where(contacts: { user_id: user.id }).select(:sub_program_id)
+      allowed << where("(draft_data ->> 'sub_program_id')::integer IN (?)", sub_program_ids)
+    end
+    allowed.reduce(:or).where(own_or_submitted)
   end
 
   # The housing attribute scopes leave out drafts, so a draft never blocks an admin's change to

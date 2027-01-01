@@ -25,6 +25,13 @@ RSpec.describe Role, type: :model do
     end
   end
 
+  it 'lists the vacancy submission view permissions with the other opportunity permissions' do
+    metadata = Role.permissions_with_descriptions.slice(:can_view_all_vacancy_submissions, :can_view_assigned_vacancy_submissions)
+
+    expect(metadata.values.map { |meta| meta.values_at(:category, :sub_category) }).to eq([['Housing Inventory', 'Opportunities']] * 2)
+    expect(Role.permissions).to include(*metadata.keys)
+  end
+
   describe '.permissions_by_group' do
     it 'returns a nested hash of category > sub_category > array' do
       groups = Role.permissions_by_group

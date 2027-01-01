@@ -48,10 +48,10 @@ class VacancySubmissionsController < ApplicationController
   }.freeze
 
   before_action :authenticate_user!
-  before_action :require_can_view_opportunities!, only: [:index, :new, :create]
-  before_action :require_can_submit_or_review_vacancies!, only: [:show, :destroy]
+  before_action :require_can_view_some_vacancy_submissions!, only: [:index, :show]
+  before_action :require_can_submit_or_review_vacancies!, only: [:destroy]
   before_action :require_can_review_vacancies!, only: [:approve, :return_submission, :archive, :restore]
-  before_action :require_can_add_vacancies!, only: [:resubmit, :edit, :update]
+  before_action :require_can_add_vacancies!, only: [:new, :create, :resubmit, :edit, :update]
   before_action :load_submission, only: [:edit, :update, :approve, :return_submission, :resubmit, :archive, :restore, :destroy]
   # Not rescue_from or a redirect in a before_action: both skip the after_action that logs the
   # refused request.
@@ -83,8 +83,6 @@ class VacancySubmissionsController < ApplicationController
 
   def create
     saving_draft = params[:commit] == SAVE_DRAFT
-    return not_authorized! if saving_draft && !can_add_vacancies?
-
     choices = program_choices
     program = choices.find_program(submission_params[:program_id])
     sub_program = program && choices.find_sub_program(submission_params[:sub_program_id], program: program)
@@ -154,7 +152,7 @@ class VacancySubmissionsController < ApplicationController
     return head :not_found unless config
 
     stored = params[:vacancy_submission_id].present?
-    return not_authorized! unless stored ? can_add_vacancies? || can_review_vacancies? : can_view_opportunities?
+    return not_authorized! unless can_add_vacancies? || (stored && can_review_vacancies?)
 
     vacancy_submission = if stored
       visible_submissions.find(params[:vacancy_submission_id])
@@ -170,6 +168,7 @@ class VacancySubmissionsController < ApplicationController
 
   def approve
     @submission.approve!(user: current_user, seen_version: params[:seen_version])
+    notifier(@submission).notify_approved!
     redirect_to vacancy_submission_path(@submission), notice: 'Submission approved.'
   rescue VacancySubmission::InvalidTransition
     # Ahead of rescue StandardError, which would report an unexpected error.
@@ -188,7 +187,7 @@ class VacancySubmissionsController < ApplicationController
     return redirect_to vacancy_submission_path(@submission), alert: 'Note is required when returning a submission.' if params[:body].blank?
 
     @submission.return_for_changes!(body: params[:body], user: current_user, seen_version: params[:seen_version])
-    VacancySubmissions::Notifier.new(@submission).notify_changes_requested!
+    notifier(@submission).notify_changes_requested!
     redirect_to vacancy_submission_path(@submission), notice: 'Submission returned for changes.'
   rescue ActiveRecord::RecordInvalid => e
     redirect_to vacancy_submission_path(@submission), alert: "Could not return submission: #{e.record.errors.full_messages.to_sentence}"
@@ -196,7 +195,7 @@ class VacancySubmissionsController < ApplicationController
 
   def resubmit
     @submission.resubmit!(user: current_user, seen_version: params[:seen_version])
-    VacancySubmissions::Notifier.new(@submission).notify_resubmitted!
+    notifier(@submission).notify_resubmitted!
     redirect_to vacancy_submission_path(@submission), notice: 'Submission resubmitted for review.'
   rescue ActiveRecord::RecordInvalid => e
     redirect_to vacancy_submission_path(@submission), alert: "Could not resubmit: #{e.record.errors.full_messages.to_sentence}"
@@ -205,7 +204,7 @@ class VacancySubmissionsController < ApplicationController
   def archive
     reason = params[:reason] if params[:reason].is_a?(String)
     note = @submission.archive!(user: current_user, reason: reason)
-    VacancySubmissions::Notifier.new(@submission).notify_archived!(note: note)
+    notifier(@submission).notify_archived!(note: note)
     redirect_to vacancy_submission_path(@submission), notice: 'Submission archived.'
   rescue VacancySubmission::InvalidReason
     limit = helpers.number_with_delimiter(VacancySubmission::MAX_ARCHIVE_REASON_LENGTH)
@@ -214,7 +213,7 @@ class VacancySubmissionsController < ApplicationController
 
   def restore
     @submission.unarchive!(user: current_user)
-    VacancySubmissions::Notifier.new(@submission).notify_restored!
+    notifier(@submission).notify_restored!
     redirect_to vacancy_submission_path(@submission), notice: 'Submission restored.'
   end
 
@@ -232,6 +231,11 @@ class VacancySubmissionsController < ApplicationController
 
   def load_submission
     @submission = visible_submissions.find(params[:id])
+  end
+
+  # During impersonation the actor is the administrator, so the impersonated user is still emailed.
+  def notifier(submission)
+    VacancySubmissions::Notifier.new(submission, actor: true_user)
   end
 
   def refuse_invalid_transition
@@ -257,7 +261,7 @@ class VacancySubmissionsController < ApplicationController
   end
 
   def redirect_after_removal(notice)
-    redirect_to (can_view_opportunities? ? vacancy_submissions_path : root_path), notice: notice
+    redirect_to vacancy_submissions_path, notice: notice
   end
 
   def create_draft(draft_data)
@@ -267,14 +271,14 @@ class VacancySubmissionsController < ApplicationController
 
   def create_submission(draft_data)
     @vacancy_submission.submit!(user: current_user, draft_data: draft_data)
-    VacancySubmissions::Notifier.new(@vacancy_submission).notify_submitted!
+    notifier(@vacancy_submission).notify_submitted!
     redirect_to vacancy_submissions_path, notice: 'Vacancy submission created.'
   end
 
   # Mail is queued after the submit commits.
   def submit_draft(sub_program)
     @submission.submit!(user: current_user, draft_data: posted_draft_data(@submission, sub_program), seen_version: params[:seen_version])
-    VacancySubmissions::Notifier.new(@submission).notify_submitted!
+    notifier(@submission).notify_submitted!
     redirect_to vacancy_submission_path(@submission), notice: 'Vacancy submitted.'
   end
 
@@ -309,6 +313,10 @@ class VacancySubmissionsController < ApplicationController
   # Not memoized: the lists depend on the program and sub-program the submission holds when built.
   def program_choices(submission = nil)
     VacancySubmissions::ProgramChoices.new(user: current_user, submission: submission)
+  end
+
+  def require_can_view_some_vacancy_submissions!
+    not_authorized! unless current_user.can_view_some_vacancy_submissions?
   end
 
   def require_can_submit_or_review_vacancies!

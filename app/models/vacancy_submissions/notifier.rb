@@ -9,52 +9,113 @@
 module VacancySubmissions
   # Resolves recipients and enqueues the vacancy-submission workflow emails.
   # Called from the controller after a transition commits so mail is never
-  # enqueued inside the transaction that performs the state change.
+  # enqueued inside the transaction that performs the state change. The change is
+  # already saved, so a failure here is reported and not raised: callers must not
+  # tell the user that nothing was saved.
+  #
+  # actor is whoever took the action, and gets no email about it. Nobody gets two emails for one
+  # event: the reviewer or submitter email replaces the Development Officer one.
   class Notifier
-    def initialize(vacancy_submission)
+    def initialize(vacancy_submission, actor:)
       @vacancy_submission = vacancy_submission
+      @actor = actor
     end
 
     def notify_submitted!
-      reviewers.each do |reviewer|
-        VacancySubmissionsMailer.submitted_for_review(@vacancy_submission, reviewer).deliver_later
-      end
+      reporting_failure(:submitted) { notify_review_queue(:submitted_for_review, :development_officer_submitted) }
     end
 
     def notify_resubmitted!
-      reviewers.each do |reviewer|
-        VacancySubmissionsMailer.resubmitted_for_review(@vacancy_submission, reviewer).deliver_later
-      end
+      reporting_failure(:resubmitted) { notify_review_queue(:resubmitted_for_review, :development_officer_resubmitted) }
     end
 
     def notify_changes_requested!
-      submitter = @vacancy_submission.user
-      return if submitter.blank?
-
-      VacancySubmissionsMailer.changes_requested(@vacancy_submission, submitter).deliver_later
+      reporting_failure(:changes_requested) { notify_submitter_and_officers(:changes_requested, :development_officer_changes_requested) }
     end
 
-    def notify_archived!(note:)
-      submitter = @vacancy_submission.user
-      return if submitter.blank?
+    def notify_approved!
+      reporting_failure(:approved) { notify_submitter_and_officers(:approved, :development_officer_approved) }
+    end
 
-      VacancySubmissionsMailer.archived(@vacancy_submission, submitter, note).deliver_later
+    # The archive note is passed to the mailer, which reads the reason from it.
+    def notify_archived!(note:)
+      reporting_failure(:archived) { deliver(:archived, submitters, note) }
     end
 
     # The status label is passed now, so a later status change does not reword the email.
     def notify_restored!
-      submitter = @vacancy_submission.user
-      return if submitter.blank?
-
-      VacancySubmissionsMailer.restored(@vacancy_submission, submitter, @vacancy_submission.status_display).deliver_later
+      reporting_failure(:restored) { deliver(:restored, submitters, @vacancy_submission.status_display) }
     end
 
     private
 
-    def reviewers
+    # Exception messages can hold names or addresses, so only the class is logged here and for
+    # each recipient.
+    def reporting_failure(event)
+      yield
+    rescue StandardError => e
+      Rails.logger.error("VacancySubmission ##{@vacancy_submission.id} #{event} emails failed: #{e.class}")
+      Sentry.capture_exception(e)
+    end
+
+    def notify_review_queue(reviewer_email, officer_email)
+      officers = development_officers
+      reviewers = reviewers_among(officers)
+      warn_without_reviewer(reviewer_email) if wanted(reviewers).empty?
+      deliver(reviewer_email, reviewers)
+      deliver(officer_email, officers - reviewers)
+    end
+
+    def notify_submitter_and_officers(submitter_email, officer_email)
+      deliver(submitter_email, submitters)
+      deliver(officer_email, development_officers - submitters)
+    end
+
+    def reviewers_among(officers)
       User.vacancy_reviewers.select do |reviewer|
-        VacancySubmission.visible_by(reviewer).exists?(@vacancy_submission.id)
+        next false if reviewer.vacancy_submission_emails == 'assigned' && officers.exclude?(reviewer)
+
+        can_view?(reviewer)
       end
+    end
+
+    def development_officers
+      contacts = SubProgramContact.development_officers.where(sub_program_id: @vacancy_submission.sub_program_id)
+      User.active.where(id: contacts.select(Contact.arel_table[:user_id])).select { |officer| can_view?(officer) }
+    end
+
+    def can_view?(user)
+      VacancySubmission.visible_by(user).exists?(@vacancy_submission.id)
+    end
+
+    def submitters
+      [@vacancy_submission.user].compact
+    end
+
+    def wanted(users)
+      users.select { |user| user.receives_vacancy_submission_emails? && user.id != @actor&.id }
+    end
+
+    # Queues one recipient at a time, so a failure for one does not stop the others.
+    def deliver(email, users, *arguments)
+      wanted(users).each do |user|
+        warn_without_contact(user)
+        VacancySubmissionsMailer.public_send(email, @vacancy_submission, user, *arguments).deliver_later
+      rescue StandardError => e
+        Rails.logger.error("VacancySubmission ##{@vacancy_submission.id} #{email} email for user ##{user.id} failed: #{e.class}")
+        Sentry.capture_exception(e)
+      end
+    end
+
+    # Database delivery finds recipients by contact email.
+    def warn_without_contact(user)
+      return if Contact.exists?(user_id: user.id, email: user.email)
+
+      Rails.logger.warn("VacancySubmission ##{@vacancy_submission.id} email for user ##{user.id} has no contact with a matching address")
+    end
+
+    def warn_without_reviewer(email)
+      Rails.logger.warn("VacancySubmission ##{@vacancy_submission.id} #{email} has no reviewer to email")
     end
   end
 end

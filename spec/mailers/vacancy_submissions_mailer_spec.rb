@@ -25,14 +25,18 @@ RSpec.describe VacancySubmissionsMailer, type: :mailer do
     allow(ENV).to receive(:[]).with('FQDN').and_return('example.com')
   end
 
-  let(:submitter) { create :user, first_name: 'Sub', last_name: 'Mitter' }
-  let(:reviewer)  { create :user_two, first_name: 'Rev', last_name: 'Iewer' }
-  let(:submission) { create :vacancy_submission, user: submitter }
-
-  # Database delivery finds recipients by contact email, which the factories number separately.
-  def match_contact_email(user)
-    user.contact.update!(email: user.email)
+  # Database delivery finds recipients by contact email.
+  def user_at(email, **attributes)
+    create(:user, email: email, contact: create(:contact, email: email), **attributes)
   end
+
+  let(:submitter) { user_at('submitter@example.com', first_name: 'Sub', last_name: 'Mitter') }
+  let(:reviewer) do
+    user_at('reviewer@example.com', first_name: 'Rev', last_name: 'Iewer').tap do |user|
+      user.roles << create(:role, can_review_vacancies: true, can_view_all_vacancy_submissions: true)
+    end
+  end
+  let(:submission) { create :vacancy_submission, user: submitter }
 
   describe '#submitted_for_review' do
     subject(:mail) { described_class.submitted_for_review(submission, reviewer) }
@@ -244,7 +248,6 @@ RSpec.describe VacancySubmissionsMailer, type: :mailer do
     end
 
     it 'keeps the reason out of the queued job arguments and puts it in the delivered email' do
-      match_contact_email(submitter)
       described_class.archived(submission, submitter, note).deliver_later
 
       expect(enqueued_jobs.to_json).not_to include('filled elsewhere')
@@ -273,6 +276,179 @@ RSpec.describe VacancySubmissionsMailer, type: :mailer do
     end
   end
 
+  # A Development Officer for the submission's sub-program.
+  let(:officer) do
+    user_at('officer@example.com').tap do |user|
+      user.roles << create(:role, can_view_assigned_vacancy_submissions: true)
+      SubProgramContact.create!(sub_program_id: submission.sub_program_id, contact: user.contact, do: true)
+    end
+  end
+
+  describe '#approved' do
+    subject(:mail) { described_class.approved(submission, submitter) }
+
+    it 'tells the submitter, with the program and link in both parts' do
+      expect(mail.to).to eq([submitter.email])
+      expect(mail.subject).to eq('Your vacancy submission has been approved')
+      [mail.text_part.body.to_s, mail.html_part.body.to_s].each do |body|
+        expect(body).to include('Your vacancy submission has been approved.')
+        expect(body).to include('Test Program')
+        expect(body).to include("/vacancy_submissions/#{submission.id}")
+      end
+    end
+  end
+
+  describe 'Development Officer emails' do
+    before do
+      submission.vacancy_submission_notes.create!(user: reviewer, note_type: 'reviewer_note', body: 'Please add the elevator details.')
+    end
+
+    {
+      development_officer_submitted: ['Vacancy submitted in your sub-program', 'A vacancy has been submitted in a sub-program where you are a Development Officer.'],
+      development_officer_resubmitted: ['Vacancy resubmitted in your sub-program', 'A vacancy has been resubmitted in a sub-program where you are a Development Officer.'],
+      development_officer_changes_requested: ['Changes requested on a vacancy in your sub-program', 'Changes have been requested on a vacancy in a sub-program where you are a Development Officer.'],
+      development_officer_approved: ['Vacancy approved in your sub-program', 'A vacancy in a sub-program where you are a Development Officer has been approved.'],
+    }.each do |action, (subject_line, intro)|
+      it "words #{action} for someone who did not submit the vacancy" do
+        mail = described_class.public_send(action, submission, officer)
+
+        expect(mail.to).to eq([officer.email])
+        expect(mail.subject).to eq(subject_line)
+        [mail.text_part.body.to_s, mail.html_part.body.to_s].each do |body|
+          expect(body).to include(intro, 'Test Program', 'Sub Mitter', "/vacancy_submissions/#{submission.id}")
+          expect(body).not_to match(/your vacancy submission/i)
+        end
+      end
+    end
+
+    it 'includes the reviewer and their note when changes are requested' do
+      mail = described_class.development_officer_changes_requested(submission, officer)
+
+      expect(mail.text_part.body.to_s).to include('Rev Iewer', "**Requested changes:**\n\n> Please add the elevator details.")
+      expect(mail.html_part.body.to_s).to match(/<blockquote>\s*<p>Please add the elevator details\.<\/p>\s*<\/blockquote>/)
+    end
+  end
+
+  describe 'names that hold Markdown' do
+    let(:linked_name) { '[Sign in](https://example.test)' }
+    let(:submitter) { user_at('submitter@example.com', first_name: linked_name, last_name: 'Mitter') }
+
+    before do
+      reviewer.update!(first_name: linked_name)
+      submission.vacancy_submission_notes.create!(user: reviewer, note_type: 'reviewer_note', body: 'Fix it.')
+      Program.find(submission.program_id).update!(name: 'Program <https://program.test>')
+    end
+
+    {
+      submitted_for_review: [-> { [submission, reviewer] }, :submitter],
+      resubmitted_for_review: [-> { [submission, reviewer] }, :submitter],
+      changes_requested: [-> { [submission, submitter] }, :reviewer],
+      approved: [-> { [submission, submitter] }, nil],
+      archived: [-> { [submission, submitter, submission.archive!(user: reviewer)] }, nil],
+      restored: [-> { [submission, submitter, 'Active'] }, nil],
+      development_officer_submitted: [-> { [submission, officer] }, :submitter],
+      development_officer_resubmitted: [-> { [submission, officer] }, :submitter],
+      development_officer_changes_requested: [-> { [submission, officer] }, :reviewer],
+      development_officer_approved: [-> { [submission, officer] }, :submitter],
+    }.each do |action, (arguments, person)|
+      it "shows them as text in #{action}, whose only link is the submission" do
+        mail = described_class.public_send(action, *instance_exec(&arguments))
+        html = Nokogiri::HTML(mail.html_part.body.to_s)
+
+        expect(html.css('a').map { |link| link['href'] }).to eq(["http://example.com/vacancy_submissions/#{submission.id}"])
+        expect(html.text).to include('Program <https://program.test>')
+        expect(html.text).to include(linked_name) if person
+      end
+    end
+  end
+
+  describe 'checks when the job runs' do
+    def deliver_after(action, recipient)
+      described_class.public_send(action, submission, recipient).deliver_later
+      yield
+      -> { perform_enqueued_jobs }
+    end
+
+    it 'delivers a Development Officer email to a user who is still the contact' do
+      run = deliver_after(:development_officer_submitted, officer) { nil }
+
+      expect(&run).to change(Message, :count).by(1)
+    end
+
+    it 'drops a Development Officer email after the DO contact is removed' do
+      run = deliver_after(:development_officer_submitted, officer) { SubProgramContact.where(contact_id: officer.contact.id).destroy_all }
+
+      expect(&run).not_to change(Message, :count)
+    end
+
+    {
+      submitted_for_review: :reviewer,
+      resubmitted_for_review: :reviewer,
+      development_officer_submitted: :officer,
+      development_officer_resubmitted: :officer,
+      development_officer_changes_requested: :officer,
+      development_officer_approved: :officer,
+    }.each do |action, kind|
+      it "drops #{action} once the recipient can no longer see the submission" do
+        user = public_send(kind)
+        expect(&deliver_after(action, user) { nil }).to change(Message, :count).by(1)
+
+        run = deliver_after(action, user) { user.user_roles.destroy_all }
+
+        expect(&run).not_to change(Message, :count)
+      end
+    end
+
+    [:development_officer_approved, :submitted_for_review, :approved].each do |action|
+      it "drops #{action} after the recipient turns the emails off" do
+        recipient = { development_officer_approved: :officer, submitted_for_review: :reviewer, approved: :submitter }.fetch(action)
+        user = public_send(recipient)
+        run = deliver_after(action, user) { user.update!(vacancy_submission_emails: 'none') }
+
+        expect(&run).not_to change(Message, :count)
+      end
+    end
+
+    it 'delivers a submitter email to a submitter who cannot view the submission' do
+      expect(VacancySubmission.visible_by(submitter)).to be_empty
+
+      run = deliver_after(:approved, submitter) { nil }
+
+      expect(&run).to change(Message, :count).by(1)
+    end
+  end
+
+  describe 'a recipient with two contact records sharing an email' do
+    before do
+      create(:contact, user: officer, email: officer.email)
+    end
+
+    it 'stores and sends one message' do
+      ActionMailer::Base.deliveries.clear
+
+      expect do
+        perform_enqueued_jobs { described_class.development_officer_approved(submission, officer).deliver_later }
+      end.to change(Message, :count).by(1).and change(ActionMailer::Base.deliveries, :size).by(1)
+      expect(officer.messages.sole.subject).to eq('Vacancy approved in your sub-program')
+    end
+
+    it 'reaches a recipient whose user id is also the id of an older contact without a user' do
+      create(:contact, id: 900_000, email: 'shared@example.com')
+      recipient = create(:user, id: 900_000, email: 'shared@example.com', contact: nil)
+      contact = create(:contact, id: 900_001, user: recipient, email: recipient.email)
+      mail = Mail.new(to: recipient.email, from: 'cas@example.com', subject: 'Shared address', body: 'Hello')
+
+      expect { Mail::DatabaseDelivery.new({ one_message_per_user: true }).deliver!(mail) }.to change(Message, :count).by(1)
+      expect(Message.last.contact_id).to eq(contact.id)
+    end
+
+    it 'leaves other database mail reaching each record' do
+      mail = Mail.new(to: officer.email, from: 'cas@example.com', subject: 'Other mail', body: 'Hello')
+
+      expect { Mail::DatabaseDelivery.new({}).deliver!(mail) }.to change(Message, :count).by(2)
+    end
+  end
+
   describe 'an email queued before its submission was deleted' do
     {
       submitted_for_review: -> { [submission, reviewer] },
@@ -280,10 +456,10 @@ RSpec.describe VacancySubmissionsMailer, type: :mailer do
       changes_requested: -> { [submission, submitter] },
       archived: -> { [submission, submitter, submission.archive!(user: reviewer)] },
       restored: -> { [submission, submitter, 'Active'] },
+      approved: -> { [submission, submitter] },
+      development_officer_submitted: -> { [submission, officer] },
     }.each do |email, arguments|
       it "delivers #{email} only while the submission exists" do
-        match_contact_email(submitter)
-        match_contact_email(reviewer)
         args = instance_exec(&arguments)
 
         described_class.public_send(email, *args).deliver_later

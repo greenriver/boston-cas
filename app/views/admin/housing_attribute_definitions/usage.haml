@@ -47,7 +47,7 @@
                         —
                   - else
                     %td.jType Vacancy submission
-                    %td.jName.text-break= link_to_if (can_add_vacancies? || can_review_vacancies?) && @visible_submission_ids.include?(record.id), "Vacancy submission ##{record.id}", vacancy_submission_path(record)
+                    %td.jName.text-break= link_to_if @visible_submission_ids.include?(record.id), "Vacancy submission ##{record.id}", vacancy_submission_path(record)
                     %td.jBuilding.text-break
                       - if !@visible_submission_ids.include?(record.id)
                         %span.text-muted Hidden

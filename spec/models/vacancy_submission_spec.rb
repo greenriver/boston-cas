@@ -1215,74 +1215,117 @@ RSpec.describe VacancySubmission, type: :model do
 
   describe '.visible_by' do
     let(:user) { create(:user) }
-    let(:own_program) { create(:program) }
-    let(:other_program) { create(:program) }
-    let!(:own_submission) { create(:vacancy_submission, the_program: own_program) }
-    let!(:other_submission) { create(:vacancy_submission, the_program: other_program) }
-    # Submitted by someone at the user's agency, for a program the agency has no permission row for.
-    let!(:agency_mate_submission) do
-      create(:vacancy_submission, the_program: create(:program), user: create(:user, agency: user.agency))
+    let(:sub_program_b) { create(:sub_program, program: program, program_type: 'Project-Based', building: building) }
+
+    def submission_in(the_sub_program, by: create(:user), **attributes)
+      create(:vacancy_submission, user: by, the_program: program, the_sub_program: the_sub_program, **attributes)
     end
 
-    before do
-      EntityViewPermission.create!(entity: other_program, agency: create(:agency), editable: true)
+    let!(:own) { submission_in(sub_program_b, by: user) }
+    let!(:agency_mate) { submission_in(sub_program_b, by: create(:user, agency: user.agency)) }
+    let!(:outside_a) { submission_in(sub_program) }
+    let!(:outside_b) { submission_in(sub_program_b) }
+
+    def grant(*permissions)
+      user.roles << create(:role, name: permissions.join(' '), **permissions.index_with(true))
     end
 
-    def grant(editable: false, **role_attributes)
-      user.roles << create(:role, name: "visible_by #{role_attributes.keys.join(' ')}", **role_attributes)
-      EntityViewPermission.create!(entity: own_program, agency: user.agency, editable: editable)
+    def contact_for(the_sub_program, type: :do, contact: user.contact)
+      SubProgramContact.create!(sub_program: the_sub_program, contact: contact, type => true)
     end
 
-    it 'limits a can_view_assigned_programs user to submissions for programs assigned to their agency' do
-      grant(can_view_assigned_programs: true)
-
-      expect(described_class.visible_by(user)).to contain_exactly(own_submission)
+    def visible
+      described_class.visible_by(User.find(user.id))
     end
 
-    it 'limits a can_edit_assigned_programs user to submissions for programs their agency can edit' do
-      grant(can_edit_assigned_programs: true, editable: true)
+    it 'shows nothing, own submissions included, to a user with none of the four permissions' do
+      grant(:can_view_programs, :can_edit_programs, :can_view_assigned_programs, :can_view_opportunities)
+      contact_for(sub_program)
 
-      expect(described_class.visible_by(user)).to contain_exactly(own_submission)
+      expect(visible).to be_empty
     end
 
-    it 'excludes programs whose agency permission is view-only for a can_edit_assigned_programs user' do
-      grant(can_edit_assigned_programs: true, editable: false)
+    it 'shows every submission to a user with view all' do
+      grant(:can_view_all_vacancy_submissions)
 
-      expect(described_class.visible_by(user)).to be_empty
+      expect(visible).to contain_exactly(own, agency_mate, outside_a, outside_b)
     end
 
-    it 'shows a reviewer with no program permission only submissions made by users at their agency' do
-      grant(can_review_vacancies: true)
+    [:can_add_vacancies, :can_review_vacancies].each do |permission|
+      it "shows own and agency submissions with only #{permission}" do
+        grant(permission)
+        contact_for(sub_program)
 
-      expect(described_class.visible_by(user)).to contain_exactly(agency_mate_submission)
+        expect(visible).to contain_exactly(own, agency_mate)
+      end
+
+      it "adds the DO sub-program to own and agency submissions with assigned and #{permission}" do
+        grant(:can_view_assigned_vacancy_submissions, permission)
+        contact_for(sub_program)
+
+        expect(visible).to contain_exactly(own, agency_mate, outside_a)
+      end
     end
 
-    it 'shows a reviewer with assigned programs both their agency programs and their agency submitters' do
-      grant(can_review_vacancies: true, can_view_assigned_programs: true)
+    it 'limits a user with only assigned to sub-programs where they are the DO contact' do
+      grant(:can_view_assigned_vacancy_submissions)
+      contact_for(sub_program)
+      contact_for(sub_program_b, type: :housing_subsidy_admin)
 
-      expect(described_class.visible_by(user)).to contain_exactly(own_submission, agency_mate_submission)
+      expect(visible).to contain_exactly(outside_a)
     end
 
-    it 'shows a non-reviewer their own submissions for programs their agency cannot access' do
-      grant(can_view_assigned_programs: true)
-      own_unpermitted_submission = create(:vacancy_submission, the_program: create(:program), user: user)
+    it 'matches a DO contact held on a second contact record of the user' do
+      grant(:can_view_assigned_vacancy_submissions)
+      contact_for(sub_program, contact: create(:contact, user_id: user.id))
 
-      expect(described_class.visible_by(user)).to contain_exactly(own_submission, own_unpermitted_submission)
+      expect(visible).to contain_exactly(outside_a)
     end
 
-    it 'returns every submission, including soft-deleted programs, to a can_view_programs user' do
-      grant(can_view_programs: true)
-      deleted_program = create(:program)
-      deleted_submission = create(:vacancy_submission, the_program: deleted_program)
-      deleted_program.destroy
+    it 'ignores a deleted contact record' do
+      grant(:can_view_assigned_vacancy_submissions)
+      row = contact_for(sub_program)
+      user.contact.update_columns(deleted_at: Time.current)
 
-      expect(described_class.visible_by(user)).to contain_exactly(own_submission, other_submission, agency_mate_submission, deleted_submission)
+      expect(SubProgramContact.where(id: row.id)).to exist
+      expect(visible).to be_empty
     end
 
-    it 'returns every submission to a can_edit_programs user' do
-      grant(can_edit_programs: true)
+    it 'follows the sub-program the submission holds now' do
+      grant(:can_view_assigned_vacancy_submissions)
+      contact_for(sub_program)
 
-      expect(described_class.visible_by(user)).to contain_exactly(own_submission, other_submission, agency_mate_submission)
+      outside_b.update!(draft_data: outside_b.draft_data.merge('sub_program_id' => sub_program.id))
+      outside_a.update!(draft_data: outside_a.draft_data.merge('sub_program_id' => sub_program_b.id))
+
+      expect(visible).to contain_exactly(outside_b)
+    end
+
+    [:can_add_vacancies, :can_review_vacancies].each do |permission|
+      it "shows only their own submissions to a user without an agency with #{permission}" do
+        user.update_column(:agency_id, nil)
+        outside_b.user.update_column(:agency_id, nil)
+        grant(permission)
+
+        expect(visible).to contain_exactly(own)
+      end
+    end
+
+    [
+      :can_view_all_vacancy_submissions,
+      :can_view_assigned_vacancy_submissions,
+      :can_add_vacancies,
+      :can_review_vacancies,
+    ].each do |permission|
+      it "hides another user's draft from a user with #{permission}" do
+        grant(permission)
+        contact_for(sub_program)
+        draft = submission_in(sub_program, by: create(:user, agency: user.agency), status: 'draft')
+        own_draft = submission_in(sub_program, by: user, status: 'draft')
+
+        expect(visible).to include(own_draft)
+        expect(visible).not_to include(draft)
+      end
     end
   end
 
@@ -2534,13 +2577,13 @@ RSpec.describe VacancySubmission, type: :model do
 
     describe '.visible_by' do
       let(:viewers) do
-        assigned = user_with(can_view_assigned_programs: true)
-        EntityViewPermission.create!(entity: program, agency: assigned.agency, editable: false)
+        officer = user_with(can_view_assigned_vacancy_submissions: true)
+        SubProgramContact.create!(sub_program: sub_program, contact: officer.contact, do: true)
         {
-          'a user who can view all programs' => user_with(can_view_programs: true),
-          'a user who can edit all programs' => user_with(can_edit_programs: true),
+          'a user who can view all submissions' => user_with(can_view_all_vacancy_submissions: true),
           'a reviewer at the author\'s agency' => user_with(can_review_vacancies: true).tap { |u| u.update!(agency: author.agency) },
-          'a user assigned to the program' => assigned,
+          'a colleague who can add vacancies' => user_with(can_add_vacancies: true).tap { |u| u.update!(agency: author.agency) },
+          'the DO contact for the sub-program' => officer,
         }
       end
 

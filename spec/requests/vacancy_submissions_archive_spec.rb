@@ -24,7 +24,7 @@ RSpec.describe 'Archiving, restoring and deleting vacancy submissions', type: :r
     create(:user).tap { |u| u.roles << create(:role, **permissions) }
   end
 
-  let(:reviewer) { user_with(can_review_vacancies: true, can_view_programs: true, can_view_opportunities: true) }
+  let(:reviewer) { user_with(can_review_vacancies: true, can_view_all_vacancy_submissions: true, can_view_programs: true, can_view_opportunities: true) }
   let(:submitter) { user_with(can_add_vacancies: true, can_view_opportunities: true) }
   let(:program) { create(:program, name: 'Sunset Housing') }
   let(:sub_program) { create(:sub_program, program: program, program_type: 'Project-Based', building: create(:building)) }
@@ -99,7 +99,7 @@ RSpec.describe 'Archiving, restoring and deleting vacancy submissions', type: :r
     end
 
     describe 'the activity log' do
-      let(:reviewer) { user_with(can_review_vacancies: true, can_add_vacancies: true, can_view_programs: true) }
+      let(:reviewer) { user_with(can_review_vacancies: true, can_add_vacancies: true, can_view_all_vacancy_submissions: true, can_view_programs: true) }
 
       {
         'archive' => ['archived', ->(record) { post archive_vacancy_submission_path(record) }],
@@ -220,7 +220,7 @@ RSpec.describe 'Archiving, restoring and deleting vacancy submissions', type: :r
 
       expect(form_for(archive_vacancy_submission_path(submission)).at_css('textarea[name=reason]')['maxlength']).to eq('2000')
       expect(page.at_css('#archive-modal .modal-body').text.squish).to include(
-        'The submitter will be emailed.',
+        'The submitter may be emailed.',
         'The submission can be restored.',
         "Don't include client details in the reason.",
         'Anyone who can view this submission can read the reason.',
@@ -236,7 +236,7 @@ RSpec.describe 'Archiving, restoring and deleting vacancy submissions', type: :r
 
       expect(page.at_css('h1 + span.badge').text).to eq('Archived')
       expect(form_for(restore_vacancy_submission_path(archived))).to be_present
-      expect(page.text.squish).to include('Restoring emails the submitter.')
+      expect(page.text.squish).to include('The submitter may be emailed.')
       expect(delete_form(archived)).to be_present
       expect(form_for(archive_vacancy_submission_path(archived))).to be_nil
       expect(page.at_css('#archive-modal')).to be_nil
@@ -272,7 +272,7 @@ RSpec.describe 'Archiving, restoring and deleting vacancy submissions', type: :r
     end
 
     context 'when the submission is archived' do
-      let(:reviewer) { user_with(can_review_vacancies: true, can_add_vacancies: true, can_view_programs: true) }
+      let(:reviewer) { user_with(can_review_vacancies: true, can_add_vacancies: true, can_view_all_vacancy_submissions: true, can_view_programs: true) }
       let!(:submission) { submission_with(:archived, archived_from_status: 'return_changes_requested') }
 
       {
@@ -295,7 +295,7 @@ RSpec.describe 'Archiving, restoring and deleting vacancy submissions', type: :r
     end
 
     context 'when the program or sub-program has been deleted' do
-      let(:reviewer) { user_with(can_review_vacancies: true, can_add_vacancies: true, can_view_programs: true, can_edit_programs: true, can_view_opportunities: true) }
+      let(:reviewer) { user_with(can_review_vacancies: true, can_add_vacancies: true, can_view_all_vacancy_submissions: true, can_view_programs: true, can_edit_programs: true, can_view_opportunities: true) }
 
       [:program, :sub_program].each do |deleted|
         context "with a deleted #{deleted}" do
@@ -372,12 +372,12 @@ RSpec.describe 'Archiving, restoring and deleting vacancy submissions', type: :r
   end
 
   context 'when the reviewer cannot view opportunities' do
-    before { sign_in user_with(can_review_vacancies: true, can_view_programs: true) }
+    before { sign_in user_with(can_review_vacancies: true, can_view_all_vacancy_submissions: true, can_view_programs: true) }
 
-    it 'goes to the home page with the notice after a delete' do
+    it 'returns to the list with the notice after a delete' do
       delete vacancy_submission_path(submission), params: { deletion_state: 'not_approved' }
 
-      expect(response).to redirect_to(root_path)
+      expect(response).to redirect_to(vacancy_submissions_path)
       expect(flash[:notice]).to eq('Submission deleted.')
       expect(VacancySubmission.with_deleted.find(submission.id)).to be_deleted
     end

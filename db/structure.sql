@@ -3629,7 +3629,9 @@ CREATE TABLE public.roles (
     can_manage_all_deidentified_clients boolean DEFAULT false,
     can_manage_all_identified_clients boolean DEFAULT false,
     can_activate_matches boolean DEFAULT false,
-    can_review_vacancies boolean DEFAULT false NOT NULL
+    can_review_vacancies boolean DEFAULT false NOT NULL,
+    can_view_all_vacancy_submissions boolean DEFAULT false NOT NULL,
+    can_view_assigned_vacancy_submissions boolean DEFAULT false NOT NULL
 );
 
 
@@ -4429,7 +4431,8 @@ CREATE TABLE public.users (
     receive_weekly_match_summary_email boolean DEFAULT true,
     password_changed_at timestamp(6) without time zone,
     last_activity_at timestamp(6) without time zone,
-    expired_at timestamp(6) without time zone
+    expired_at timestamp(6) without time zone,
+    vacancy_submission_emails character varying DEFAULT 'all'::character varying NOT NULL
 );
 
 
@@ -7874,6 +7877,9 @@ ALTER TABLE ONLY public.vouchers
 SET search_path TO "$user", public;
 
 INSERT INTO "schema_migrations" (version) VALUES
+('20261231000003'),
+('20261231000002'),
+('20261231000001'),
 ('20261228000003'),
 ('20261228000002'),
 ('20261228000001'),

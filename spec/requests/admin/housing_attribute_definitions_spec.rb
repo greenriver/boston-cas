@@ -974,6 +974,16 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
       expect(page.at_css("a[href='#{vacancy_submission_path(other)}']")).to be_nil
     end
 
+    it 'links a submission for a user who can only view it' do
+      sign_in_with(can_view_all_vacancy_submissions: true)
+      other = holding_draft(create(:user))
+      other.update_column(:status, 'awaiting_approval')
+
+      get usage_admin_housing_attribute_definition_path(definition)
+
+      expect(page.at_css("td.jName a[href='#{vacancy_submission_path(other)}']").text).to eq("Vacancy submission ##{other.id}")
+    end
+
     describe 'building cell of a vacancy submission row' do
       let(:elm) { create(:building, name: 'Elm House') }
 
@@ -990,7 +1000,7 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
       end
 
       it 'links each distinct building when the user may view buildings' do
-        sign_in_with(can_view_buildings: true)
+        sign_in_with(can_view_buildings: true, can_add_vacancies: true)
         holding_units_in(building, elm, building)
 
         get usage_admin_housing_attribute_definition_path(definition)
@@ -999,7 +1009,7 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
       end
 
       it 'shows building names without links when the user may not view buildings' do
-        sign_in_with
+        sign_in_with(can_add_vacancies: true)
         holding_units_in(building, elm)
 
         get usage_admin_housing_attribute_definition_path(definition)
@@ -1009,7 +1019,7 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
       end
 
       it 'shows a dash when the holding units have no building' do
-        sign_in_with(can_view_buildings: true)
+        sign_in_with(can_view_buildings: true, can_add_vacancies: true)
         create(:vacancy_submission, user: user).tap do |vs|
           units = [{ 'housing_attributes' => [{ 'definition_id' => definition.id, 'definition_value_id' => one.id }] }]
           vs.update_column(:draft_data, vs.draft_data.merge('units' => units))
@@ -1062,13 +1072,13 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
       expect(response.body).not_to include('Outsider Place')
     end
 
-    it 'does not link a visible submission without a vacancy permission' do
+    it 'hides and does not link a submission from a user with program permissions alone' do
       sign_in_with(can_view_programs: true)
       own = holding_draft(user)
-      expect(VacancySubmission.visible_by(user)).to include(own)
       get usage_admin_housing_attribute_definition_path(definition)
 
       expect(cells('td.jName')).to include("Vacancy submission ##{own.id}")
+      expect(cells('td.jBuilding')).to include('Hidden')
       expect(page.at_css("a[href='#{vacancy_submission_path(own)}']")).to be_nil
     end
 

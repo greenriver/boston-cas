@@ -11,6 +11,8 @@ module Mail
   class DatabaseDelivery
     def initialize(parameters)
       @parameters = {}.merge(parameters)
+      # Set per mail through delivery_method_options. It is not a setting of the sending method.
+      @one_message_per_user = @parameters.delete(:one_message_per_user)
     end
 
     def deliver!(mail)
@@ -20,7 +22,7 @@ module Mail
       Rails.logger.fatal 'no DEFAULT_FROM specified in .env; mail cannot be sent' if from.nil?
       delivery_method_options = @parameters
 
-      Contact.where(email: mail[:to].addresses).each do |contact|
+      recipients(mail).each do |contact|
         next unless contact.notification_recipient?
 
         # store the "email" in the database
@@ -42,6 +44,14 @@ module Mail
           sleep 5
         end
       end
+    end
+
+    # A user's messages are read across all their contacts, so one copy per user is enough.
+    def recipients(mail)
+      contacts = Contact.where(email: mail[:to].addresses).order(:id).to_a
+      return contacts unless @one_message_per_user
+
+      contacts.uniq { |contact| [contact.user_id, (contact.id unless contact.user_id)] }
     end
 
     # save content as HTML if possible

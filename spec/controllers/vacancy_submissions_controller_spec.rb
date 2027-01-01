@@ -440,10 +440,10 @@ RSpec.describe VacancySubmissionsController, type: :controller do
 
       context 'with permission to view opportunities and programs but not to add or review vacancies' do
         before do
-          user.roles = [create(:role, name: 'opportunity viewer', can_view_opportunities: true, can_view_programs: true)]
+          user.roles = [create(:role, name: 'opportunity viewer', can_view_opportunities: true, can_view_programs: true, can_view_all_vacancy_submissions: true)]
         end
 
-        it 'refuses the section for a stored draft and still serves it without one' do
+        it 'refuses the section with or without a stored submission' do
           stored_pairs([{ 'definition_id' => laundry.id }])
           expect(VacancySubmission.visible_by(user)).to include(submission)
 
@@ -451,8 +451,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
           expect(response).to redirect_to(root_path)
 
           post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
-          expect(response).to have_http_status(:ok)
-          expect(checkbox(laundry)['checked']).to be_nil
+          expect(response).to redirect_to(root_path)
         end
       end
 
@@ -1826,7 +1825,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     let(:own_program) { create(:program, name: 'Own Agency Program') }
     let(:other_program) { create(:program, name: 'Other Agency Program') }
     let(:other_sub_program) { create(:sub_program, program: other_program, program_type: 'Project-Based', building: create(:building)) }
-    let!(:own_submission) { create(:vacancy_submission, :changes_requested, the_program: own_program) }
+    let!(:own_submission) { create(:vacancy_submission, :changes_requested, the_program: own_program, user: create(:user, agency: user.agency)) }
     let!(:other_submission) { create(:vacancy_submission, :changes_requested, the_program: other_program, the_sub_program: other_sub_program) }
 
     before do
@@ -1835,12 +1834,13 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       EntityViewPermission.create!(entity: other_program, agency: create(:agency))
     end
 
-    it 'lists only submissions for programs assigned to the user agency' do
+    it "does not list another agency's submission for an assigned program" do
+      create(:vacancy_submission, :changes_requested, the_program: own_program)
       get :index, params: { status: 'all' }
       expect(assigns(:vacancy_submissions)).to contain_exactly(own_submission)
     end
 
-    it 'lists every submission for a can_view_programs user' do
+    it 'lists every submission for a user with view all' do
       user.roles = [admin_role]
       get :index, params: { status: 'all' }
       expect(assigns(:vacancy_submissions)).to contain_exactly(own_submission, other_submission)
@@ -1856,7 +1856,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
 
       it 'lists only submissions made by users at the reviewer agency' do
         get :index, params: { status: 'all' }
-        expect(assigns(:vacancy_submissions)).to contain_exactly(agency_mate_submission)
+        expect(assigns(:vacancy_submissions)).to contain_exactly(own_submission, agency_mate_submission)
       end
 
       it 'shows a submission made by a user at the reviewer agency' do
@@ -1872,7 +1872,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     context 'with rendered views' do
       render_views
 
-      it 'offers only the user agency programs in the index program filter' do
+      it 'offers only the programs of visible submissions in the index program filter' do
         get :index
         expect(response.body).to include('Own Agency Program')
         expect(response.body).not_to include('Other Agency Program')
@@ -1885,12 +1885,12 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       end
     end
 
-    it 'shows a submission for an assigned program' do
+    it "shows a colleague's submission" do
       get :show, params: { id: own_submission.id }
       expect(response).to have_http_status(:ok)
     end
 
-    it 'does not show a submission for another agency program' do
+    it "does not show another agency's submission" do
       expect { get :show, params: { id: other_submission.id } }.to raise_error(ActiveRecord::RecordNotFound)
     end
 

@@ -7,47 +7,89 @@
 # frozen_string_literal: true
 
 # Notifies staff about vacancy-submission workflow transitions. Delivered
-# through the CAS Message/Contact pipeline (see DatabaseMailer). Email bodies
-# are authored in Markdown from translatable fragments (Translation.translate)
-# and rendered to HTML with Redcarpet via MarkdownHelper for the HTML part.
+# through the CAS Message/Contact pipeline (see DatabaseMailer). The text part
+# is Markdown built from translatable fragments (Translation.translate). The
+# HTML part renders only those fragments as Markdown, and escapes the names,
+# notes and reasons that users type.
 class VacancySubmissionsMailer < DatabaseMailer
   helper MarkdownHelper
 
   def submitted_for_review(vacancy_submission, reviewer)
     setup(vacancy_submission, reviewer)
-    @body = reviewer_body('A new vacancy submission is awaiting your review.')
-    mail_unless_deleted(subject: Translation.translate('Vacancy submission awaiting review'))
+    compose(intro: Translation.translate('A new vacancy submission is awaiting your review.'), details: [program_detail, submitter_detail])
+    deliver_if_wanted(subject: Translation.translate('Vacancy submission awaiting review'))
   end
 
   def resubmitted_for_review(vacancy_submission, reviewer)
     setup(vacancy_submission, reviewer)
-    @body = reviewer_body('A vacancy submission has been resubmitted for your review.')
-    mail_unless_deleted(subject: Translation.translate('Vacancy submission resubmitted for review'))
+    compose(intro: Translation.translate('A vacancy submission has been resubmitted for your review.'), details: [program_detail, submitter_detail])
+    deliver_if_wanted(subject: Translation.translate('Vacancy submission resubmitted for review'))
   end
 
   def changes_requested(vacancy_submission, submitter)
     setup(vacancy_submission, submitter)
-    @intro = changes_requested_intro
-    @note = latest_reviewer_note&.body.presence || '—'
-    @outro = view_submission_link
-    @body = [@intro, '', quote(@note), '', @outro].join("\n")
-    mail_unless_deleted(subject: Translation.translate('Changes requested on your vacancy submission'))
+    compose(
+      intro: Translation.translate('Changes have been requested on your vacancy submission before it can be approved.'),
+      details: [program_detail, reviewer_detail],
+      **requested_changes,
+    )
+    deliver_if_wanted(subject: Translation.translate('Changes requested on your vacancy submission'), recheck_visibility: false)
+  end
+
+  def approved(vacancy_submission, submitter)
+    setup(vacancy_submission, submitter)
+    compose(intro: Translation.translate('Your vacancy submission has been approved.'), details: [program_detail])
+    deliver_if_wanted(subject: Translation.translate('Your vacancy submission has been approved'), recheck_visibility: false)
   end
 
   # Takes the archive note, not its reason, so the text is not copied into the queued job.
   def archived(vacancy_submission, submitter, note)
     setup(vacancy_submission, submitter)
-    @reason = note.archive_reason
-    @intro = archived_intro
-    @outro = view_submission_link
-    @body = [@intro, *(['', quote(@reason)] if @reason), '', @outro].join("\n")
-    mail_unless_deleted(subject: Translation.translate('Your vacancy submission has been archived'))
+    reason = note.archive_reason
+    compose(
+      intro: Translation.translate('Your vacancy submission has been archived.'),
+      details: [program_detail],
+      quote: reason,
+      quote_label: (Translation.translate('Reason') if reason),
+    )
+    deliver_if_wanted(subject: Translation.translate('Your vacancy submission has been archived'), recheck_visibility: false)
   end
 
   def restored(vacancy_submission, submitter, status_label)
     setup(vacancy_submission, submitter)
-    @body = [restored_intro(status_label), '', view_submission_link].join("\n")
-    mail_unless_deleted(subject: Translation.translate('Your vacancy submission has been restored'))
+    compose(
+      intro: Translation.translate('Your vacancy submission has been restored.'),
+      details: [program_detail, [Translation.translate('Status'), status_label]],
+    )
+    deliver_if_wanted(subject: Translation.translate('Your vacancy submission has been restored'), recheck_visibility: false)
+  end
+
+  def development_officer_submitted(vacancy_submission, officer)
+    setup(vacancy_submission, officer)
+    compose(intro: Translation.translate('A vacancy has been submitted in a sub-program where you are a Development Officer.'), details: [program_detail, submitter_detail])
+    deliver_if_wanted(subject: Translation.translate('Vacancy submitted in your sub-program'))
+  end
+
+  def development_officer_resubmitted(vacancy_submission, officer)
+    setup(vacancy_submission, officer)
+    compose(intro: Translation.translate('A vacancy has been resubmitted in a sub-program where you are a Development Officer.'), details: [program_detail, submitter_detail])
+    deliver_if_wanted(subject: Translation.translate('Vacancy resubmitted in your sub-program'))
+  end
+
+  def development_officer_changes_requested(vacancy_submission, officer)
+    setup(vacancy_submission, officer)
+    compose(
+      intro: Translation.translate('Changes have been requested on a vacancy in a sub-program where you are a Development Officer.'),
+      details: [program_detail, submitter_detail, reviewer_detail],
+      **requested_changes,
+    )
+    deliver_if_wanted(subject: Translation.translate('Changes requested on a vacancy in your sub-program'))
+  end
+
+  def development_officer_approved(vacancy_submission, officer)
+    setup(vacancy_submission, officer)
+    compose(intro: Translation.translate('A vacancy in a sub-program where you are a Development Officer has been approved.'), details: [program_detail, submitter_detail])
+    deliver_if_wanted(subject: Translation.translate('Vacancy approved in your sub-program'))
   end
 
   private
@@ -58,58 +100,54 @@ class VacancySubmissionsMailer < DatabaseMailer
     @url = vacancy_submission_url(@submission, host: ENV['FQDN'])
   end
 
-  # A queued email can run after its submission is deleted, when its link would not open.
-  def mail_unless_deleted(subject:)
+  def compose(intro:, details:, quote: nil, quote_label: nil)
+    @intro = intro
+    @details = details
+    @quote = quote
+    @quote_label = quote_label
+    @link = "[#{Translation.translate('View submission')}](#{@url})"
+    @body = [
+      intro,
+      '',
+      *details.map { |label, value| "- **#{label}:** #{value}" },
+      *(['', "**#{quote_label}:**"] if quote_label),
+      *(['', quoted(quote)] if quote),
+      '',
+      @link,
+    ].join("\n")
+  end
+
+  # Run when the queued job runs: the submission, the recipient's setting and their access can all
+  # have changed since. Submitters hear about their own submission whether or not they can view it.
+  def deliver_if_wanted(subject:, recheck_visibility: true)
+    # A deleted submission's link would not open.
     return if @submission.deleted?
+    return unless @recipient.receives_vacancy_submission_emails?
+    return if recheck_visibility && !VacancySubmission.visible_by(@recipient).exists?(@submission.id)
 
-    mail to: @recipient.email, subject: subject
+    mail to: @recipient.email, subject: subject, delivery_method_options: { one_message_per_user: true } do |format|
+      format.html { render 'body' }
+      format.text { render 'body' }
+    end
   end
 
-  def reviewer_body(intro_key)
-    [
-      Translation.translate(intro_key),
-      '',
-      "- **#{Translation.translate('Program')}:** #{program_name}",
-      "- **#{Translation.translate('Submitted by')}:** #{submitter_name}",
-      '',
-      view_submission_link,
-    ].join("\n")
+  def program_detail
+    [Translation.translate('Program'), Program.find_by(id: @submission.program_id)&.name || '—']
   end
 
-  def changes_requested_intro
-    [
-      Translation.translate('Changes have been requested on your vacancy submission before it can be approved.'),
-      '',
-      "- **#{Translation.translate('Program')}:** #{program_name}",
-      "- **#{Translation.translate('Reviewer')}:** #{reviewer_name}",
-      '',
-      "**#{Translation.translate('Requested changes')}:**",
-    ].join("\n")
+  def submitter_detail
+    [Translation.translate('Submitted by'), @submission.user&.name.presence || '—']
   end
 
-  def archived_intro
-    [
-      Translation.translate('Your vacancy submission has been archived.'),
-      '',
-      "- **#{Translation.translate('Program')}:** #{program_name}",
-      *(['', "**#{Translation.translate('Reason')}:**"] if @reason),
-    ].join("\n")
+  def reviewer_detail
+    [Translation.translate('Reviewer'), latest_reviewer_note&.user&.name.presence || 'the CAS Admin']
   end
 
-  def restored_intro(status_label)
-    [
-      Translation.translate('Your vacancy submission has been restored.'),
-      '',
-      "- **#{Translation.translate('Program')}:** #{program_name}",
-      "- **#{Translation.translate('Status')}:** #{status_label}",
-    ].join("\n")
+  def requested_changes
+    { quote: latest_reviewer_note&.body.presence || '—', quote_label: Translation.translate('Requested changes') }
   end
 
-  def view_submission_link
-    "[#{Translation.translate('View submission')}](#{@url})"
-  end
-
-  def quote(text)
+  def quoted(text)
     text.lines(chomp: true).map { |line| "> #{line}".rstrip }.join("\n")
   end
 
@@ -117,17 +155,5 @@ class VacancySubmissionsMailer < DatabaseMailer
     return @latest_reviewer_note if defined?(@latest_reviewer_note)
 
     @latest_reviewer_note = @submission.latest_reviewer_note
-  end
-
-  def program_name
-    Program.find_by(id: @submission.program_id)&.name || '—'
-  end
-
-  def submitter_name
-    @submission.user&.name.presence || '—'
-  end
-
-  def reviewer_name
-    latest_reviewer_note&.user&.name.presence || 'the CAS Admin'
   end
 end
