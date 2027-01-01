@@ -78,6 +78,14 @@ RSpec.describe 'Vacancy submission emails from review actions', type: :request d
     end
   end
 
+  it 'emails only the submitter when a reviewer who is a Development Officer returns the submission' do
+    sign_in reviewer
+
+    post return_submission_vacancy_submission_path(submission), params: { body: 'Fix the unit number.' }
+
+    expect(queued).to contain_exactly([:changes_requested, submitter.id])
+  end
+
   it 'keeps a submitted vacancy and reports it created when the reviewers cannot be looked up' do
     creator = user_with(can_add_vacancies: true, can_view_programs: true)
     unit = { uid: 'u1', building_id: sub_program.building_id.to_s, unit_number: '1A', date_ready: Date.current.iso8601, age_limit: 'N/A', bedrooms: 'One bedroom' }

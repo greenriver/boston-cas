@@ -33,6 +33,16 @@ RSpec.describe 'Admin users: vacancy submission email setting', type: :request d
     expect(response.body).to include('Receive vacancy submission emails')
   end
 
+  it 'leaves the setting unticked for an account that has turned it off' do
+    target.update!(receive_vacancy_submission_emails: false)
+
+    get edit_admin_user_path(target)
+
+    checkbox = Nokogiri::HTML(response.body).at_css("input[type='checkbox'][name='user[receive_vacancy_submission_emails]']")
+    expect(checkbox).to be_present
+    expect(checkbox['checked']).to be_nil
+  end
+
   it 'turns the setting off and back on' do
     expect { submit_form('0') }.to change { target.reload.receive_vacancy_submission_emails }.from(true).to(false)
     expect { submit_form('1') }.to change { target.reload.receive_vacancy_submission_emails }.from(false).to(true)
