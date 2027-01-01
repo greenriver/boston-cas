@@ -169,6 +169,15 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
       expect(draft.vacancy_submission_notes.sole.body).to eq('Initial submission.')
     end
 
+    it "allows today's date in the app's time zone as the ready date when it is already tomorrow in UTC" do
+      draft = draft_with
+
+      # 9 p.m. on January 15 in America/New_York.
+      travel_to(Time.utc(2026, 1, 16, 2)) { get edit_vacancy_submission_path(draft) }
+
+      expect(page.at_css("input[name='vacancy_submission[units][0][date_ready]']")['min']).to eq('2026-01-15')
+    end
+
     it 'keeps what was typed after a failed submit and leaves the draft unchanged' do
       draft = draft_with
       before = stored(draft)
