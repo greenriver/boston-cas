@@ -40,6 +40,15 @@ class User < ApplicationRecord
   validates :email_schedule, inclusion: { in: Message::SCHEDULES }, allow_blank: false
   validates :agency_id, presence: true
 
+  # "assigned" limits review requests to sub-programs where the user is a Development Officer
+  # default contact. It does not limit the emails sent to submitters.
+  VACANCY_SUBMISSION_EMAILS = {
+    'all' => 'All they can receive',
+    'assigned' => 'Review requests only for sub-programs where they are a Development Officer contact',
+    'none' => 'None',
+  }.freeze
+  validates :vacancy_submission_emails, inclusion: { in: VACANCY_SUBMISSION_EMAILS.keys }
+
   scope :admin, -> { joins(:roles).where(roles: { name: 'admin' }) }
   scope :dnd_staff, -> { joins(:roles).where(roles: { can_edit_all_clients: true }) }
   scope :developer, -> { joins(:roles).where(roles: { name: 'developer' }) }
@@ -203,7 +212,7 @@ class User < ApplicationRecord
       'notify_of_vispdat_completed',
       'notify_on_anomaly_identified',
       'receive_account_request_notifications',
-      'receive_vacancy_submission_emails',
+      'vacancy_submission_emails',
     ].freeze
   end
 
@@ -213,6 +222,10 @@ class User < ApplicationRecord
 
   def can_view_some_clients?
     can_view_all_clients? || can_edit_all_clients? || can_edit_clients_based_on_rules?
+  end
+
+  def receives_vacancy_submission_emails?
+    vacancy_submission_emails != 'none'
   end
 
   def can_view_some_vacancy_submissions?

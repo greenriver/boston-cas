@@ -6,8 +6,8 @@
 
 # frozen_string_literal: true
 
-class AddReceiveVacancySubmissionEmailsToUsers < ActiveRecord::Migration[8.1]
+class AddVacancySubmissionEmailsToUsers < ActiveRecord::Migration[8.1]
   def change
-    add_column :users, :receive_vacancy_submission_emails, :boolean, default: true, null: false
+    add_column :users, :vacancy_submission_emails, :string, default: 'all', null: false
   end
 end

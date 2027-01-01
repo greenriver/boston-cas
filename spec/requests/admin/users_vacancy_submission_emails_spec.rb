@@ -16,7 +16,7 @@ RSpec.describe 'Admin users: vacancy submission email setting', type: :request d
 
   # The edit form posts to the confirm step, which saves unless an administrative role is added.
   def submit_form(setting, role_ids: [''])
-    post confirm_admin_user_path(target), params: { user: { receive_vacancy_submission_emails: setting, role_ids: role_ids } }
+    post confirm_admin_user_path(target), params: { user: { vacancy_submission_emails: setting, role_ids: role_ids } }
   end
 
   def hidden_user_fields
@@ -25,39 +25,49 @@ RSpec.describe 'Admin users: vacancy submission email setting', type: :request d
     end
   end
 
-  it 'offers the setting under Additional Options, ticked for a new account' do
+  def selected_setting
     get edit_admin_user_path(target)
-
-    checkbox = Nokogiri::HTML(response.body).at_css("input[type='checkbox'][name='user[receive_vacancy_submission_emails]']")
-    expect(checkbox['checked']).to eq('checked')
-    expect(response.body).to include('Receive vacancy submission emails')
+    select = Nokogiri::HTML(response.body).at_css("select[name='user[vacancy_submission_emails]']")
+    expect(select.css('option').map { |option| option['value'] }).to eq(['all', 'assigned', 'none'])
+    select.css('option[selected]').map { |option| option['value'] }
   end
 
-  it 'leaves the setting unticked for an account that has turned it off' do
-    target.update!(receive_vacancy_submission_emails: false)
-
-    get edit_admin_user_path(target)
-
-    checkbox = Nokogiri::HTML(response.body).at_css("input[type='checkbox'][name='user[receive_vacancy_submission_emails]']")
-    expect(checkbox).to be_present
-    expect(checkbox['checked']).to be_nil
+  it 'shows "all" for a new account' do
+    expect(selected_setting).to eq(['all'])
   end
 
-  it 'turns the setting off and back on' do
-    expect { submit_form('0') }.to change { target.reload.receive_vacancy_submission_emails }.from(true).to(false)
-    expect { submit_form('1') }.to change { target.reload.receive_vacancy_submission_emails }.from(false).to(true)
+  it 'shows the setting the account has' do
+    target.update!(vacancy_submission_emails: 'assigned')
+
+    expect(selected_setting).to eq(['assigned'])
+  end
+
+  it 'saves each setting' do
+    ['assigned', 'none', 'all'].each do |setting|
+      submit_form(setting)
+
+      expect(target.reload.vacancy_submission_emails).to eq(setting)
+    end
+  end
+
+  it 'keeps the stored setting when sent one that is not listed' do
+    target.update!(vacancy_submission_emails: 'none')
+
+    submit_form('some')
+
+    expect(target.reload.vacancy_submission_emails).to eq('none')
   end
 
   it 'keeps the setting off through the password confirmation for an administrative role' do
     role = create(:role, name: 'role editor', can_edit_roles: true)
-    submit_form('0', role_ids: ['', role.id.to_s])
-    expect(target.reload.receive_vacancy_submission_emails).to be(true)
+    submit_form('none', role_ids: ['', role.id.to_s])
+    expect(target.reload.vacancy_submission_emails).to eq('all')
 
     password = Digest::SHA256.hexdigest('abcd1234abcd')
     body = URI.encode_www_form(hidden_user_fields + [['user[confirmation_password]', password], ['_method', 'patch']])
     post admin_user_path(target), params: body, headers: { 'CONTENT_TYPE' => 'application/x-www-form-urlencoded' }
 
-    expect(target.reload.receive_vacancy_submission_emails).to be(false)
+    expect(target.reload.vacancy_submission_emails).to eq('none')
     expect(target.roles).to contain_exactly(role)
   end
 end

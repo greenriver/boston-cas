@@ -122,7 +122,7 @@ class VacancySubmissionsMailer < DatabaseMailer
   def deliver_if_wanted(subject:, recheck_visibility: true)
     # A deleted submission's link would not open.
     return if @submission.deleted?
-    return unless @recipient.receive_vacancy_submission_emails?
+    return unless @recipient.receives_vacancy_submission_emails?
     return if recheck_visibility && !VacancySubmission.visible_by(@recipient).exists?(@submission.id)
 
     mail to: @recipient.email, subject: subject, delivery_method_options: { one_message_per_user: true } do |format|

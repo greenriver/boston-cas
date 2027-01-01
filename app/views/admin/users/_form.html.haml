@@ -15,7 +15,7 @@
         .form--checkbox-groups
           %h3 Additional Options
           = f.input :receive_initial_notification
-          = f.input :receive_vacancy_submission_emails, as: :boolean, label: 'Receive vacancy submission emails'
+          = f.input :vacancy_submission_emails, collection: User::VACANCY_SUBMISSION_EMAILS.invert, include_blank: false, label: 'Vacancy submission emails'
           = f.input :exclude_from_directory
           = f.input :exclude_phone_from_directory
     .row

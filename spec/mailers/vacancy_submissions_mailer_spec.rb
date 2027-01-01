@@ -403,7 +403,7 @@ RSpec.describe VacancySubmissionsMailer, type: :mailer do
       it "drops #{action} after the recipient turns the emails off" do
         recipient = { development_officer_approved: :officer, submitted_for_review: :reviewer, approved: :submitter }.fetch(action)
         user = public_send(recipient)
-        run = deliver_after(action, user) { user.update!(receive_vacancy_submission_emails: false) }
+        run = deliver_after(action, user) { user.update!(vacancy_submission_emails: 'none') }
 
         expect(&run).not_to change(Message, :count)
       end

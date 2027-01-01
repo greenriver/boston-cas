@@ -169,7 +169,7 @@ module Admin
         :last_name,
         :email,
         :receive_initial_notification,
-        :receive_vacancy_submission_emails,
+        :vacancy_submission_emails,
         :agency_id,
         :exclude_from_directory,
         :exclude_phone_from_directory,

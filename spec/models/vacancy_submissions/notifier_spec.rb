@@ -61,15 +61,16 @@ RSpec.describe VacancySubmissions::Notifier do
 
   let!(:reviewer) { user_with(can_review_vacancies: true, can_view_all_vacancy_submissions: true) }
   let!(:reviewer_do) { do_contact(user_with(can_review_vacancies: true, can_view_assigned_vacancy_submissions: true)) }
-  let!(:reviewer_of_another_sub_program) do
-    do_contact(user_with(can_review_vacancies: true, can_view_assigned_vacancy_submissions: true, can_view_all_vacancy_submissions: true), in_sub_program: other_sub_program)
+  let!(:reviewer_limited_to_another_sub_program) do
+    limited = user_with({ vacancy_submission_emails: 'assigned' }, can_review_vacancies: true, can_view_all_vacancy_submissions: true)
+    do_contact(limited, in_sub_program: other_sub_program)
   end
   let!(:development_officer) { officer }
   let!(:others_who_get_nothing) do
-    do_contact(user_with(can_add_vacancies: true)) # DO contact without the permission
+    do_contact(user_with(can_add_vacancies: true)) # DO contact who cannot see another agency's submission
     officer(active: false)
-    officer(receive_vacancy_submission_emails: false)
-    user_with(can_review_vacancies: true, can_view_all_vacancy_submissions: true).update!(receive_vacancy_submission_emails: false)
+    officer(vacancy_submission_emails: 'none')
+    user_with(can_review_vacancies: true, can_view_all_vacancy_submissions: true).update!(vacancy_submission_emails: 'none')
     user_with(can_view_assigned_vacancy_submissions: true) # no DO contact row
     do_contact(user_with(can_view_assigned_vacancy_submissions: true), in_sub_program: other_sub_program)
     other_type = user_with(can_view_assigned_vacancy_submissions: true)
@@ -105,7 +106,7 @@ RSpec.describe VacancySubmissions::Notifier do
       end
 
       it 'logs the submission id when no reviewer is a recipient' do
-        [reviewer, reviewer_do].each { |user| user.update!(receive_vacancy_submission_emails: false) }
+        [reviewer, reviewer_do].each { |user| user.update!(vacancy_submission_emails: 'none') }
         warnings = []
         allow(Rails.logger).to receive(:warn) { |message| warnings << message }
 
@@ -168,7 +169,7 @@ RSpec.describe VacancySubmissions::Notifier do
       end
 
       it 'sends nothing to a submitter with the setting off' do
-        submitter.update!(receive_vacancy_submission_emails: false)
+        submitter.update!(vacancy_submission_emails: 'none')
 
         notifier.public_send(method)
 
@@ -209,7 +210,7 @@ RSpec.describe VacancySubmissions::Notifier do
       end
 
       it "queues no #{event} email when the submitter has the setting off" do
-        submitter.update!(receive_vacancy_submission_emails: false)
+        submitter.update!(vacancy_submission_emails: 'none')
 
         notify(event)
 
@@ -233,6 +234,43 @@ RSpec.describe VacancySubmissions::Notifier do
 
       expect { notifier.notify_restored! }.to have_enqueued_mail(VacancySubmissionsMailer, :restored).with(submission, submitter, 'Awaiting Approval')
     end
+  end
+
+  describe 'a reviewer who can view all submissions' do
+    def review_requests(user)
+      notifier.notify_submitted!
+      queued.select { |_action, user_id| user_id == user.id }
+    end
+
+    it 'gets every review request with the "all" setting, whatever their permissions and Development Officer contacts' do
+      user = user_with(can_review_vacancies: true, can_view_all_vacancy_submissions: true, can_view_assigned_vacancy_submissions: true)
+      do_contact(user, in_sub_program: other_sub_program)
+
+      expect(review_requests(user)).to contain_exactly(email(:submitted_for_review, user))
+    end
+
+    it 'gets review requests for their own sub-program with the "assigned" setting' do
+      user = user_with({ vacancy_submission_emails: 'assigned' }, can_review_vacancies: true, can_view_all_vacancy_submissions: true)
+      do_contact(user)
+
+      expect(review_requests(user)).to contain_exactly(email(:submitted_for_review, user))
+    end
+  end
+
+  it 'emails a Development Officer whose access comes from viewing all submissions' do
+    user = do_contact(user_with(can_view_all_vacancy_submissions: true))
+
+    notifier.notify_approved!
+
+    expect(queued).to include(email(:development_officer_approved, user))
+  end
+
+  it 'emails a submitter with the "assigned" setting who is not a Development Officer' do
+    submitter.update!(vacancy_submission_emails: 'assigned')
+
+    notifier.notify_approved!
+
+    expect(queued).to include(email(:approved, submitter))
   end
 
   it 'queues one email for a Development Officer with two contact records' do

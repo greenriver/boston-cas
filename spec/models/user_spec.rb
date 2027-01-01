@@ -129,11 +129,28 @@ RSpec.describe User, type: :model do
     end
   end
 
+  describe '#vacancy_submission_emails' do
+    it 'is "all" for a new account' do
+      expect(create(:user).vacancy_submission_emails).to eq('all')
+    end
+
+    it 'accepts only the listed settings' do
+      user = create(:user)
+      valid = ['all', 'assigned', 'none', 'some', '', nil].select do |setting|
+        user.vacancy_submission_emails = setting
+        user.valid?
+        user.errors[:vacancy_submission_emails].empty?
+      end
+
+      expect(valid).to eq(['all', 'assigned', 'none'])
+    end
+  end
+
   describe '.describe_changes' do
     it 'names a change to the vacancy submission email setting' do
-      changes = { 'receive_vacancy_submission_emails' => [true, false] }
+      changes = { 'vacancy_submission_emails' => ['all', 'none'] }
 
-      expect(User.describe_changes(nil, changes)).to eq(['Changed Receive Vacancy Submission Emails: from "true" to "false".'])
+      expect(User.describe_changes(nil, changes)).to eq(['Changed Vacancy Submission Emails: from "all" to "none".'])
     end
   end
 end

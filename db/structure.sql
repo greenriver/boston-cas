@@ -4432,7 +4432,7 @@ CREATE TABLE public.users (
     password_changed_at timestamp(6) without time zone,
     last_activity_at timestamp(6) without time zone,
     expired_at timestamp(6) without time zone,
-    receive_vacancy_submission_emails boolean DEFAULT true NOT NULL
+    vacancy_submission_emails character varying DEFAULT 'all'::character varying NOT NULL
 );
 
 

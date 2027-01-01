@@ -71,19 +71,21 @@ module VacancySubmissions
       deliver(officer_email, development_officers - submitters)
     end
 
-    # A reviewer who also has the "assigned" permission reviews only the sub-programs where they
-    # are a Development Officer.
     def reviewers_among(officers)
       User.vacancy_reviewers.select do |reviewer|
-        next false if reviewer.can_view_assigned_vacancy_submissions? && officers.exclude?(reviewer)
+        next false if reviewer.vacancy_submission_emails == 'assigned' && officers.exclude?(reviewer)
 
-        VacancySubmission.visible_by(reviewer).exists?(@vacancy_submission.id)
+        can_view?(reviewer)
       end
     end
 
     def development_officers
       contacts = SubProgramContact.development_officers.where(sub_program_id: @vacancy_submission.sub_program_id)
-      User.active.where(id: contacts.select(Contact.arel_table[:user_id])).select(&:can_view_assigned_vacancy_submissions?)
+      User.active.where(id: contacts.select(Contact.arel_table[:user_id])).select { |officer| can_view?(officer) }
+    end
+
+    def can_view?(user)
+      VacancySubmission.visible_by(user).exists?(@vacancy_submission.id)
     end
 
     def submitters
@@ -91,7 +93,7 @@ module VacancySubmissions
     end
 
     def wanted(users)
-      users.select { |user| user.receive_vacancy_submission_emails? && user.id != @actor&.id }
+      users.select { |user| user.receives_vacancy_submission_emails? && user.id != @actor&.id }
     end
 
     # Queues one recipient at a time, so a failure for one does not stop the others.

@@ -131,7 +131,7 @@ class Role < ApplicationRecord
       can_edit_opportunities: { description: 'Create and edit housing opportunities', category: 'Housing Inventory', sub_category: 'Opportunities', administrative: false },
       can_review_vacancies: { description: 'Review and approve vacancy submissions. Also shows vacancy submissions from the user\'s own agency', category: 'Housing Inventory', sub_category: 'Opportunities', administrative: false },
       can_view_all_vacancy_submissions: { description: 'View every vacancy submission', category: 'Housing Inventory', sub_category: 'Opportunities', administrative: false },
-      can_view_assigned_vacancy_submissions: { description: 'View vacancy submissions for sub-programs where the user is the Development Officer default contact. Also limits vacancy submission emails to those sub-programs.', category: 'Housing Inventory', sub_category: 'Opportunities', administrative: false },
+      can_view_assigned_vacancy_submissions: { description: 'View vacancy submissions for sub-programs where the user is the Development Officer default contact', category: 'Housing Inventory', sub_category: 'Opportunities', administrative: false },
 
       # Housing Inventory — Funding & Subgrantees
       can_view_funding_sources: { description: 'View funding source records', category: 'Housing Inventory', sub_category: 'Funding & Subgrantees', administrative: false },

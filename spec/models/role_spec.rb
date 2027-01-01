@@ -30,7 +30,6 @@ RSpec.describe Role, type: :model do
 
     expect(metadata.values.map { |meta| meta.values_at(:category, :sub_category) }).to eq([['Housing Inventory', 'Opportunities']] * 2)
     expect(Role.permissions).to include(*metadata.keys)
-    expect(metadata[:can_view_assigned_vacancy_submissions][:description]).to include('Also limits vacancy submission emails')
   end
 
   describe '.permissions_by_group' do
