@@ -38,7 +38,11 @@ class Users::InvitationsController < Devise::InvitationsController
     user_attrs[:role_ids] = invite_params[:role_ids]
     user_attrs[:email] = user_attrs[:email].downcase
     user_attrs[:agency_id] = invite_params[:agency_id]
-    @user = User.invite!(user_attrs, current_user)
+    # `invite!` saves role_ids on an existing user before it returns that user's errors.
+    User.transaction do
+      @user = User.invite!(user_attrs, current_user)
+      raise ActiveRecord::Rollback if @user.errors.any?
+    end
     if @user.errors.any?
       render_refused_invitation
       return
