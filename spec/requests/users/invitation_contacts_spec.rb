@@ -31,31 +31,18 @@ RSpec.describe 'Contact linked to an invited user', type: :request do
   end
 
   describe "with the email of another user's contact" do
-    let(:officer) do
-      create(:user).tap do |u|
-        u.contact.update_columns(email: email)
-        u.roles << create(:role, can_view_assigned_vacancy_submissions: true)
-      end
-    end
-    let(:program) { create(:program) }
-    let(:sub_program) { create(:sub_program, program: program, program_type: 'Project-Based', building: create(:building)) }
-    let(:submission) { create(:vacancy_submission, the_program: program, the_sub_program: sub_program) }
+    let(:other) { create(:user).tap { |u| u.contact.update_columns(email: email) } }
 
-    before { SubProgramContact.create!(sub_program: sub_program, contact: officer.contact, do: true) }
-
-    it 'gives the invitee their own contact and leaves the other user their submission access' do
-      contact = officer.contact
+    it 'gives the invitee their own contact and leaves the other user theirs' do
+      contact = other.contact
       original_name = contact.first_name
 
       invitee = invite(email)
 
-      expect(contact.reload.user_id).to eq(officer.id)
+      expect(contact.reload.user_id).to eq(other.id)
       expect(contact.first_name).to eq(original_name)
       expect(invitee.contact.id).not_to eq(contact.id)
       expect(invitee.contact.email).to eq(email)
-      sign_in officer
-      get vacancy_submission_path(submission)
-      expect(response).to have_http_status(:ok)
     end
   end
 

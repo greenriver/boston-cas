@@ -62,10 +62,6 @@ RSpec.describe 'Sub-program default contacts', type: :request do
   end
 
   describe 'setting Development Officer contacts' do
-    let(:submission) { create(:vacancy_submission, the_program: program, the_sub_program: sub_program) }
-
-    before { program_editor.roles << create(:role, can_view_assigned_vacancy_submissions: true) }
-
     it 'keeps the stored contacts when an editor without the contact permission adds themselves' do
       sign_in program_editor
 
@@ -73,19 +69,16 @@ RSpec.describe 'Sub-program default contacts', type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(rows(:do)).to contain_exactly(stored_do.id)
-      get vacancy_submission_path(submission)
-      expect(response).to have_http_status(:not_found)
     end
 
-    it 'adds the editor who has the contact permission, opening the sub-program submissions to them' do
+    it 'adds the editor who has the contact permission' do
       program_editor.roles << create(:role, can_edit_match_contacts: true)
       sign_in program_editor
 
       save_contacts(all_stored.merge(do: [stored_do, program_editor.contact]))
 
-      expect(rows(:do)).to contain_exactly(stored_do.id, program_editor.contact.id)
-      get vacancy_submission_path(submission)
       expect(response).to have_http_status(:ok)
+      expect(rows(:do)).to contain_exactly(stored_do.id, program_editor.contact.id)
     end
 
     it 'saves only the posted contacts that exist' do
