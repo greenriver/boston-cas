@@ -72,6 +72,8 @@ class User < ApplicationRecord
     super
     self.first_name = contact.first_name
     self.last_name = contact.last_name
+    # Rails saves the contact only when it has changes, so an older mismatch has to be one.
+    contact.email = email_in_database if persisted?
   end
 
   def self.non_admin
