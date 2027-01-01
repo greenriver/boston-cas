@@ -4,6 +4,8 @@
 # License detail: https://github.com/greenriver/boston-cas/blob/stable/LICENSE.md
 ###
 
+# frozen_string_literal: true
+
 require 'rails_helper'
 
 RSpec.describe Rules::Youth, type: :model do
@@ -54,6 +56,21 @@ RSpec.describe Rules::Youth, type: :model do
       end
       it 'contains Child' do
         expect(clients_that_dont_fit.ids).to include natural_child.id
+      end
+    end
+
+    context 'when clients have a birthday today or tomorrow' do
+      it 'treats ages 18 through 24 as youth' do
+        travel_to Date.new(2026, 6, 15) do
+          turns_eighteen_today = create(:client, date_of_birth: Date.new(2008, 6, 15))
+          turns_eighteen_tomorrow = create(:client, date_of_birth: Date.new(2008, 6, 16))
+          turns_twenty_five_today = create(:client, date_of_birth: Date.new(2001, 6, 15))
+          turns_twenty_five_tomorrow = create(:client, date_of_birth: Date.new(2001, 6, 16))
+          clients = Client.where(id: [turns_eighteen_today, turns_eighteen_tomorrow, turns_twenty_five_today, turns_twenty_five_tomorrow].map(&:id))
+
+          expect(positive.clients_that_fit(clients)).to contain_exactly(turns_eighteen_today, turns_twenty_five_tomorrow)
+          expect(negative.clients_that_fit(clients)).to contain_exactly(turns_eighteen_tomorrow, turns_twenty_five_today)
+        end
       end
     end
   end

@@ -1791,8 +1791,7 @@ RSpec.describe VacancySubmission, type: :model do
         end
 
         context 'age_limit' do
-          let!(:age_greater_than_eightteen_rule) { create(:eighteen_plus) }
-          let!(:age_greater_than_twenty_five_rule) { create(:twenty_five_plus) }
+          let!(:youth_rule) { create(:is_currently_youth) }
           let(:age_greater_than_sixty_two_rule) { Rules::AgeGreaterThanSixtyTwo.sole }
 
           def age_unit(age_limit, **attributes)
@@ -1809,7 +1808,7 @@ RSpec.describe VacancySubmission, type: :model do
 
           {
             'N/A' => [],
-            '18-24' => [['Rules::AgeGreaterThanEightteen', true], ['Rules::AgeGreaterThanTwentyFive', false]],
+            '18-24 (youth)' => [['Rules::Youth', true]],
             '50+' => [['Rules::AgeGreaterThanFifty', true]],
             '55+' => [['Rules::AgeGreaterThanFiftyFive', true]],
             '62+' => [['Rules::AgeGreaterThanSixtyTwo', true]],
@@ -1831,14 +1830,13 @@ RSpec.describe VacancySubmission, type: :model do
             physical_submission.save!
             physical_submission.return_for_changes!(body: 'Wrong age.', user: user)
 
-            edited = physical_submission.draft_data.merge('units' => [age_unit('18-24', requirements: [hand_added])])
+            edited = physical_submission.draft_data.merge('units' => [age_unit('18-24 (youth)', requirements: [hand_added])])
             physical_submission.save_edit!(user: user, draft_data: edited)
             physical_submission.resubmit!(user: user)
             physical_submission.approve!(user: user)
 
             expect(rule_pairs(age_requirements(Unit.last))).to contain_exactly(
-              ['Rules::AgeGreaterThanEightteen', true],
-              ['Rules::AgeGreaterThanTwentyFive', false],
+              ['Rules::Youth', true],
               ['Rules::AgeGreaterThanSixtyTwo', true],
             )
           end
@@ -1853,20 +1851,22 @@ RSpec.describe VacancySubmission, type: :model do
             expect(age_requirements(Unit.last).map { |r| [r.rule_id, r.positive] }).to eq([[age_greater_than_sixty_two_rule.id, true]] * 2)
           end
 
-          it 'matches clients aged 18 through 24 for age_limit: 18-24' do
+          it 'matches clients aged 18 through 24 and clients marked as youth with no date of birth for age_limit: 18-24 (youth)' do
             travel_to Date.new(2026, 6, 15) do
-              physical_submission.units = [age_unit('18-24', 'date_ready': Date.current.iso8601)]
+              physical_submission.units = [age_unit('18-24 (youth)', 'date_ready': Date.current.iso8601)]
               physical_submission.save!
               physical_submission.approve!(user: user)
               turns_eighteen_today = create(:client, date_of_birth: Date.new(2008, 6, 15))
               turns_twenty_five_tomorrow = create(:client, date_of_birth: Date.new(2001, 6, 16))
               turns_eighteen_tomorrow = create(:client, date_of_birth: Date.new(2008, 6, 16))
               turns_twenty_five_today = create(:client, date_of_birth: Date.new(2001, 6, 15))
-              clients = Client.where(id: [turns_eighteen_today, turns_twenty_five_tomorrow, turns_eighteen_tomorrow, turns_twenty_five_today].map(&:id))
+              marked_as_youth = create(:client, date_of_birth: nil, is_currently_youth: true)
+              unknown_age = create(:client, date_of_birth: nil, is_currently_youth: false)
+              clients = Client.where(id: [turns_eighteen_today, turns_twenty_five_tomorrow, turns_eighteen_tomorrow, turns_twenty_five_today, marked_as_youth, unknown_age].map(&:id))
 
               matching = age_requirements(Unit.last).reduce(clients) { |scope, requirement| requirement.clients_that_fit(scope) }
 
-              expect(matching).to contain_exactly(turns_eighteen_today, turns_twenty_five_tomorrow)
+              expect(matching).to contain_exactly(turns_eighteen_today, turns_twenty_five_tomorrow, marked_as_youth)
             end
           end
 
@@ -1879,12 +1879,12 @@ RSpec.describe VacancySubmission, type: :model do
             expect(physical_submission.reload.status).to eq('awaiting_approval')
           end
 
-          it 'creates nothing when one of the 18-24 rules is not configured' do
-            Rule.where(type: 'Rules::AgeGreaterThanTwentyFive').destroy_all
-            physical_submission.units = [age_unit('18-24')]
+          it 'creates nothing when the rule for the age limit is not configured' do
+            Rule.where(type: 'Rules::Youth').destroy_all
+            physical_submission.units = [age_unit('18-24 (youth)')]
             physical_submission.save!
 
-            expect_approval_refused(/Required rule 'Rules::AgeGreaterThanTwentyFive' is not configured/)
+            expect_approval_refused(/Required rule 'Rules::Youth' is not configured/)
           end
 
           it 'creates nothing when the stored age limit is unknown' do

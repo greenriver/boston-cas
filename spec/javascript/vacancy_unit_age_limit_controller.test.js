@@ -5,9 +5,9 @@ import { mountController } from './support/stimulus'
 const unit = (id, selected = '') => `
   <div id="${id}" data-controller="vacancy-unit-age-limit">
     <select data-vacancy-unit-age-limit-target="select">
-      ${['', 'N/A', '18-24', '62+'].map((age) => `<option value="${age}" ${age === selected ? 'selected' : ''}>${age}</option>`).join('')}
+      ${['', 'N/A', '18-24 (youth)', '62+'].map((age) => `<option value="${age}" ${age === selected ? 'selected' : ''}>${age}</option>`).join('')}
     </select>
-    <div data-vacancy-unit-age-limit-target="requirements" data-age-limit="18-24" hidden></div>
+    <div data-vacancy-unit-age-limit-target="requirements" data-age-limit="18-24 (youth)" hidden></div>
     <div data-vacancy-unit-age-limit-target="requirements" data-age-limit="62+" hidden></div>
   </div>
 `
@@ -36,16 +36,16 @@ describe('requirements for the chosen age', () => {
     await mount()
     expect(shown('one')).toEqual([])
 
-    choose('one', '18-24')
-    expect(shown('one')).toEqual(['18-24'])
+    choose('one', '18-24 (youth)')
+    expect(shown('one')).toEqual(['18-24 (youth)'])
 
     choose('one', '62+')
     expect(shown('one')).toEqual(['62+'])
   })
 
   it.each(['N/A', ''])('hides every block when "%s" is chosen', async (value) => {
-    await mount(unit('one', '18-24'))
-    expect(shown('one')).toEqual(['18-24'])
+    await mount(unit('one', '18-24 (youth)'))
+    expect(shown('one')).toEqual(['18-24 (youth)'])
 
     choose('one', value)
 
@@ -61,16 +61,16 @@ describe('requirements for the chosen age', () => {
   })
 
   it('leaves other units alone', async () => {
-    await mount(unit('one', '18-24') + unit('two'))
+    await mount(unit('one', '18-24 (youth)') + unit('two'))
 
     choose('two', '62+')
 
-    expect(shown('one')).toEqual(['18-24'])
+    expect(shown('one')).toEqual(['18-24 (youth)'])
     expect(shown('two')).toEqual(['62+'])
   })
 
   it('follows the select of a unit added after it connects', async () => {
-    await mount(unit('one', '18-24'))
+    await mount(unit('one', '18-24 (youth)'))
     document.body.insertAdjacentHTML('beforeend', unit('two'))
     // Stimulus connects added elements from a MutationObserver.
     await new Promise((resolve) => setTimeout(resolve))
@@ -78,16 +78,16 @@ describe('requirements for the chosen age', () => {
     choose('two', '62+')
 
     expect(shown('two')).toEqual(['62+'])
-    expect(shown('one')).toEqual(['18-24'])
+    expect(shown('one')).toEqual(['18-24 (youth)'])
   })
 
   it('ignores changes after it disconnects', async () => {
-    const { application } = await mount(unit('one', '18-24'))
+    const { application } = await mount(unit('one', '18-24 (youth)'))
     application.unload('vacancy-unit-age-limit')
 
     choose('one', '62+')
     window.$(select('one')).trigger('change')
 
-    expect(shown('one')).toEqual(['18-24'])
+    expect(shown('one')).toEqual(['18-24 (youth)'])
   })
 })

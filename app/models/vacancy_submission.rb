@@ -61,14 +61,10 @@ class VacancySubmission < ApplicationRecord
   LEGACY_BEDROOM_OPTIONS = { 'Three or more bedrooms' => BEDROOM_OPTIONS['Three bedrooms'] }.freeze
   ALL_BEDROOM_OPTIONS = BEDROOM_OPTIONS.merge(LEGACY_BEDROOM_OPTIONS).freeze
 
-  # Each AgeGreaterThan rule includes the age it names, so "Can't" 25 leaves 24 as the oldest.
-  # Rules::Youth is not used for 18-24: it also matches clients flagged as youth at any age.
+  # Clients marked as youth may have no date of birth, so 18-24 uses Rules::Youth, not age rules.
   AGE_LIMIT_OPTIONS = {
     'N/A' => [],
-    '18-24' => [
-      { rule_class: Rules::AgeGreaterThanEightteen, positive: true },
-      { rule_class: Rules::AgeGreaterThanTwentyFive, positive: false },
-    ],
+    '18-24 (youth)' => [{ rule_class: Rules::Youth, positive: true }],
     '50+' => [{ rule_class: Rules::AgeGreaterThanFifty, positive: true }],
     '55+' => [{ rule_class: Rules::AgeGreaterThanFiftyFive, positive: true }],
     '62+' => [{ rule_class: Rules::AgeGreaterThanSixtyTwo, positive: true }],
