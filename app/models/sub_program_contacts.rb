@@ -41,35 +41,8 @@ class SubProgramContacts
   def save
     return unless valid?
 
-    successful = false
-    sub_program.class.transaction do
-      SubProgramContact.where(sub_program_id: sub_program.id).delete_all
-
-      shelter_agency_contact_ids.each do |id|
-        SubProgramContact.create(shelter_agency: true, contact_id: id, sub_program_id: sub_program.id)
-      end
-      client_contact_ids.each do |id|
-        SubProgramContact.create(client: true, contact_id: id, sub_program_id: sub_program.id)
-      end
-      dnd_staff_contact_ids.each do |id|
-        SubProgramContact.create(dnd_staff: true, contact_id: id, sub_program_id: sub_program.id)
-      end
-      housing_subsidy_admin_contact_ids.each do |id|
-        SubProgramContact.create(housing_subsidy_admin: true, contact_id: id, sub_program_id: sub_program.id)
-      end
-      ssp_contact_ids.each do |id|
-        SubProgramContact.create(ssp: true, contact_id: id, sub_program_id: sub_program.id)
-      end
-      hsp_contact_ids.each do |id|
-        SubProgramContact.create(hsp: true, contact_id: id, sub_program_id: sub_program.id)
-      end
-      do_contact_ids.each do |id|
-        SubProgramContact.create(do: true, contact_id: id, sub_program_id: sub_program.id)
-      end
-
-      successful = true
-    end
-    successful
+    sub_program.class.transaction { save_rows }
+    true
   end
 
   def available_client_contacts base_scope = Contact.active_contacts
@@ -90,5 +63,20 @@ class SubProgramContacts
 
   def selected_contacts_method_for input_name
     SubProgramContact.selected_contact_method_for(input_name)
+  end
+
+  private
+
+  # Rows that stay selected are left alone, so edit history records only additions and removals.
+  # Removal is by destroy, which records a version.
+  def save_rows
+    missing = SubProgramContact.contact_types.index_with { |type| public_send("#{type}_contact_ids").map(&:to_i).uniq }
+    SubProgramContact.where(sub_program_id: sub_program.id).find_each do |row|
+      types = SubProgramContact.contact_types.select { |type| row[type] }
+      row.destroy! unless types.one? && missing[types.first].delete(row.contact_id)
+    end
+    missing.each do |type, ids|
+      ids.each { |id| SubProgramContact.create(type => true, :contact_id => id, :sub_program_id => sub_program.id) }
+    end
   end
 end

@@ -32,7 +32,7 @@ class SubProgramContactsController < ApplicationController
   end
 
   def hsa_can_edit_contacts?
-    @program.match_route.contacts_editable_by_hsa
+    @subprogram.program.match_route.contacts_editable_by_hsa
   end
   helper_method :hsa_can_edit_contacts?
 
@@ -47,26 +47,18 @@ class SubProgramContactsController < ApplicationController
       @program_contacts = @subprogram.default_match_contacts
     end
 
+    # A contact type the user can't edit keeps its stored ids; its picker posts none.
     def program_contacts_params
-      base_params = params[:program_contacts] || ActionController::Parameters.new
-      base_params.permit(
-        shelter_agency_contact_ids: [],
-        housing_subsidy_admin_contact_ids: [],
-        dnd_staff_contact_ids: [],
-        client_contact_ids: [],
-        ssp_contact_ids: [],
-        hsp_contact_ids: [],
-        do_contact_ids: []
-      ).tap do |result|
-        result[:shelter_agency_contact_ids] = result[:shelter_agency_contact_ids]&.map(&:to_i) || []
-        result[:client_contact_ids] = result[:client_contact_ids]&.map(&:to_i) || []
-        result[:dnd_staff_contact_ids] = result[:dnd_staff_contact_ids]&.map(&:to_i) || []
-        result[:housing_subsidy_admin_contact_ids] = result[:housing_subsidy_admin_contact_ids]&.map(&:to_i) || []
-        result[:ssp_contact_ids] = result[:ssp_contact_ids]&.map(&:to_i) || []
-        result[:hsp_contact_ids] = result[:hsp_contact_ids]&.map(&:to_i) || []
-        result[:do_contact_ids] = result[:do_contact_ids]&.map(&:to_i) || []
+      keys = SubProgramContact.contact_types.index_with { |type| :"#{type}_contact_ids" }
+      posted = (params[:program_contacts] || ActionController::Parameters.new).permit(keys.values.index_with { [] })
+      keys.to_h do |type, key|
+        ids = editable_contact_type?(type) ? Array(posted[key]).map(&:to_i) : @program_contacts.public_send(key)
+        [key, ids]
       end
     end
 
-
+    # Matches the pickers in contact_manager/_contact_field.
+    def editable_contact_type?(type)
+      can_edit_match_contacts? || (type == :housing_subsidy_admin && hsa_can_edit_contacts?)
+    end
 end
