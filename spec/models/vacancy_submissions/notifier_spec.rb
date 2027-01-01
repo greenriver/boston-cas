@@ -248,7 +248,7 @@ RSpec.describe VacancySubmissions::Notifier do
     it 'logs their user id and no address, and queues the email' do
       submitter.contact.update!(email: submitter.email)
       reviewer_do.contact.update!(email: reviewer_do.email)
-      development_officer.contact.update!(email: 'elsewhere@example.com')
+      development_officer.contact.update_columns(email: 'elsewhere@example.com')
       warnings = []
       allow(Rails.logger).to receive(:warn) { |message| warnings << message }
 
