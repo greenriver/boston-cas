@@ -956,8 +956,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       end
 
       it 'shows a stored value that is not a bedroom option as stored, without adding a translation key' do
-        submission.units = [submission.units.first.merge('bedrooms' => 'Six bedrooms')]
-        submission.save!
+        submission.update_column(:draft_data, submission.draft_data.merge('units' => [submission.units.first.merge('bedrooms' => 'Six bedrooms')]))
 
         expect { get :show, params: { id: submission.id } }.not_to(change { Translation.where(key: 'Six bedrooms').count })
         bedrooms = Nokogiri::HTML(response.body).xpath("//dt[normalize-space()='Bedrooms']/following-sibling::dd[1]").text.strip

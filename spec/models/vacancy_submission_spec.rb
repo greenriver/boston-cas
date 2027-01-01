@@ -211,6 +211,54 @@ RSpec.describe VacancySubmission, type: :model do
       end
     end
 
+    describe 'bedroom and accessibility values' do
+      def submission_with_unit(status: 'awaiting_approval', **attributes)
+        unit = { **unit_details, 'building_id' => building.id, 'unit_number' => '1A' }
+        described_class.new(
+          status: status,
+          draft_data: {
+            'program_id' => program.id,
+            'sub_program_id' => sub_program.id,
+            'is_voucher' => false,
+            'units' => [unit, { **unit, 'unit_number' => '1B', **attributes.stringify_keys }],
+          },
+        )
+      end
+
+      it 'rejects a bedroom value that is not one of the options' do
+        vs = submission_with_unit(bedrooms: 'Two bedrooms ')
+
+        expect(vs).not_to be_valid
+        expect(unit_errors(vs)).to contain_exactly(
+          unit_index: 1, field: 'bedrooms', field_message: 'Select the number of bedrooms', full_message: 'Unit 2 needs a number of bedrooms',
+        )
+      end
+
+      it 'accepts the legacy bedroom label' do
+        expect(submission_with_unit(bedrooms: 'Three or more bedrooms')).to be_valid
+      end
+
+      it 'rejects an accessibility value that is not one of the options' do
+        vs = submission_with_unit(accessibility: ['Ground floor unit', 'Wheelchair accessible unit '])
+
+        expect(vs).not_to be_valid
+        expect(unit_errors(vs)).to contain_exactly(
+          unit_index: 1, field: 'accessibility', field_message: 'Select accessibility from the listed options', full_message: 'Unit 2 has an unknown accessibility option',
+        )
+      end
+
+      it 'accepts a blank accessibility value' do
+        expect(submission_with_unit(accessibility: [''])).to be_valid
+      end
+
+      it 'saves a draft holding unknown bedroom and accessibility values' do
+        vs = submission_with_unit(status: 'draft', bedrooms: 'Two bedrooms ', accessibility: ['Wheelchair accessible unit '])
+
+        expect(vs.save).to be(true)
+        expect(vs.reload.units.last.slice('bedrooms', 'accessibility')).to eq('bedrooms' => 'Two bedrooms ', 'accessibility' => ['Wheelchair accessible unit '])
+      end
+    end
+
     context 'when a unit has more than four bedrooms' do
       let(:submission) do
         described_class.new(

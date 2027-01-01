@@ -59,6 +59,7 @@ class VacancySubmission < ApplicationRecord
 
   # Stored in some drafts but not offered on the form.
   LEGACY_BEDROOM_OPTIONS = { 'Three or more bedrooms' => BEDROOM_OPTIONS['Three bedrooms'] }.freeze
+  ALL_BEDROOM_OPTIONS = BEDROOM_OPTIONS.merge(LEGACY_BEDROOM_OPTIONS).freeze
 
   # Each AgeGreaterThan rule includes the age it names, so "Can't" 25 leaves 24 as the oldest.
   # Rules::Youth is not used for 18-24: it also matches clients flagged as youth at any age.
@@ -609,8 +610,9 @@ class VacancySubmission < ApplicationRecord
         add_unit_error(index, 'unit_number', 'needs a unit number', 'Enter a unit number') if unit['unit_number'].blank?
         add_unit_error(index, 'date_ready', 'needs a ready date', 'Enter the date the unit will be ready') if unit['date_ready'].blank?
         add_unit_error(index, 'age_limit', 'needs an age limit', 'Select an age limit') unless ALL_AGE_LIMIT_OPTIONS.key?(unit['age_limit'])
-        add_unit_error(index, 'bedrooms', 'needs a number of bedrooms', 'Select the number of bedrooms') if unit['bedrooms'].blank?
+        add_unit_error(index, 'bedrooms', 'needs a number of bedrooms', 'Select the number of bedrooms') unless ALL_BEDROOM_OPTIONS.key?(unit['bedrooms'])
         add_unit_error(index, 'notes', 'needs a note with the number of bedrooms', 'Enter the number of bedrooms') if unit['bedrooms'] == MORE_THAN_FOUR_BEDROOMS && unit['notes'].blank?
+        add_unit_error(index, 'accessibility', 'has an unknown accessibility option', 'Select accessibility from the listed options') unless Array(unit['accessibility']).compact_blank.all? { |option| ACCESSIBILITY_OPTIONS.key?(option) }
       end
       validate_requirement_variables(unit, index)
       validate_media_link_urls(unit, index)
