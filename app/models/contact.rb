@@ -42,6 +42,11 @@ class Contact < ApplicationRecord
     joins(:user).merge(User.active)
   end
 
+  # Contacts that can be linked to an account with this email.
+  def self.unlinked_with_email(email)
+    where(user_id: nil).where('LOWER(email) = ?', email.to_s.downcase).order(:id)
+  end
+
   def full_name
     [first_name, last_name].compact.join ' '
   end
