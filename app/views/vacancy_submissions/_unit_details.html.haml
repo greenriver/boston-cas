@@ -28,7 +28,7 @@
           %option{value: ''} Select...
           - VacancySubmission::AGE_LIMIT_OPTIONS.each_key do |opt|
             %option{value: opt, selected: unit['age_limit'] == opt}= opt
-      .col-12
+      .col-12{ aria: { live: 'polite' } }
         - VacancySubmission::AGE_LIMIT_OPTIONS.each do |opt, age_rules|
           - next if age_rules.empty?
           .mt-2{ data: { 'vacancy-unit-age-limit-target' => 'requirements', 'age-limit' => opt }, hidden: unit['age_limit'] != opt }

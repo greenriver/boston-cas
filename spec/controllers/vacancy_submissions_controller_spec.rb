@@ -1923,6 +1923,11 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         select = controller_element.at_css(%(select[name="vacancy_submission[units][#{index}][age_limit]"]))
         expect(select['data-vacancy-unit-age-limit-target']).to eq('select')
         expect(blocks(controller_element).map { |block| block['data-age-limit'] }).to eq(select.css('option').map { |option| option['value'] } - ['', 'N/A'])
+
+        live_region = controller_element.at_css('[aria-live="polite"]')
+        expect(live_region).to be_a(Nokogiri::XML::Element), "no live region in card #{index}"
+        expect(live_region.ancestors.to_a.unshift(live_region).select { |node| node.element? && node.key?('hidden') }).to be_empty
+        expect(blocks(live_region)).to eq(blocks(controller_element))
       end
     end
 
