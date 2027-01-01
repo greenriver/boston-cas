@@ -7,9 +7,10 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
-include ActiveJob::TestHelper
 
 RSpec.describe NotificationsMailer, type: :mailer do
+  include ActiveJob::TestHelper
+
   let(:match_route) do
     route = MatchRoutes::HomelessSetAside.first || create(:homeless_set_aside_route)
     route.update(send_notifications: true) unless route.send_notifications?
@@ -45,8 +46,6 @@ RSpec.describe NotificationsMailer, type: :mailer do
     match.dnd_staff_contacts << dnd_staff_contact
     # Use test delivery method for NotificationsMailer in tests
     NotificationsMailer.delivery_method = :test
-    # Use test queue adapter for ActiveJob
-    ActiveJob::Base.queue_adapter = :test
   end
 
   after do

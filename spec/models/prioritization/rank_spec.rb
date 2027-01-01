@@ -7,7 +7,6 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
-include ActiveJob::TestHelper
 
 RSpec.describe MatchPrioritization::Rank, type: :model do
   let!(:priority) { create :priority_rank }

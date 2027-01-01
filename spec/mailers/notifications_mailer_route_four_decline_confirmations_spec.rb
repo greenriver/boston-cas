@@ -7,7 +7,6 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
-include ActiveJob::TestHelper
 
 RSpec.describe NotificationsMailer, type: :mailer do
   let(:match_route) do
@@ -32,7 +31,6 @@ RSpec.describe NotificationsMailer, type: :mailer do
     match.dnd_staff_contacts << dnd_staff_contact
     match.housing_subsidy_admin_contacts << housing_subsidy_admin_contact
     NotificationsMailer.delivery_method = :test
-    ActiveJob::Base.queue_adapter = :test
   end
 
   after do
