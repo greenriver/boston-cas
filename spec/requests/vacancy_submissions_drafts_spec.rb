@@ -33,7 +33,7 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
   let(:sub_program) { create(:sub_program, program: program, program_type: 'Project-Based', building: building) }
   let(:author) { user_with(can_add_vacancies: true, can_view_opportunities: true, can_view_assigned_programs: true) }
   let!(:author_permission) { assign_program(author) }
-  let!(:reviewer) { user_with(can_review_vacancies: true, can_view_programs: true) }
+  let!(:reviewer) { user_with(can_review_vacancies: true, can_view_programs: true, can_view_all_vacancy_submissions: true) }
 
   let(:complete_unit) do
     { uid: 'u1', building_id: building.id.to_s, unit_number: '1A', date_ready: Date.current.iso8601, age_limit: 'N/A', bedrooms: 'One bedroom' }
@@ -928,7 +928,7 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
     let(:everything) { { can_review_vacancies: true, can_add_vacancies: true, can_view_opportunities: true } }
     let(:viewers) do
       {
-        'a program-wide user' => user_with(**everything, can_view_programs: true),
+        'a user who can view all submissions' => user_with(**everything, can_view_programs: true, can_view_all_vacancy_submissions: true),
         'a reviewer at the author\'s agency' => user_with(**everything).tap { |u| u.update!(agency: author.agency) },
       }
     end

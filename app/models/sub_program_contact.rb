@@ -8,6 +8,10 @@ class SubProgramContact < ApplicationRecord
   belongs_to :sub_program, inverse_of: :sub_program_contacts
   belongs_to :contact, inverse_of: :sub_program_contacts
 
+  # Development Officer rows, joined to their contacts. Filter on contacts.user_id rather than
+  # User#contact: a user can have more than one contact record.
+  scope :development_officers, -> { where(do: true).joins(:contact) }
+
   def self.contact_types
     [
       :shelter_agency,
