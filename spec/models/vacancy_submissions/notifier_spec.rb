@@ -11,11 +11,11 @@ require 'rails_helper'
 RSpec.describe VacancySubmissions::Notifier do
   let(:submitter) { create :user }
   let(:reviewer_role) { create(:role, name: 'vacancy reviewer', can_review_vacancies: true) }
-  let(:all_programs_reviewer_role) { create(:role, name: 'all programs vacancy reviewer', can_review_vacancies: true, can_view_programs: true) }
+  let(:all_submissions_reviewer_role) { create(:role, name: 'all submissions vacancy reviewer', can_review_vacancies: true, can_view_all_vacancy_submissions: true) }
   # Same agency as the submitter.
   let(:reviewer_one) { create(:user_two, agency: submitter.agency, roles: [reviewer_role]) }
-  # Another agency, but can view every program.
-  let(:reviewer_two) { create(:user_three, roles: [all_programs_reviewer_role]) }
+  # Another agency, but can view every submission.
+  let(:reviewer_two) { create(:user_three, roles: [all_submissions_reviewer_role]) }
   # Another agency, with no access to the submission.
   let(:outside_reviewer) { create(:user_four, roles: [reviewer_role]) }
   let(:submission) { create :vacancy_submission, user: submitter }

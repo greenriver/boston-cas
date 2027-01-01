@@ -21,7 +21,7 @@ RSpec.describe 'Acting from a vacancy submission page opened earlier', type: :re
   end
 
   let(:user) do
-    create(:user).tap { |u| u.roles << create(:role, can_review_vacancies: true, can_add_vacancies: true, can_view_programs: true) }
+    create(:user).tap { |u| u.roles << create(:role, can_review_vacancies: true, can_add_vacancies: true, can_view_programs: true, can_view_all_vacancy_submissions: true) }
   end
 
   before do
