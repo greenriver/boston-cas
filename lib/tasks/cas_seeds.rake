@@ -119,7 +119,8 @@ namespace :cas_seeds do
         user.receive_initial_notification = true
         user.save!
         admin_role = Role.where(name: :admin).first_or_create do |role|
-          permissions = role.attributes.select { |a| a.starts_with?('can') }.transform_values { |_v| true }
+          # The assigned permission limits a reviewer's vacancy submission emails.
+          permissions = role.attributes.select { |a| a.starts_with?('can') && a != 'can_view_assigned_vacancy_submissions' }.transform_values { |_v| true }
           role.update(permissions)
         end
         user.roles << admin_role
