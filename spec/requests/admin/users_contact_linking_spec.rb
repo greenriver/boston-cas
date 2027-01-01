@@ -111,8 +111,8 @@ RSpec.describe 'Linking a contact from the admin user form', type: :request do
       expect(Message.last.contact_id).to eq(linked.id)
     end
 
-    it "keeps the login and corrects the user's contact when the two differ" do
-      own = create(:contact, user: user)
+    it "keeps the login and corrects the user's contact when the two differ and nothing else changed" do
+      own = create(:contact, user: user, phone: '')
       own.update_columns(email: 'old@greenriver.com')
       get edit_admin_user_path(user)
       fields = user_form_fields(confirm_admin_user_path(user))
@@ -237,6 +237,17 @@ RSpec.describe 'Linking a contact from the admin user form', type: :request do
 
       expect(unlinked.reload.user_id).to eq(user.id)
       expect(user.reload.roles).to contain_exactly(admin_role)
+    end
+
+    it 'keeps a changed login through the confirmation step, for the user to confirm' do
+      own = create(:contact, user: user)
+
+      submit(attributes_for_contact(own), role_ids: ['', admin_role.id.to_s], email: 'after@greenriver.com')
+      confirm_with_password
+
+      expect(user.reload).to have_attributes(email: 'person@greenriver.com', unconfirmed_email: 'after@greenriver.com')
+      expect(own.reload.email).to eq('person@greenriver.com')
+      expect(user.roles).to contain_exactly(admin_role)
     end
 
     it 'creates the typed contact after the confirmation step' do

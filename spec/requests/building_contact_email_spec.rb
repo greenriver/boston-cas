@@ -28,8 +28,9 @@ RSpec.describe 'Email on the building contact form', type: :request do
     }
   end
 
-  it "shows a linked contact's email without letting it be edited" do
+  it 'shows the login for a linked contact that holds another address, without letting it be edited' do
     user = create(:user, email: 'login@greenriver.com')
+    user.contact.update_columns(email: 'old@greenriver.com')
 
     get edit_building_contact_path(building, building_contact_for(user.contact))
 
