@@ -1832,7 +1832,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
       submission.update_column(:draft_data, submission.draft_data.merge('units' => units))
     end
 
-    def get_form
+    def request_form
       post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id, vacancy_submission_id: submission.id }
     end
 
@@ -1868,7 +1868,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     it 'offers the age limits in order' do
       store_ages('N/A')
 
-      get_form
+      request_form
 
       expect(form_cards.first.css('select[name="vacancy_submission[units][0][age_limit]"] option').map { |option| option['value'] }).to eq(['', 'N/A', '18-24', '50+', '55+', '62+'])
     end
@@ -1878,7 +1878,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         user.roles = [create(:admin_role, can_assign_requirements: can_assign)]
         store_ages('18-24')
 
-        get_form
+        request_form
 
         card = form_cards.first
         expect(shown_in_form(card)).to eq([['18-24', between_18_and_24]])
@@ -1890,7 +1890,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     it 'shows each unit the requirements for its own age' do
       store_ages('18-24', '62+')
 
-      get_form
+      request_form
 
       expect(form_cards.map { |card| shown_in_form(card) }).to eq([[['18-24', between_18_and_24]], [['62+', at_least_62]]])
     end
@@ -1898,7 +1898,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     it 'shows no requirements on the form for a blank or unknown stored age' do
       store_ages('', '99+', '62+')
 
-      get_form
+      request_form
 
       expect(form_cards.map { |card| shown_in_form(card) }).to eq([[], [], [['62+', at_least_62]]])
     end
@@ -1906,7 +1906,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     it 'hides every requirements block in the card for an added unit' do
       store_ages('18-24')
 
-      get_form
+      request_form
 
       template = page.at_css('template[data-unit-template]')
       expect(blocks(template).map { |block| [block['data-age-limit'], block.key?('hidden')] }).to eq([['18-24', true], ['50+', true], ['55+', true], ['62+', true]])
@@ -1915,7 +1915,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     it 'marks up the select and one block per age that adds requirements for the Stimulus controller' do
       store_ages('N/A')
 
-      get_form
+      request_form
 
       controller_element = form_cards.first.at_css('[data-controller~="vacancy-unit-age-limit"]')
       select = controller_element.at_css('select[name="vacancy_submission[units][0][age_limit]"]')
