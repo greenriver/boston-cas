@@ -84,8 +84,7 @@ module VacancySubmissionsHelper
 
   def vacancy_age_limit_rules_by_type
     @vacancy_age_limit_rules_by_type ||= begin
-      options = VacancySubmission::AGE_LIMIT_OPTIONS.merge(VacancySubmission::LEGACY_AGE_LIMIT_OPTIONS)
-      Rule.where(type: options.values.flatten.map { |age_rule| age_rule[:rule_class].name }).index_by(&:type)
+      Rule.where(type: VacancySubmission::ALL_AGE_LIMIT_OPTIONS.values.flatten.map { |age_rule| age_rule[:rule_class].name }).index_by(&:type)
     end
   end
 
