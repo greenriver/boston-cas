@@ -383,10 +383,22 @@ RSpec.describe VacancySubmissionsMailer, type: :mailer do
       expect(&run).not_to change(Message, :count)
     end
 
-    it 'drops a reviewer email after the reviewer can no longer see the submission' do
-      run = deliver_after(:submitted_for_review, reviewer) { reviewer.user_roles.destroy_all }
+    {
+      submitted_for_review: :reviewer,
+      resubmitted_for_review: :reviewer,
+      development_officer_submitted: :officer,
+      development_officer_resubmitted: :officer,
+      development_officer_changes_requested: :officer,
+      development_officer_approved: :officer,
+    }.each do |action, kind|
+      it "drops #{action} once the recipient can no longer see the submission" do
+        user = public_send(kind)
+        expect(&deliver_after(action, user) { nil }).to change(Message, :count).by(1)
 
-      expect(&run).not_to change(Message, :count)
+        run = deliver_after(action, user) { user.user_roles.destroy_all }
+
+        expect(&run).not_to change(Message, :count)
+      end
     end
 
     [:development_officer_approved, :submitted_for_review, :approved].each do |action|
@@ -421,6 +433,16 @@ RSpec.describe VacancySubmissionsMailer, type: :mailer do
         perform_enqueued_jobs { described_class.development_officer_approved(submission, officer).deliver_later }
       end.to change(Message, :count).by(1).and change(ActionMailer::Base.deliveries, :size).by(1)
       expect(officer.messages.sole.subject).to eq('Vacancy approved in your sub-program')
+    end
+
+    it 'reaches a recipient whose user id is also the id of an older contact without a user' do
+      create(:contact, id: 900_000, email: 'shared@example.com')
+      recipient = create(:user, id: 900_000, email: 'shared@example.com')
+      contact = create(:contact, id: 900_001, user: recipient, email: recipient.email)
+      mail = Mail.new(to: recipient.email, from: 'cas@example.com', subject: 'Shared address', body: 'Hello')
+
+      expect { Mail::DatabaseDelivery.new({ one_message_per_user: true }).deliver!(mail) }.to change(Message, :count).by(1)
+      expect(Message.last.contact_id).to eq(contact.id)
     end
 
     it 'leaves other database mail reaching each record' do
