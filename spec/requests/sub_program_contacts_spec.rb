@@ -86,6 +86,70 @@ RSpec.describe 'Sub-program default contacts', type: :request do
     end
   end
 
+  describe 'permission to edit the sub-program' do
+    let(:editor) { user_with(can_view_assigned_programs: true, can_edit_assigned_programs: true, can_edit_match_contacts: true) }
+
+    def expect_refused
+      expect(response).to redirect_to(root_path)
+      expect(rows(:do)).to contain_exactly(stored_do.id)
+      expect(rows(:shelter_agency)).to contain_exactly(stored_shelter.id)
+      expect(rows(:housing_subsidy_admin)).to contain_exactly(stored_hsa.id)
+    end
+
+    it 'changes nothing for a user with the contact permission and no program edit permission' do
+      viewer = user_with(can_view_programs: true, can_edit_match_contacts: true)
+      sign_in viewer
+
+      save_contacts({ do: [viewer.contact] })
+
+      expect_refused
+    end
+
+    it 'changes nothing for an assigned-program editor whose agency can only view the program' do
+      EntityViewPermission.create!(entity: program, agency: editor.agency, editable: false)
+      sign_in editor
+
+      save_contacts({ do: [editor.contact] })
+
+      expect_refused
+    end
+
+    it 'saves for an assigned-program editor whose agency can edit the program' do
+      EntityViewPermission.create!(entity: program, agency: editor.agency, editable: true)
+      sign_in editor
+
+      save_contacts(all_stored.merge(do: [stored_do, editor.contact]))
+
+      expect(rows(:do)).to contain_exactly(stored_do.id, editor.contact.id)
+    end
+  end
+
+  describe 'rows of a type the editor cannot edit' do
+    before do
+      route.update!(contacts_editable_by_hsa: true)
+      sign_in program_editor
+    end
+
+    it 'keeps one added while the save is in progress' do
+      allow(SubProgramContacts).to receive(:new).and_wrap_original do |original, **attributes|
+        original.call(**attributes).tap { add_row(:do, new_contact) }
+      end
+
+      save_contacts({ housing_subsidy_admin: [stored_hsa] })
+
+      expect(rows(:do)).to contain_exactly(stored_do.id, new_contact.id)
+    end
+
+    it 'keeps that type on a row that also holds an editable one being removed' do
+      hsa_row.update!(do: true)
+
+      save_contacts({})
+
+      expect(rows(:housing_subsidy_admin)).to be_empty
+      expect(rows(:do)).to contain_exactly(stored_do.id, stored_hsa.id)
+    end
+  end
+
   describe 'on a route where the housing subsidy administrator picker is editable' do
     before do
       route.update!(contacts_editable_by_hsa: true)

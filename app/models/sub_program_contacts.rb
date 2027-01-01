@@ -40,10 +40,16 @@ class SubProgramContacts
     self.do_contacts = sub_program.do_contacts
   end
 
-  def save
+  # Only the types passed in are saved, so rows of the other types stay as they are in the database.
+  def update(attrs = {})
+    assign_attributes(attrs)
+    save(types: SubProgramContact.contact_types.select { |type| attrs.key?(:"#{type}_contact_ids") })
+  end
+
+  def save(types: SubProgramContact.contact_types)
     return unless valid?
 
-    sub_program.class.transaction { save_rows }
+    sub_program.class.transaction { save_rows(types) }
     true
   end
 
@@ -71,14 +77,22 @@ class SubProgramContacts
 
   # Rows that stay selected are left alone, so edit history records only additions and removals.
   # Removal is by destroy, which records a version.
-  def save_rows
-    missing = SubProgramContact.contact_types.index_with { |type| public_send("#{type}_contact_ids").map(&:to_i).uniq }
+  def save_rows(types)
+    missing = types.index_with { |type| public_send("#{type}_contact_ids").map(&:to_i).uniq }
     SubProgramContact.where(sub_program_id: sub_program.id).find_each do |row|
-      types = SubProgramContact.contact_types.select { |type| row[type] }
-      row.destroy! unless types.one? && missing[types.first].delete(row.contact_id)
+      row_types = SubProgramContact.contact_types.select { |type| row[type] }
+      next unless row_types.intersect?(types)
+      next if row_types.one? && missing[row_types.first].delete(row.contact_id)
+
+      row.destroy!
+      (row_types - types).each { |type| add_row(type, row.contact_id) }
     end
     missing.each do |type, ids|
-      ids.each { |id| SubProgramContact.create(type => true, :contact_id => id, :sub_program_id => sub_program.id) }
+      ids.each { |id| add_row(type, id) }
     end
+  end
+
+  def add_row(type, contact_id)
+    SubProgramContact.create(type => true, :contact_id => contact_id, :sub_program_id => sub_program.id)
   end
 end

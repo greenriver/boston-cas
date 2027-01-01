@@ -45,14 +45,11 @@ class SubProgramContactsController < ApplicationController
     @program_contacts = @subprogram.default_match_contacts
   end
 
-  # A contact type the user can't edit keeps its stored ids; its picker posts none.
+  # Only the types the user can edit. One with nothing posted is emptied.
   def program_contacts_params
-    keys = SubProgramContact.contact_types.index_with { |type| :"#{type}_contact_ids" }
-    posted = (params[:program_contacts] || ActionController::Parameters.new).permit(keys.values.index_with { [] })
-    keys.to_h do |type, key|
-      ids = editable_contact_type?(type) ? Array(posted[key]).map(&:to_i) : @program_contacts.public_send(key)
-      [key, ids]
-    end
+    keys = SubProgramContact.contact_types.select { |type| editable_contact_type?(type) }.map { |type| :"#{type}_contact_ids" }
+    posted = (params[:program_contacts] || ActionController::Parameters.new).permit(keys.index_with { [] })
+    keys.index_with { |key| Array(posted[key]).map(&:to_i) }
   end
 
   # Matches the pickers in contact_manager/_contact_field.
