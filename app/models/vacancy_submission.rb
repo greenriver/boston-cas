@@ -60,12 +60,21 @@ class VacancySubmission < ApplicationRecord
   # Stored in some drafts but not offered on the form.
   LEGACY_BEDROOM_OPTIONS = { 'Three or more bedrooms' => BEDROOM_OPTIONS['Three bedrooms'] }.freeze
 
+  # Each AgeGreaterThan rule includes the age it names, so "Can't" 25 leaves 24 as the oldest.
+  # Rules::Youth is not used for 18-24: it also matches clients flagged as youth at any age.
   AGE_LIMIT_OPTIONS = {
-    'N/A' => nil,
-    '50+' => Rules::AgeGreaterThanFifty,
-    '55+' => Rules::AgeGreaterThanFiftyFive,
-    '60+' => Rules::AgeGreaterThanSixty,
+    'N/A' => [],
+    '18-24' => [
+      { rule_class: Rules::AgeGreaterThanEightteen, positive: true },
+      { rule_class: Rules::AgeGreaterThanTwentyFive, positive: false },
+    ],
+    '50+' => [{ rule_class: Rules::AgeGreaterThanFifty, positive: true }],
+    '55+' => [{ rule_class: Rules::AgeGreaterThanFiftyFive, positive: true }],
+    '62+' => [{ rule_class: Rules::AgeGreaterThanSixtyTwo, positive: true }],
   }.freeze
+
+  # Stored in some units but not offered on the form.
+  LEGACY_AGE_LIMIT_OPTIONS = { '60+' => [{ rule_class: Rules::AgeGreaterThanSixty, positive: true }] }.freeze
 
   STATUS_LABELS = {
     'draft' => 'Draft',
@@ -283,6 +292,11 @@ class VacancySubmission < ApplicationRecord
   # Looking up a translation creates a record for an unknown key, so only the fixed options are translated.
   def self.bedrooms_label(bedrooms)
     BEDROOM_OPTIONS.key?(bedrooms) ? Translation.translate(bedrooms) : bedrooms
+  end
+
+  # The requirements an age limit adds to a unit. A blank or unknown age limit adds none.
+  def self.age_limit_rules(age_limit)
+    AGE_LIMIT_OPTIONS[age_limit] || LEGACY_AGE_LIMIT_OPTIONS[age_limit] || []
   end
 
   def program_id
@@ -593,7 +607,8 @@ class VacancySubmission < ApplicationRecord
         add_unit_error(index, 'building_id', 'needs a building', 'Select a building') unless building_valid
         add_unit_error(index, 'unit_number', 'needs a unit number', 'Enter a unit number') if unit['unit_number'].blank?
         add_unit_error(index, 'date_ready', 'needs a ready date', 'Enter the date the unit will be ready') if unit['date_ready'].blank?
-        add_unit_error(index, 'age_limit', 'needs an age limit', 'Select an age limit') if unit['age_limit'].blank?
+        known_age_limit = AGE_LIMIT_OPTIONS.key?(unit['age_limit']) || LEGACY_AGE_LIMIT_OPTIONS.key?(unit['age_limit'])
+        add_unit_error(index, 'age_limit', 'needs an age limit', 'Select an age limit') unless known_age_limit
         add_unit_error(index, 'bedrooms', 'needs a number of bedrooms', 'Select the number of bedrooms') if unit['bedrooms'].blank?
         add_unit_error(index, 'notes', 'needs a note with the number of bedrooms', 'Enter the number of bedrooms') if unit['bedrooms'] == MORE_THAN_FOUR_BEDROOMS && unit['notes'].blank?
       end

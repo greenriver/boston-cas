@@ -72,7 +72,7 @@ module VacancySubmissions
       )
       attach_accessibility_requirements!(unit, unit_hash)
       attach_bedroom_requirement!(unit, unit_hash)
-      attach_age_limit_requirement!(unit, unit_hash)
+      attach_age_limit_requirements!(unit, unit_hash)
       attach_housing_attributes!(unit, unit_hash)
       attach_media_links!(unit, unit_hash)
       unit
@@ -104,11 +104,10 @@ module VacancySubmissions
       )
     end
 
-    def attach_age_limit_requirement!(unit, unit_hash)
-      rule_class = VacancySubmission::AGE_LIMIT_OPTIONS[unit_hash['age_limit']]
-      return if rule_class.nil?
-
-      Requirement.create!(requirer: unit, rule: find_rule!(rule_class), positive: true)
+    def attach_age_limit_requirements!(unit, unit_hash)
+      VacancySubmission.age_limit_rules(unit_hash['age_limit']).each do |age_rule|
+        Requirement.create!(requirer: unit, rule: find_rule!(age_rule[:rule_class]), positive: age_rule[:positive])
+      end
     end
 
     # Retired definitions and values the draft already holds are attached too.
