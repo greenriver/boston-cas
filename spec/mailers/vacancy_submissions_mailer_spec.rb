@@ -25,18 +25,18 @@ RSpec.describe VacancySubmissionsMailer, type: :mailer do
     allow(ENV).to receive(:[]).with('FQDN').and_return('example.com')
   end
 
-  let(:submitter) { create :user, first_name: 'Sub', last_name: 'Mitter' }
+  # Database delivery finds recipients by contact email.
+  def user_at(email, **attributes)
+    create(:user, email: email, contact: create(:contact, email: email), **attributes)
+  end
+
+  let(:submitter) { user_at('submitter@example.com', first_name: 'Sub', last_name: 'Mitter') }
   let(:reviewer) do
-    create(:user_two, first_name: 'Rev', last_name: 'Iewer').tap do |user|
+    user_at('reviewer@example.com', first_name: 'Rev', last_name: 'Iewer').tap do |user|
       user.roles << create(:role, can_review_vacancies: true, can_view_all_vacancy_submissions: true)
     end
   end
   let(:submission) { create :vacancy_submission, user: submitter }
-
-  # Database delivery finds recipients by contact email, which the factories number separately.
-  def match_contact_email(user)
-    user.contact.update!(email: user.email)
-  end
 
   describe '#submitted_for_review' do
     subject(:mail) { described_class.submitted_for_review(submission, reviewer) }
@@ -248,7 +248,6 @@ RSpec.describe VacancySubmissionsMailer, type: :mailer do
     end
 
     it 'keeps the reason out of the queued job arguments and puts it in the delivered email' do
-      match_contact_email(submitter)
       described_class.archived(submission, submitter, note).deliver_later
 
       expect(enqueued_jobs.to_json).not_to include('filled elsewhere')
@@ -279,7 +278,7 @@ RSpec.describe VacancySubmissionsMailer, type: :mailer do
 
   # A Development Officer for the submission's sub-program.
   let(:officer) do
-    create(:user).tap do |user|
+    user_at('officer@example.com').tap do |user|
       user.roles << create(:role, can_view_assigned_vacancy_submissions: true)
       SubProgramContact.create!(sub_program_id: submission.sub_program_id, contact: user.contact, do: true)
     end
@@ -332,7 +331,7 @@ RSpec.describe VacancySubmissionsMailer, type: :mailer do
 
   describe 'names that hold Markdown' do
     let(:linked_name) { '[Sign in](https://example.test)' }
-    let(:submitter) { create :user, first_name: linked_name, last_name: 'Mitter' }
+    let(:submitter) { user_at('submitter@example.com', first_name: linked_name, last_name: 'Mitter') }
 
     before do
       reviewer.update!(first_name: linked_name)
@@ -365,7 +364,6 @@ RSpec.describe VacancySubmissionsMailer, type: :mailer do
 
   describe 'checks when the job runs' do
     def deliver_after(action, recipient)
-      match_contact_email(recipient)
       described_class.public_send(action, submission, recipient).deliver_later
       yield
       -> { perform_enqueued_jobs }
@@ -422,7 +420,6 @@ RSpec.describe VacancySubmissionsMailer, type: :mailer do
 
   describe 'a recipient with two contact records sharing an email' do
     before do
-      match_contact_email(officer)
       create(:contact, user: officer, email: officer.email)
     end
 
@@ -463,9 +460,6 @@ RSpec.describe VacancySubmissionsMailer, type: :mailer do
       development_officer_submitted: -> { [submission, officer] },
     }.each do |email, arguments|
       it "delivers #{email} only while the submission exists" do
-        match_contact_email(submitter)
-        match_contact_email(reviewer)
-        match_contact_email(officer)
         args = instance_exec(&arguments)
 
         described_class.public_send(email, *args).deliver_later
