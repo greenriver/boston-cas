@@ -1,0 +1,135 @@
+###
+# Copyright Green River Data Group, Inc.
+#
+# License detail: https://github.com/greenriver/boston-cas/blob/stable/LICENSE.md
+###
+
+# frozen_string_literal: true
+
+require 'rails_helper'
+
+RSpec.describe 'Contact linked to an invited user', type: :request do
+  let(:agency) { create(:agency) }
+  let(:admin) { create(:user).tap { |u| u.roles << create(:role, can_edit_users: true) } }
+  let(:email) { 'shared@greenriver.com' }
+
+  def invite(address, agency_id: agency.id)
+    sign_in admin
+    post user_invitation_path, params: {
+      user: {
+        agency_id: agency_id,
+        role_ids: [''],
+        contact_attributes: { first_name: 'Ann', last_name: 'Vited', phone: '', email: address },
+      },
+    }
+    User.find_by(email: address.downcase)
+  end
+
+  def deliver_to(address)
+    mail = Mail.new(to: address, from: 'cas@example.com', subject: 'Vacancy update', body: 'Hello')
+    Mail::DatabaseDelivery.new({}).deliver!(mail)
+  end
+
+  describe "with the email of another user's contact" do
+    let(:officer) do
+      create(:user, contact: create(:contact, email: email)).tap do |u|
+        u.roles << create(:role, can_view_assigned_vacancy_submissions: true)
+      end
+    end
+    let(:program) { create(:program) }
+    let(:sub_program) { create(:sub_program, program: program, program_type: 'Project-Based', building: create(:building)) }
+    let(:submission) { create(:vacancy_submission, the_program: program, the_sub_program: sub_program) }
+
+    before { SubProgramContact.create!(sub_program: sub_program, contact: officer.contact, do: true) }
+
+    it 'gives the invitee their own contact and leaves the other user their submission access' do
+      contact = officer.contact
+      original_name = contact.first_name
+
+      invitee = invite(email)
+
+      expect(contact.reload.user_id).to eq(officer.id)
+      expect(contact.first_name).to eq(original_name)
+      expect(invitee.contact.id).not_to eq(contact.id)
+      expect(invitee.contact.email).to eq(email)
+      sign_in officer
+      get vacancy_submission_path(submission)
+      expect(response).to have_http_status(:ok)
+    end
+  end
+
+  it 'links an unlinked contact whose email differs only in case' do
+    unlinked = create(:contact, email: 'Shared@GreenRiver.com')
+
+    invitee = invite(email)
+
+    expect(invitee.contact.id).to eq(unlinked.id)
+    expect(unlinked.reload.email).to eq(email)
+    expect(Contact.where('LOWER(email) = ?', email).count).to eq(1)
+    expect { deliver_to(invitee.email) }.to change(Message.where(contact_id: unlinked.id), :count).by(1)
+  end
+
+  it "gives another user's contact its own login address, so each person gets only their own mail" do
+    other = create(:user, email: 'other@greenriver.com', contact: create(:contact, email: 'Shared@GreenRiver.com'))
+
+    invitee = invite(email)
+
+    expect(other.contact.reload.email).to eq('other@greenriver.com')
+    expect { deliver_to(email) }.to change(Message, :count).by(1)
+    expect(Message.last.contact_id).to eq(invitee.contact.id)
+    expect { deliver_to(other.email) }.to change(Message, :count).by(1)
+    expect(Message.last.contact_id).to eq(other.contact.id)
+  end
+
+  describe 'that is refused' do
+    def contact_rows
+      Contact.order(:id).pluck(:id, :user_id, :first_name, :last_name, :email, :updated_at)
+    end
+
+    it 'for a missing agency, creates and renames no contact' do
+      create(:contact, email: email)
+      admin
+
+      expect { invite(email, agency_id: '') }.not_to(change { contact_rows })
+
+      expect(User.find_by(email: email)).to be_nil
+      expect(response.body).to include('Please correct the following errors')
+      expect(response.body).to include(email)
+    end
+
+    it "for an active user's address, leaves their name, agency and contact alone" do
+      active = create(:user, email: email, first_name: 'Original', contact: create(:contact, email: email))
+      admin
+
+      expect { invite(email) }.not_to(change { [contact_rows, active.reload.first_name, active.agency_id] })
+
+      expect(response.body).to include('has already been taken')
+    end
+  end
+
+  it 'leaves no contact behind when linking fails, and links one on the next invitation' do
+    allow_any_instance_of(Contact).to receive(:update!).and_wrap_original do |original, *args|
+      original.call(*args)
+      raise ActiveRecord::StatementInvalid
+    end
+
+    expect { invite(email) }.to raise_error(ActiveRecord::StatementInvalid)
+    expect(Contact.where(email: email)).to be_empty
+
+    allow_any_instance_of(Contact).to receive(:update!).and_call_original
+    invitee = invite(email)
+
+    expect(invitee.contact.email).to eq(email)
+  end
+
+  it "keeps the invited user's own contact when an unlinked contact has the same email" do
+    unlinked = create(:contact, email: email)
+    own = create(:contact, email: email)
+    pending = User.invite!({ email: email, first_name: 'Ann', last_name: 'Vited', agency: agency, contact: own }, admin)
+
+    invite(email)
+
+    expect(pending.reload.contact.id).to eq(own.id)
+    expect(unlinked.reload.user_id).to be_nil
+  end
+end
