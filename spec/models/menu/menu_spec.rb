@@ -73,6 +73,40 @@ RSpec.describe Menu::Menu do
       expect(account.children.map(&:title).join(' ')).to match(/Account|Edit|Sign/i)
     end
 
+    describe 'vacancy submissions link' do
+      let(:user) { create(:user, roles: [create(:role, name: 'development officer', can_view_assigned_vacancy_submissions: true)]) }
+      let(:menu_context) { build_menu_context(can_view_opportunities?: false, can_view_contacts?: false) }
+      let(:inventory) do
+        described_class.new(user: user, context: menu_context).site_menu.
+          select { |item| item.show? && ['clients', 'property', 'program', 'rules-and-services'].include?(item.id.to_s) }.
+          to_h { |item| [item.id.to_s, item.children.map(&:title)] }
+      end
+      let(:mechanism) { 'vacancy_submission' }
+
+      before { create(:config, vacancy_submission_mechanism: mechanism) }
+
+      it 'is the only inventory item for a user with only the assigned permission' do
+        expect(inventory).to eq('property' => ['Vacancy Submissions'])
+      end
+
+      context 'under the traditional mechanism' do
+        let(:mechanism) { 'traditional' }
+
+        it 'is hidden' do
+          expect(inventory).to eq({})
+        end
+      end
+
+      context 'for a user with opportunity access and none of the four vacancy submission permissions' do
+        let(:user) { create(:user) }
+        let(:menu_context) { build_menu_context }
+
+        it 'is left out of Property' do
+          expect(inventory['property']).to eq(['Vacancies', 'Contacts'])
+        end
+      end
+    end
+
     describe 'admin section' do
       let(:granted) { {} }
       let(:menu_list) { described_class.new(user: user, context: build_menu_context(**granted)).site_menu }

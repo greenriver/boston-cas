@@ -443,7 +443,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
           user.roles = [create(:role, name: 'opportunity viewer', can_view_opportunities: true, can_view_programs: true, can_view_all_vacancy_submissions: true)]
         end
 
-        it 'refuses the section for a stored draft and still serves it without one' do
+        it 'refuses the section with or without a stored submission' do
           stored_pairs([{ 'definition_id' => laundry.id }])
           expect(VacancySubmission.visible_by(user)).to include(submission)
 
@@ -451,8 +451,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
           expect(response).to redirect_to(root_path)
 
           post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id }
-          expect(response).to have_http_status(:ok)
-          expect(checkbox(laundry)['checked']).to be_nil
+          expect(response).to redirect_to(root_path)
         end
       end
 

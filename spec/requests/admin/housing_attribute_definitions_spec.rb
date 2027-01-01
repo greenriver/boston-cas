@@ -974,6 +974,16 @@ RSpec.describe 'Admin::HousingAttributeDefinitions', type: :request do
       expect(page.at_css("a[href='#{vacancy_submission_path(other)}']")).to be_nil
     end
 
+    it 'links a submission for a user who can only view it' do
+      sign_in_with(can_view_all_vacancy_submissions: true)
+      other = holding_draft(create(:user))
+      other.update_column(:status, 'awaiting_approval')
+
+      get usage_admin_housing_attribute_definition_path(definition)
+
+      expect(page.at_css("td.jName a[href='#{vacancy_submission_path(other)}']").text).to eq("Vacancy submission ##{other.id}")
+    end
+
     describe 'building cell of a vacancy submission row' do
       let(:elm) { create(:building, name: 'Elm House') }
 

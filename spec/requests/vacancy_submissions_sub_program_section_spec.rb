@@ -99,6 +99,21 @@ RSpec.describe 'POST /vacancy_submissions/sub_program_section', type: :request d
       expect(Nokogiri::HTML(response.body).at_css("select[name='vacancy_submission[units][0][building_id]']")).to be_present
     end
 
+    it 'renders the section without a stored submission' do
+      post sub_program_section_vacancy_submissions_path(section: 'vacancy', sub_program_id: sub_program.id)
+
+      expect(response).to have_http_status(:ok)
+      expect(Nokogiri::HTML(response.body).at_css("select[name='vacancy_submission[units][0][building_id]']")).to be_present
+    end
+  end
+
+  context 'when the user can review vacancies but not add them' do
+    before do
+      reviewer = create(:user)
+      reviewer.roles << create(:role, can_review_vacancies: true, can_view_programs: true, can_view_opportunities: true)
+      sign_in reviewer
+    end
+
     it 'redirects to root without a stored submission' do
       post sub_program_section_vacancy_submissions_path(section: 'vacancy', sub_program_id: sub_program.id)
 
