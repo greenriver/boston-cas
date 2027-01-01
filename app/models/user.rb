@@ -203,6 +203,7 @@ class User < ApplicationRecord
       'notify_of_vispdat_completed',
       'notify_on_anomaly_identified',
       'receive_account_request_notifications',
+      'receive_vacancy_submission_emails',
     ].freeze
   end
 
@@ -212,6 +213,10 @@ class User < ApplicationRecord
 
   def can_view_some_clients?
     can_view_all_clients? || can_edit_all_clients? || can_edit_clients_based_on_rules?
+  end
+
+  def can_view_some_vacancy_submissions?
+    can_view_all_vacancy_submissions? || can_view_assigned_vacancy_submissions? || can_add_vacancies? || can_review_vacancies?
   end
 
   def inherited_requirements_by_source

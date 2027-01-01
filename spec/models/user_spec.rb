@@ -110,4 +110,30 @@ RSpec.describe User, type: :model do
       expect(user.confirmation_token).not_to eq('injected_token')
     end
   end
+
+  describe '#can_view_some_vacancy_submissions?' do
+    def user_with(**permissions)
+      create(:user, roles: [create(:role, name: permissions.keys.join(' '), **permissions)])
+    end
+
+    [:can_view_all_vacancy_submissions, :can_view_assigned_vacancy_submissions, :can_add_vacancies, :can_review_vacancies].each do |permission|
+      it "is true with only #{permission}" do
+        expect(user_with(permission => true).can_view_some_vacancy_submissions?).to be_truthy
+      end
+    end
+
+    it 'is false with program and vacancy viewing permissions alone' do
+      user = user_with(can_view_programs: true, can_edit_programs: true, can_view_assigned_programs: true, can_view_opportunities: true)
+
+      expect(user.can_view_some_vacancy_submissions?).to be_falsey
+    end
+  end
+
+  describe '.describe_changes' do
+    it 'names a change to the vacancy submission email setting' do
+      changes = { 'receive_vacancy_submission_emails' => [true, false] }
+
+      expect(User.describe_changes(nil, changes)).to eq(['Changed Receive Vacancy Submission Emails: from "true" to "false".'])
+    end
+  end
 end
