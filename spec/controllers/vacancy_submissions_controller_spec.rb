@@ -1812,6 +1812,172 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     end
   end
 
+  describe 'age limit requirements' do
+    render_views
+
+    let!(:age_rules) do
+      [:eighteen_plus, :twenty_five_plus, :age_greater_than_fifty, :age_greater_than_fifty_five, :age_greater_than_sixty, :age_greater_than_sixty_two].map { |factory| create(factory) }
+    end
+    let(:program) { create(:program) }
+    let(:building) { create(:building) }
+    let(:sub_program) { create(:sub_program, program: program, program_type: 'Project-Based', building: building) }
+    let(:submission) { create(:vacancy_submission, :changes_requested, the_program: program, the_sub_program: sub_program) }
+    let(:between_18_and_24) { [['Must', 'be Age greater than 18'], ["Can't", 'be Age greater than 25']] }
+    let(:at_least_62) { [['Must', 'be Age greater than 62']] }
+
+    def store_ages(*age_limits)
+      units = age_limits.map.with_index do |age_limit, index|
+        { **unit_details, 'uid' => "u#{index}", 'building_id' => building.id.to_s, 'unit_number' => "#{index}A", 'age_limit' => age_limit }
+      end
+      submission.update_column(:draft_data, submission.draft_data.merge('units' => units))
+    end
+
+    def get_form
+      post :sub_program_section, params: { section: 'vacancy', sub_program_id: sub_program.id, vacancy_submission_id: submission.id }
+    end
+
+    def page
+      Nokogiri::HTML(response.body)
+    end
+
+    # Nokogiri also searches inside <template>, which holds the card for an added unit.
+    def form_cards
+      page.css('[data-unit-entry]').reject { |card| card.ancestors('template').any? }
+    end
+
+    def show_card(number)
+      page.css('.c-card').find { |card| card.at_css('> .c-card__header h2')&.text == "Unit #{number}" }
+    end
+
+    def blocks(card)
+      card.css('[data-vacancy-unit-age-limit-target="requirements"]')
+    end
+
+    def visible_blocks(card)
+      blocks(card).reject { |block| block.key?('hidden') }
+    end
+
+    def rows(node)
+      node.css('tbody tr').map { |row| row.css('td').map { |cell| cell.text.squish } }
+    end
+
+    def shown_in_form(card)
+      visible_blocks(card).map { |block| [block['data-age-limit'], rows(block)] }
+    end
+
+    it 'offers the age limits in order' do
+      store_ages('N/A')
+
+      get_form
+
+      expect(form_cards.first.css('select[name="vacancy_submission[units][0][age_limit]"] option').map { |option| option['value'] }).to eq(['', 'N/A', '18-24', '50+', '55+', '62+'])
+    end
+
+    [true, false].each do |can_assign|
+      it "shows the stored age's requirements on the form when can_assign_requirements is #{can_assign}" do
+        user.roles = [create(:admin_role, can_assign_requirements: can_assign)]
+        store_ages('18-24')
+
+        get_form
+
+        card = form_cards.first
+        expect(shown_in_form(card)).to eq([['18-24', between_18_and_24]])
+        expect(blocks(card).select { |block| block.key?('hidden') }.map { |block| block['data-age-limit'] }).to eq(['50+', '55+', '62+'])
+        expect(visible_blocks(card).first.text).to include('Added at approval by the age limit')
+      end
+    end
+
+    it 'shows each unit the requirements for its own age' do
+      store_ages('18-24', '62+')
+
+      get_form
+
+      expect(form_cards.map { |card| shown_in_form(card) }).to eq([[['18-24', between_18_and_24]], [['62+', at_least_62]]])
+    end
+
+    it 'shows no requirements on the form for a blank or unknown stored age' do
+      store_ages('', '99+', '62+')
+
+      get_form
+
+      expect(form_cards.map { |card| shown_in_form(card) }).to eq([[], [], [['62+', at_least_62]]])
+    end
+
+    it 'hides every requirements block in the card for an added unit' do
+      store_ages('18-24')
+
+      get_form
+
+      template = page.at_css('template[data-unit-template]')
+      expect(blocks(template).map { |block| [block['data-age-limit'], block.key?('hidden')] }).to eq([['18-24', true], ['50+', true], ['55+', true], ['62+', true]])
+    end
+
+    it 'marks up the select and one block per age that adds requirements for the Stimulus controller' do
+      store_ages('N/A')
+
+      get_form
+
+      controller_element = form_cards.first.at_css('[data-controller~="vacancy-unit-age-limit"]')
+      select = controller_element.at_css('select[name="vacancy_submission[units][0][age_limit]"]')
+      expect(select['data-vacancy-unit-age-limit-target']).to eq('select')
+      expect(blocks(controller_element).map { |block| block['data-age-limit'] }).to eq(select.css('option').map { |option| option['value'] } - ['', 'N/A'])
+    end
+
+    it "shows the posted age's requirements after a refused save" do
+      store_ages('18-24')
+      unit = { **unit_details, 'age_limit' => '62+', uid: 'u0', building_id: building.id, unit_number: '0A', media_links: { '0' => { url: 'ftp://example.com/bath.jpg', label: 'Bath' } } }
+
+      patch :update, params: { id: submission.id, vacancy_submission: { program_id: program.id, sub_program_id: sub_program.id, units_posted: '1', units: { '0' => unit } } }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(shown_in_form(form_cards.first)).to eq([['62+', at_least_62]])
+    end
+
+    it 'lists the requirements for 18-24 and for a stored 60+ on the show page, and none for N/A' do
+      store_ages('18-24', '60+', 'N/A')
+
+      get :show, params: { id: submission.id }
+
+      expect([1, 2, 3].map { |number| rows(show_card(number).css('[data-age-limit-requirements]')) }).to eq([between_18_and_24, [['Must', 'be Age greater than 60']], []])
+      expect(show_card(3).css('[data-age-limit-requirements]')).to be_empty
+    end
+
+    it 'shows no requirements on the show page for a blank or unknown stored age' do
+      store_ages('', '99+', '62+')
+
+      get :show, params: { id: submission.id }
+
+      expect([1, 2, 3].map { |number| rows(show_card(number)) }).to eq([[], [], at_least_62])
+    end
+
+    it 'shows the configured half of 18-24 when the 25 rule is missing' do
+      Rule.where(type: 'Rules::AgeGreaterThanTwentyFive').destroy_all
+      store_ages('18-24')
+
+      get :show, params: { id: submission.id }
+
+      expect(response).to have_http_status(:ok)
+      expect(rows(show_card(1))).to eq([['Must', 'be Age greater than 18']])
+    end
+
+    {
+      ['awaiting_approval', nil] => 'Added at approval by the age limit',
+      ['return_changes_requested', nil] => 'Added at approval by the age limit',
+      ['archived', 'awaiting_approval'] => 'Added at approval by the age limit',
+      ['active', nil] => 'Added by the age limit',
+      ['archived', 'active'] => 'Added by the age limit',
+    }.each do |(status, archived_from), label|
+      it "labels the requirements of a #{status} submission (archived from #{archived_from.inspect}) \"#{label}\"" do
+        store_ages('62+')
+        submission.update_columns(status: status, archived_from_status: archived_from)
+
+        get :show, params: { id: submission.id }
+
+        expect(show_card(1).at_css('[data-age-limit-requirements] .vs-field-label').text.strip).to eq(label)
+      end
+    end
+  end
+
   describe 'agency scoping' do
     let(:assigned_role) do
       create(

@@ -73,6 +73,22 @@ module VacancySubmissionsHelper
     end
   end
 
+  # Unsaved requirements to display for an age limit. Unlike approval, a rule that is not in the
+  # database is left out, so the page still renders.
+  def vacancy_age_limit_requirements(age_limit)
+    VacancySubmission.age_limit_rules(age_limit).filter_map do |age_rule|
+      rule = vacancy_age_limit_rules_by_type[age_rule[:rule_class].name]
+      Requirement.new(rule: rule, positive: age_rule[:positive]) if rule
+    end
+  end
+
+  def vacancy_age_limit_rules_by_type
+    @_vacancy_age_limit_rules_by_type ||= begin
+      options = VacancySubmission::AGE_LIMIT_OPTIONS.merge(VacancySubmission::LEGACY_AGE_LIMIT_OPTIONS)
+      Rule.where(type: options.values.flatten.map { |age_rule| age_rule[:rule_class].name }).index_by(&:type)
+    end
+  end
+
   # An empty list means no restriction on either side.
   def vacancy_effective_building_ids(own, ids)
     return ids if own.empty?

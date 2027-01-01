@@ -73,7 +73,7 @@
 - else
   - housing_attribute_lookup = VacancySubmission.housing_attribute_lookup(units)
   - units.each_with_index do |unit, i|
-    = render 'vacancy_submissions/unit_row', unit: unit, index: i, number: i + 1, readonly: true, housing_attribute_lookup: housing_attribute_lookup
+    = render 'vacancy_submissions/unit_row', unit: unit, index: i, number: i + 1, readonly: true, housing_attribute_lookup: housing_attribute_lookup, approved: @submission.approved?
 
 - required_names = Array(@submission.required_document_names).select(&:present?)
 - if required_names.any?
