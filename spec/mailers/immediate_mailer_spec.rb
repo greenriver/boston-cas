@@ -43,7 +43,7 @@ RSpec.describe ImmediateMailer, type: :mailer do
       create(:user, contact: contact)
       message = message_for(contact)
       contact.destroy
-      create(:user, contact: create(:contact, email: 'deleted@example.com'))
+      create(:user, email: 'deleted@example.com')
 
       expect(&send_immediately(message.reload, 'deleted@example.com')).not_to(change { ActionMailer::Base.deliveries.size })
     end
@@ -59,11 +59,11 @@ RSpec.describe ImmediateMailer, type: :mailer do
 
     {
       'an unlinked contact' => -> { create(:contact, email: address) },
-      "an inactive user's contact" => -> { create(:user, active: false, contact: create(:contact, email: address)) },
+      "an inactive user's contact" => -> { create(:user, active: false).contact.update_columns(email: address) },
     }.each do |duplicate, build_duplicate|
       it "still sends to the active user when #{duplicate} is older" do
         instance_exec(&build_duplicate)
-        recipient = create(:user, contact: create(:contact, email: address))
+        recipient = create(:user, email: address)
 
         expect { deliver }.to change { ActionMailer::Base.deliveries.size }.by(1)
         expect(Message.sole.contact_id).to eq(recipient.contact.id)

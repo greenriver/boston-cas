@@ -143,7 +143,6 @@ module Admin
         linking = params.dig(:user, :contact_attributes).present? && @user.contact.nil?
         offer_unlinked_contact(Contact.lock) if linking
         @user.assign_attributes(user_params)
-        match_contact_email_to_login
         raise ActiveRecord::Rollback unless @user.save
 
         @user.reclaim_email_from_other_users_contacts
@@ -157,12 +156,6 @@ module Admin
 
       contact = scope.unlinked_with_email(@user.email).first
       @user.association(:contact).target = contact if contact
-    end
-
-    # Mail delivery matches the address exactly, and the login is stored in lower case.
-    def match_contact_email_to_login
-      login = @user.email_in_database
-      @user.contact.email = login if @user.contact&.email.to_s.casecmp?(login)
     end
 
     def adding_admin?
@@ -199,7 +192,7 @@ module Admin
         :exclude_from_directory,
         :exclude_phone_from_directory,
         role_ids: [],
-        contact_attributes: [:first_name, :last_name, :phone, :email, :role],
+        contact_attributes: [:first_name, :last_name, :phone, :role],
         requirements_attributes: [:id, :rule_id, :positive, :variable, :_destroy],
       )
       assignable_requirements(permitted)

@@ -40,14 +40,19 @@ RSpec.describe 'Linking a contact from the admin user form', type: :request do
     Mail::DatabaseDelivery.new({}).deliver!(mail)
   end
 
-  def submit(contact_attributes, role_ids: [''])
+  # Linked contacts copy the login when saved, so older data has to be written directly.
+  def user_whose_contact_holds(address, email: 'other@greenriver.com')
+    create(:user, email: email).tap { |owner| owner.contact.update_columns(email: address) }
+  end
+
+  def submit(contact_attributes, role_ids: [''], email: user.email)
     post confirm_admin_user_path(user), params: {
-      user: { agency_id: user.agency_id, role_ids: role_ids, contact_attributes: contact_attributes },
+      user: { agency_id: user.agency_id, email: email, role_ids: role_ids, contact_attributes: contact_attributes },
     }
   end
 
   def attributes_for_contact(contact)
-    { id: contact.id, first_name: contact.first_name, last_name: contact.last_name, email: contact.email }
+    { id: contact.id, first_name: contact.first_name, last_name: contact.last_name }
   end
 
   describe 'opening the edit page' do
@@ -61,7 +66,7 @@ RSpec.describe 'Linking a contact from the admin user form', type: :request do
     end
 
     it "does not offer or change another user's contact with the same email" do
-      create(:user, contact: create(:contact, email: user.email))
+      user_whose_contact_holds(user.email)
 
       expect { get edit_admin_user_path(user) }.not_to(change { contact_rows })
 
@@ -91,7 +96,7 @@ RSpec.describe 'Linking a contact from the admin user form', type: :request do
     end
 
     it "gives the user their own contact when another user's contact id is posted" do
-      other = create(:user, email: 'other@greenriver.com', contact: create(:contact, email: user.email))
+      other = user_whose_contact_holds(user.email)
       linked = other.contact
 
       submit(attributes_for_contact(linked))
@@ -106,21 +111,55 @@ RSpec.describe 'Linking a contact from the admin user form', type: :request do
       expect(Message.last.contact_id).to eq(linked.id)
     end
 
-    it "corrects another user's contact when an existing contact is changed to the login address" do
-      own = create(:contact, user: user, email: 'old@greenriver.com')
-      other = create(:user, email: 'other@greenriver.com', contact: create(:contact, email: user.email))
+    it "keeps the login and corrects the user's contact when the two differ" do
+      own = create(:contact, user: user)
+      own.update_columns(email: 'old@greenriver.com')
+      get edit_admin_user_path(user)
+      fields = user_form_fields(confirm_admin_user_path(user))
 
-      submit(attributes_for_contact(own).merge(email: user.email))
+      post confirm_admin_user_path(user), params: fields
+
+      expect(response).to redirect_to(admin_users_path)
+      expect(user.reload).to have_attributes(email: 'person@greenriver.com', unconfirmed_email: nil)
+      expect(own.reload.email).to eq('person@greenriver.com')
+    end
+
+    it 'ignores an email posted for the contact' do
+      own = create(:contact, user: user)
+
+      submit(attributes_for_contact(own).merge(email: 'typed@greenriver.com'))
+
+      expect(response).to redirect_to(admin_users_path)
+      expect(user.reload).to have_attributes(email: 'person@greenriver.com', unconfirmed_email: nil)
+      expect(own.reload.email).to eq('person@greenriver.com')
+    end
+
+    it 'refuses a blank login and changes neither record' do
+      own = create(:contact, user: user)
+
+      submit(attributes_for_contact(own).merge(first_name: 'Changed'), email: '')
+
+      expect(response.body).to include('Please review the form problems below')
+      expect(user.reload.email).to eq('person@greenriver.com')
+      expect(own.reload).to have_attributes(email: 'person@greenriver.com', first_name: own.first_name)
+      expect(own.first_name).not_to eq('Changed')
+    end
+
+    it "corrects another user's contact that holds the login address" do
+      own = create(:contact, user: user)
+      other = user_whose_contact_holds(user.email)
+
+      submit(attributes_for_contact(own))
 
       expect(response).to redirect_to(admin_users_path)
       expect(own.reload.email).to eq(user.email)
       expect(other.contact.reload.email).to eq('other@greenriver.com')
     end
 
-    it 'stores the login address when an existing contact email is retyped with capitals' do
+    it 'treats the login retyped with capitals as unchanged' do
       own = create(:contact, user: user, email: user.email)
 
-      submit(attributes_for_contact(own).merge(email: 'Person@GreenRiver.com'))
+      submit(attributes_for_contact(own), email: 'Person@GreenRiver.com')
 
       expect(response).to redirect_to(admin_users_path)
       expect(own.reload.email).to eq('person@greenriver.com')
@@ -145,7 +184,7 @@ RSpec.describe 'Linking a contact from the admin user form', type: :request do
     it 'does not link an unlinked contact with another address when its id is posted' do
       elsewhere = create(:contact, email: 'elsewhere@greenriver.com')
 
-      submit(attributes_for_contact(elsewhere).merge(email: user.email))
+      submit(attributes_for_contact(elsewhere))
 
       expect(elsewhere.reload.user_id).to be_nil
       expect(elsewhere.email).to eq('elsewhere@greenriver.com')
@@ -170,7 +209,7 @@ RSpec.describe 'Linking a contact from the admin user form', type: :request do
     it 'keeps a contact the user gained after the page loaded' do
       get edit_admin_user_path(user)
       fields = user_form_fields(confirm_admin_user_path(user))
-      fields['user']['contact_attributes'].merge!('first_name' => 'Ann', 'last_name' => 'Vited', 'email' => user.email)
+      fields['user']['contact_attributes'].merge!('first_name' => 'Ann', 'last_name' => 'Vited')
       gained = create(:contact, user: user, email: user.email)
 
       post confirm_admin_user_path(user), params: fields
@@ -201,14 +240,14 @@ RSpec.describe 'Linking a contact from the admin user form', type: :request do
     end
 
     it 'creates the typed contact after the confirmation step' do
-      submit({ first_name: 'Ann', last_name: 'Vited', email: user.email }, role_ids: ['', admin_role.id.to_s])
+      submit({ first_name: 'Ann', last_name: 'Vited' }, role_ids: ['', admin_role.id.to_s])
       confirm_with_password
 
       expect(Contact.where(user_id: user.id).pluck(:first_name, :email)).to eq([['Ann', user.email]])
     end
 
     it 'keeps the typed contact when a wrong password is corrected' do
-      submit({ first_name: 'Ann', last_name: 'Vited', email: user.email }, role_ids: ['', admin_role.id.to_s])
+      submit({ first_name: 'Ann', last_name: 'Vited' }, role_ids: ['', admin_role.id.to_s])
       fields = user_form_fields
       fields['user']['confirmation_password'] = 'wrong'
       post admin_user_path(user), params: fields

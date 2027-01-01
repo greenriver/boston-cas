@@ -434,7 +434,7 @@ RSpec.describe VacancySubmissionsMailer, type: :mailer do
 
     it 'reaches a recipient whose user id is also the id of an older contact without a user' do
       create(:contact, id: 900_000, email: 'shared@example.com')
-      recipient = create(:user, id: 900_000, email: 'shared@example.com')
+      recipient = create(:user, id: 900_000, email: 'shared@example.com', contact: nil)
       contact = create(:contact, id: 900_001, user: recipient, email: recipient.email)
       mail = Mail.new(to: recipient.email, from: 'cas@example.com', subject: 'Shared address', body: 'Hello')
 
