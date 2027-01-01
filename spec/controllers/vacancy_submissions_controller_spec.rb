@@ -1884,6 +1884,7 @@ RSpec.describe VacancySubmissionsController, type: :controller do
         expect(shown_in_form(card)).to eq([['18-24', between_18_and_24]])
         expect(blocks(card).select { |block| block.key?('hidden') }.map { |block| block['data-age-limit'] }).to eq(['50+', '55+', '62+'])
         expect(visible_blocks(card).first.text).to include('Added at approval by the age limit')
+        expect(blocks(card).css('input, select, textarea')).to be_empty
       end
     end
 
@@ -1917,10 +1918,24 @@ RSpec.describe VacancySubmissionsController, type: :controller do
 
       request_form
 
-      controller_element = form_cards.first.at_css('[data-controller~="vacancy-unit-age-limit"]')
-      select = controller_element.at_css('select[name="vacancy_submission[units][0][age_limit]"]')
-      expect(select['data-vacancy-unit-age-limit-target']).to eq('select')
-      expect(blocks(controller_element).map { |block| block['data-age-limit'] }).to eq(select.css('option').map { |option| option['value'] } - ['', 'N/A'])
+      { '0' => form_cards.first, '__INDEX__' => page.at_css('template[data-unit-template]') }.each do |index, card|
+        controller_element = card.at_css('[data-controller~="vacancy-unit-age-limit"]')
+        expect(controller_element).to be_a(Nokogiri::XML::Element), "no controller element in card #{index}"
+        select = controller_element.at_css(%(select[name="vacancy_submission[units][#{index}][age_limit]"]))
+        expect(select['data-vacancy-unit-age-limit-target']).to eq('select')
+        expect(blocks(controller_element).map { |block| block['data-age-limit'] }).to eq(select.css('option').map { |option| option['value'] } - ['', 'N/A'])
+      end
+    end
+
+    it 'leaves the age unselected and shows no requirements on the form for a stored 60+' do
+      store_ages('60+')
+
+      request_form
+
+      options = form_cards.first.css('select[name="vacancy_submission[units][0][age_limit]"] option')
+      expect(options.map { |option| option['value'] }).to eq(['', 'N/A', '18-24', '50+', '55+', '62+'])
+      expect(options.select { |option| option.key?('selected') }).to be_empty
+      expect(visible_blocks(form_cards.first)).to be_empty
     end
 
     it "shows the posted age's requirements after a refused save" do
@@ -1958,6 +1973,16 @@ RSpec.describe VacancySubmissionsController, type: :controller do
 
       expect(response).to have_http_status(:ok)
       expect(rows(show_card(1))).to eq([['Must', 'be Age greater than 18']])
+    end
+
+    it 'shows the configured half of 18-24 on the form when the 25 rule is missing' do
+      Rule.where(type: 'Rules::AgeGreaterThanTwentyFive').destroy_all
+      store_ages('18-24')
+
+      request_form
+
+      expect(response).to have_http_status(:ok)
+      expect(shown_in_form(form_cards.first)).to eq([['18-24', [['Must', 'be Age greater than 18']]]])
     end
 
     {

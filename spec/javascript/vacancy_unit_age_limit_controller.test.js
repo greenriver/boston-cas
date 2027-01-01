@@ -68,6 +68,18 @@ describe('requirements for the chosen age', () => {
     expect(shown('two')).toEqual(['62+'])
   })
 
+  it('follows the select of a unit added after it connects', async () => {
+    await mount(unit('one', '18-24'))
+    document.body.insertAdjacentHTML('beforeend', unit('two'))
+    // Stimulus connects added elements from a MutationObserver.
+    await new Promise((resolve) => setTimeout(resolve))
+
+    choose('two', '62+')
+
+    expect(shown('two')).toEqual(['62+'])
+    expect(shown('one')).toEqual(['18-24'])
+  })
+
   it('ignores changes after it disconnects', async () => {
     const { application } = await mount(unit('one', '18-24'))
     application.unload('vacancy-unit-age-limit')
