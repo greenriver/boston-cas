@@ -144,8 +144,8 @@ RSpec.describe 'Contact email follows the user email', type: :request do
   describe 'when an administrator changes the email on the user form' do
     let(:admin) { create(:user).tap { |u| u.roles << create(:role, can_edit_users: true) } }
 
-    it 'keeps the typed address on the contact while the user confirms it' do
-      user
+    it "corrects another user's contact holding the typed address only once the user confirms it" do
+      other = create(:user, email: 'other@greenriver.com', contact: create(:contact, email: 'after@greenriver.com'))
       sign_in admin
 
       patch admin_user_path(user), params: {
@@ -157,12 +157,14 @@ RSpec.describe 'Contact email follows the user email', type: :request do
 
       expect(user.reload.unconfirmed_email).to eq('after@greenriver.com')
       expect(user.contact.reload.email).to eq('after@greenriver.com')
+      expect(other.contact.reload.email).to eq('after@greenriver.com')
 
       sign_in user
       confirm_email
 
       expect(user.reload.email).to eq('after@greenriver.com')
       expect(user.contact.reload.email).to eq('after@greenriver.com')
+      expect(other.contact.reload.email).to eq('other@greenriver.com')
     end
   end
 end
