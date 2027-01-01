@@ -4,6 +4,8 @@
 # License detail: https://github.com/greenriver/boston-cas/blob/stable/LICENSE.md
 ###
 
+# frozen_string_literal: true
+
 class SubProgramContacts
   # this class represents the modal for editing all of a sub-program's
   # various contact categories together
