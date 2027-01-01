@@ -168,6 +168,7 @@ class VacancySubmissionsController < ApplicationController
 
   def approve
     @submission.approve!(user: current_user, seen_version: params[:seen_version])
+    notify_approved
     redirect_to vacancy_submission_path(@submission), notice: 'Submission approved.'
   rescue VacancySubmission::InvalidTransition
     # Ahead of rescue StandardError, which would report an unexpected error.
@@ -186,7 +187,7 @@ class VacancySubmissionsController < ApplicationController
     return redirect_to vacancy_submission_path(@submission), alert: 'Note is required when returning a submission.' if params[:body].blank?
 
     @submission.return_for_changes!(body: params[:body], user: current_user, seen_version: params[:seen_version])
-    VacancySubmissions::Notifier.new(@submission).notify_changes_requested!
+    notifier(@submission).notify_changes_requested!
     redirect_to vacancy_submission_path(@submission), notice: 'Submission returned for changes.'
   rescue ActiveRecord::RecordInvalid => e
     redirect_to vacancy_submission_path(@submission), alert: "Could not return submission: #{e.record.errors.full_messages.to_sentence}"
@@ -194,7 +195,7 @@ class VacancySubmissionsController < ApplicationController
 
   def resubmit
     @submission.resubmit!(user: current_user, seen_version: params[:seen_version])
-    VacancySubmissions::Notifier.new(@submission).notify_resubmitted!
+    notifier(@submission).notify_resubmitted!
     redirect_to vacancy_submission_path(@submission), notice: 'Submission resubmitted for review.'
   rescue ActiveRecord::RecordInvalid => e
     redirect_to vacancy_submission_path(@submission), alert: "Could not resubmit: #{e.record.errors.full_messages.to_sentence}"
@@ -203,7 +204,7 @@ class VacancySubmissionsController < ApplicationController
   def archive
     reason = params[:reason] if params[:reason].is_a?(String)
     note = @submission.archive!(user: current_user, reason: reason)
-    VacancySubmissions::Notifier.new(@submission).notify_archived!(note: note)
+    notifier(@submission).notify_archived!(note: note)
     redirect_to vacancy_submission_path(@submission), notice: 'Submission archived.'
   rescue VacancySubmission::InvalidReason
     limit = helpers.number_with_delimiter(VacancySubmission::MAX_ARCHIVE_REASON_LENGTH)
@@ -212,7 +213,7 @@ class VacancySubmissionsController < ApplicationController
 
   def restore
     @submission.unarchive!(user: current_user)
-    VacancySubmissions::Notifier.new(@submission).notify_restored!
+    notifier(@submission).notify_restored!
     redirect_to vacancy_submission_path(@submission), notice: 'Submission restored.'
   end
 
@@ -230,6 +231,19 @@ class VacancySubmissionsController < ApplicationController
 
   def load_submission
     @submission = visible_submissions.find(params[:id])
+  end
+
+  # During impersonation the actor is the administrator, so the impersonated user is still emailed.
+  def notifier(submission)
+    VacancySubmissions::Notifier.new(submission, actor: true_user)
+  end
+
+  # The approval has committed, so a failure here must not be reported as a failed approval.
+  def notify_approved
+    notifier(@submission).notify_approved!
+  rescue StandardError => e
+    Rails.logger.error("VacancySubmission ##{@submission.id} approval emails failed: #{e.class}")
+    Sentry.capture_exception(e)
   end
 
   def refuse_invalid_transition
@@ -265,14 +279,14 @@ class VacancySubmissionsController < ApplicationController
 
   def create_submission(draft_data)
     @vacancy_submission.submit!(user: current_user, draft_data: draft_data)
-    VacancySubmissions::Notifier.new(@vacancy_submission).notify_submitted!
+    notifier(@vacancy_submission).notify_submitted!
     redirect_to vacancy_submissions_path, notice: 'Vacancy submission created.'
   end
 
   # Mail is queued after the submit commits.
   def submit_draft(sub_program)
     @submission.submit!(user: current_user, draft_data: posted_draft_data(@submission, sub_program), seen_version: params[:seen_version])
-    VacancySubmissions::Notifier.new(@submission).notify_submitted!
+    notifier(@submission).notify_submitted!
     redirect_to vacancy_submission_path(@submission), notice: 'Vacancy submitted.'
   end
 

@@ -1,0 +1,13 @@
+-# Only the translated intro and the link are rendered as Markdown. The rest holds text users type.
+= render_markdown(@intro)
+%ul
+  - @details.each do |label, value|
+    %li
+      %strong #{label}:
+      = value
+- if @quote_label
+  %p
+    %strong #{@quote_label}:
+- if @quote
+  %blockquote= simple_format(h(@quote))
+= render_markdown(@link)
