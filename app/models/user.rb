@@ -67,6 +67,7 @@ class User < ApplicationRecord
   belongs_to :agency
 
   accepts_nested_attributes_for :contact
+  after_update :move_contacts_to_new_email, if: :saved_change_to_email?
   def contact_attributes= contact_attributes
     super
     self.first_name = contact.first_name
@@ -220,5 +221,37 @@ class User < ApplicationRecord
 
   def name_with_email
     "#{name} <#{email}>"
+  end
+
+  # Mail is addressed by contact email, so another account's contact holding this address
+  # goes back to that account's own.
+  def reclaim_email_from_other_users_contacts
+    others = Contact.where.not(user_id: [nil, id]).where('LOWER(contacts.email) = ?', email.downcase)
+    others.preload(:user).each do |other|
+      next unless other.user
+
+      if other.user.email.casecmp?(email)
+        Rails.logger.warn("Users #{id} and #{other.user_id} share an email address; contact #{other.id} is unchanged")
+      else
+        write_contact_email(other, other.user.email)
+      end
+    end
+  end
+
+  private def move_contacts_to_new_email
+    previous = Contact.where(user_id: id).where('LOWER(email) = ?', email_before_last_save.downcase)
+    [contact, *previous].compact.uniq.each { |record| write_contact_email(record, email) }
+    reclaim_email_from_other_users_contacts
+  end
+
+  private def write_contact_email(record, address)
+    return if record.email == address
+
+    record.email = address
+    editor = PaperTrail.request.whodunnit
+    # A confirmation link can be opened signed out, which would leave the version with no editor.
+    editor = id.to_s if editor.blank? || editor == 'unauthenticated'
+    # A contact missing other required fields must not block the email change.
+    PaperTrail.request(whodunnit: editor) { record.save!(validate: false) }
   end
 end
