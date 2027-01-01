@@ -1284,9 +1284,10 @@ RSpec.describe VacancySubmission, type: :model do
 
     it 'ignores a deleted contact record' do
       grant(:can_view_assigned_vacancy_submissions)
-      contact_for(sub_program)
-      user.contact.destroy
+      row = contact_for(sub_program)
+      user.contact.update_columns(deleted_at: Time.current)
 
+      expect(SubProgramContact.where(id: row.id)).to exist
       expect(visible).to be_empty
     end
 
