@@ -79,6 +79,8 @@ class SubProgramContacts
   # Removal is by destroy, which records a version.
   def save_rows(types)
     missing = types.index_with { |type| public_send("#{type}_contact_ids").map(&:to_i).uniq }
+    existing_ids = Contact.where(id: missing.values.flatten).pluck(:id)
+    types.each { |type| public_send("#{type}_contact_ids=", missing[type] & existing_ids) }
     SubProgramContact.where(sub_program_id: sub_program.id).find_each do |row|
       row_types = SubProgramContact.contact_types.select { |type| row[type] }
       next unless row_types.intersect?(types)
@@ -88,11 +90,11 @@ class SubProgramContacts
       (row_types - types).each { |type| add_row(type, row.contact_id) }
     end
     missing.each do |type, ids|
-      ids.each { |id| add_row(type, id) }
+      (ids & existing_ids).each { |id| add_row(type, id) }
     end
   end
 
   def add_row(type, contact_id)
-    SubProgramContact.create(type => true, :contact_id => contact_id, :sub_program_id => sub_program.id)
+    SubProgramContact.create!(type => true, :contact_id => contact_id, :sub_program_id => sub_program.id)
   end
 end
