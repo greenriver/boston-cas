@@ -13,12 +13,12 @@ RSpec.describe 'Contact linked to an invited user', type: :request do
   let(:admin) { create(:user).tap { |u| u.roles << create(:role, can_edit_users: true) } }
   let(:email) { 'shared@greenriver.com' }
 
-  def invite(address, agency_id: agency.id)
+  def invite(address, agency_id: agency.id, role_ids: [''])
     sign_in admin
     post user_invitation_path, params: {
       user: {
         agency_id: agency_id,
-        role_ids: [''],
+        role_ids: role_ids,
         contact_attributes: { first_name: 'Ann', last_name: 'Vited', phone: '', email: address },
       },
     }
@@ -105,6 +105,42 @@ RSpec.describe 'Contact linked to an invited user', type: :request do
 
       expect(response.body).to include('has already been taken')
     end
+
+    describe 'for an active user who holds a role' do
+      let(:held) { create(:role, name: 'held role') }
+      let!(:active) { create(:user, email: email).tap { |u| u.roles << held } }
+
+      it 'keeps that role when another is posted, and redraws the form with the posted one ticked' do
+        posted = create(:role, name: 'posted role')
+
+        invite(email, role_ids: ['', posted.id.to_s])
+
+        expect(active.reload.role_ids).to eq([held.id])
+        expect(response.body).to include('has already been taken')
+        ticked = Nokogiri::HTML(response.body).css("input[name='user[role_ids][]'][checked]").map { |box| box['value'] }
+        expect(ticked).to eq([posted.id.to_s])
+      end
+
+      it 'keeps that role when none is posted' do
+        invite(email)
+
+        expect(active.reload.role_ids).to eq([held.id])
+        expect(response.body).to include('has already been taken')
+      end
+    end
+  end
+
+  it 'gives a pending user the posted role and sends them one invitation' do
+    held = create(:role, name: 'held role')
+    posted = create(:role, name: 'posted role')
+    pending = User.invite!({ email: email, first_name: 'Ann', last_name: 'Vited', agency: agency }, admin)
+    pending.roles << held
+    ActionMailer::Base.deliveries.clear
+
+    invite(email, role_ids: ['', posted.id.to_s])
+
+    expect(pending.reload.role_ids).to eq([posted.id])
+    expect(ActionMailer::Base.deliveries.map(&:to)).to eq([[email]])
   end
 
   it 'leaves no contact behind when linking fails, and links one on the next invitation' do
