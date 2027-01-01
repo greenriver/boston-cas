@@ -75,6 +75,16 @@ RSpec.describe 'Sub-program default contacts', type: :request do
       expect(response).to have_http_status(:ok)
     end
 
+    it 'saves only the posted contacts that exist' do
+      sign_in contact_editor
+      unused_id = Contact.with_deleted.maximum(:id).to_i + 1_000
+
+      save_contacts(all_stored.merge(do: [new_contact, Contact.new(id: unused_id)]))
+
+      expect(response).to have_http_status(:ok)
+      expect(rows(:do)).to contain_exactly(new_contact.id)
+    end
+
     it 'removes the last Development Officer for an editor with the contact permission' do
       sign_in contact_editor
 
