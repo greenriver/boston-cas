@@ -374,10 +374,10 @@ RSpec.describe 'Archiving, restoring and deleting vacancy submissions', type: :r
   context 'when the reviewer cannot view opportunities' do
     before { sign_in user_with(can_review_vacancies: true, can_view_all_vacancy_submissions: true, can_view_programs: true) }
 
-    it 'goes to the home page with the notice after a delete' do
+    it 'returns to the list with the notice after a delete' do
       delete vacancy_submission_path(submission), params: { deletion_state: 'not_approved' }
 
-      expect(response).to redirect_to(root_path)
+      expect(response).to redirect_to(vacancy_submissions_path)
       expect(flash[:notice]).to eq('Submission deleted.')
       expect(VacancySubmission.with_deleted.find(submission.id)).to be_deleted
     end

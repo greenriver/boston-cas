@@ -1,6 +1,6 @@
 .o-page__title
   %h1 All Vacancy Submissions
-  - if can_view_opportunities?
+  - if can_add_vacancies?
     .o-page__action
       = link_to new_vacancy_submission_path, class: 'btn btn-primary' do
         %span.icon-plus

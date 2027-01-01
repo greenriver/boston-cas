@@ -45,7 +45,8 @@ class Menu::Menu
       h.can_view_programs? ||
       h.can_view_assigned_programs? ||
       h.can_view_buildings? ||
-      user.can_see_non_hmis_clients?
+      user.can_see_non_hmis_clients? ||
+      user.can_view_some_vacancy_submissions?
   end
 
   private def matches_section
@@ -173,7 +174,7 @@ class Menu::Menu
         user: user,
         path: vacancy_submissions_path,
         title: Translation.translate('Vacancy Submissions'),
-        visible: ->(_user) { ! Config.active_vacancy_submission_mechanism_traditional? && h.can_view_opportunities? },
+        visible: ->(_user) { ! Config.active_vacancy_submission_mechanism_traditional? && user.can_view_some_vacancy_submissions? },
       ),
     )
     menu.add_child(

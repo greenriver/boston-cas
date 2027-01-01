@@ -845,10 +845,10 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
 
     before { sign_in author }
 
-    it 'offers only Submit Vacancy' do
+    it 'refuses the new form' do
       get new_vacancy_submission_path
 
-      expect(form_buttons).to eq(['Submit Vacancy'])
+      expect(response).to redirect_to(root_path)
     end
 
     it 'stores nothing for a posted Save Draft' do
@@ -858,12 +858,13 @@ RSpec.describe 'Vacancy submission drafts', type: :request do
       expect(VacancySubmission.with_deleted.count).to eq(0)
     end
 
-    it 'still submits' do
+    it 'refuses to submit' do
       expect do
         post vacancy_submissions_path, params: form_params('Submit Vacancy', units: { '0' => complete_unit })
-      end.to have_enqueued_mail(VacancySubmissionsMailer, :submitted_for_review).once
+      end.not_to have_enqueued_job
 
-      expect(VacancySubmission.sole.status).to eq('awaiting_approval')
+      expect(response).to redirect_to(root_path)
+      expect(VacancySubmission.with_deleted.count).to eq(0)
     end
 
     it 'cannot discard a draft they made while they could' do

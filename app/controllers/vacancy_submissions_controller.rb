@@ -48,10 +48,10 @@ class VacancySubmissionsController < ApplicationController
   }.freeze
 
   before_action :authenticate_user!
-  before_action :require_can_view_opportunities!, only: [:index, :new, :create]
-  before_action :require_can_submit_or_review_vacancies!, only: [:show, :destroy]
+  before_action :require_can_view_some_vacancy_submissions!, only: [:index, :show]
+  before_action :require_can_submit_or_review_vacancies!, only: [:destroy]
   before_action :require_can_review_vacancies!, only: [:approve, :return_submission, :archive, :restore]
-  before_action :require_can_add_vacancies!, only: [:resubmit, :edit, :update]
+  before_action :require_can_add_vacancies!, only: [:new, :create, :resubmit, :edit, :update]
   before_action :load_submission, only: [:edit, :update, :approve, :return_submission, :resubmit, :archive, :restore, :destroy]
   # Not rescue_from or a redirect in a before_action: both skip the after_action that logs the
   # refused request.
@@ -83,8 +83,6 @@ class VacancySubmissionsController < ApplicationController
 
   def create
     saving_draft = params[:commit] == SAVE_DRAFT
-    return not_authorized! if saving_draft && !can_add_vacancies?
-
     choices = program_choices
     program = choices.find_program(submission_params[:program_id])
     sub_program = program && choices.find_sub_program(submission_params[:sub_program_id], program: program)
@@ -154,7 +152,7 @@ class VacancySubmissionsController < ApplicationController
     return head :not_found unless config
 
     stored = params[:vacancy_submission_id].present?
-    return not_authorized! unless stored ? can_add_vacancies? || can_review_vacancies? : can_view_opportunities?
+    return not_authorized! unless can_add_vacancies? || (stored && can_review_vacancies?)
 
     vacancy_submission = if stored
       visible_submissions.find(params[:vacancy_submission_id])
@@ -257,7 +255,7 @@ class VacancySubmissionsController < ApplicationController
   end
 
   def redirect_after_removal(notice)
-    redirect_to (can_view_opportunities? ? vacancy_submissions_path : root_path), notice: notice
+    redirect_to vacancy_submissions_path, notice: notice
   end
 
   def create_draft(draft_data)
@@ -309,6 +307,10 @@ class VacancySubmissionsController < ApplicationController
   # Not memoized: the lists depend on the program and sub-program the submission holds when built.
   def program_choices(submission = nil)
     VacancySubmissions::ProgramChoices.new(user: current_user, submission: submission)
+  end
+
+  def require_can_view_some_vacancy_submissions!
+    not_authorized! unless current_user.can_view_some_vacancy_submissions?
   end
 
   def require_can_submit_or_review_vacancies!
