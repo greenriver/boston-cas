@@ -9,7 +9,9 @@
 module VacancySubmissions
   # Resolves recipients and enqueues the vacancy-submission workflow emails.
   # Called from the controller after a transition commits so mail is never
-  # enqueued inside the transaction that performs the state change.
+  # enqueued inside the transaction that performs the state change. The change is
+  # already saved, so a failure here is reported and not raised: callers must not
+  # tell the user that nothing was saved.
   #
   # actor is whoever took the action, and gets no email about it. Nobody gets two emails for one
   # event: the reviewer or submitter email replaces the Development Officer one.
@@ -20,32 +22,41 @@ module VacancySubmissions
     end
 
     def notify_submitted!
-      notify_review_queue(:submitted_for_review, :development_officer_submitted)
+      reporting_failure(:submitted) { notify_review_queue(:submitted_for_review, :development_officer_submitted) }
     end
 
     def notify_resubmitted!
-      notify_review_queue(:resubmitted_for_review, :development_officer_resubmitted)
+      reporting_failure(:resubmitted) { notify_review_queue(:resubmitted_for_review, :development_officer_resubmitted) }
     end
 
     def notify_changes_requested!
-      notify_submitter_and_officers(:changes_requested, :development_officer_changes_requested)
+      reporting_failure(:changes_requested) { notify_submitter_and_officers(:changes_requested, :development_officer_changes_requested) }
     end
 
     def notify_approved!
-      notify_submitter_and_officers(:approved, :development_officer_approved)
+      reporting_failure(:approved) { notify_submitter_and_officers(:approved, :development_officer_approved) }
     end
 
     # The archive note is passed to the mailer, which reads the reason from it.
     def notify_archived!(note:)
-      deliver(:archived, submitters, note)
+      reporting_failure(:archived) { deliver(:archived, submitters, note) }
     end
 
     # The status label is passed now, so a later status change does not reword the email.
     def notify_restored!
-      deliver(:restored, submitters, @vacancy_submission.status_display)
+      reporting_failure(:restored) { deliver(:restored, submitters, @vacancy_submission.status_display) }
     end
 
     private
+
+    # Exception messages can hold names or addresses, so only the class is logged here and for
+    # each recipient.
+    def reporting_failure(event)
+      yield
+    rescue StandardError => e
+      Rails.logger.error("VacancySubmission ##{@vacancy_submission.id} #{event} emails failed: #{e.class}")
+      Sentry.capture_exception(e)
+    end
 
     def notify_review_queue(reviewer_email, officer_email)
       officers = development_officers
@@ -89,7 +100,6 @@ module VacancySubmissions
         warn_without_contact(user)
         VacancySubmissionsMailer.public_send(email, @vacancy_submission, user, *arguments).deliver_later
       rescue StandardError => e
-        # The exception message can hold names or addresses, so only its class is logged.
         Rails.logger.error("VacancySubmission ##{@vacancy_submission.id} #{email} email for user ##{user.id} failed: #{e.class}")
         Sentry.capture_exception(e)
       end

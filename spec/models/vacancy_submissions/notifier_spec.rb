@@ -261,28 +261,86 @@ RSpec.describe VacancySubmissions::Notifier do
   end
 
   describe 'a recipient whose email cannot be queued' do
-    it 'queues the others, and logs and reports the failure without its message' do
-      calls = 0
+    it 'queues the other reviewer and the officer, and logs and reports the failure without its message' do
       failed_id = nil
       error = RuntimeError.new('private@example.com')
-      [:approved, :development_officer_approved].each do |action|
-        allow(VacancySubmissionsMailer).to receive(action).and_wrap_original do |original, record, user|
-          if (calls += 1) == 1
-            failed_id = user.id
-            raise error
-          end
-          original.call(record, user)
+      allow(VacancySubmissionsMailer).to receive(:submitted_for_review).and_wrap_original do |original, record, user|
+        unless failed_id
+          failed_id = user.id
+          raise error
         end
+        original.call(record, user)
       end
       errors = []
       allow(Rails.logger).to receive(:error) { |message| errors << message }
       expect(Sentry).to receive(:capture_exception).with(error)
 
-      notifier.notify_approved!
+      notifier.notify_submitted!
 
-      expect(queued.map(&:last)).to contain_exactly(*([submitter, reviewer_do, development_officer].map(&:id) - [failed_id]))
-      expect(errors).to contain_exactly(a_string_including("##{submission.id} ", 'approved', "user ##{failed_id} ", 'RuntimeError'))
+      expect([reviewer.id, reviewer_do.id]).to include(failed_id)
+      expect(queued.map(&:last)).to contain_exactly(*([reviewer, reviewer_do, development_officer].map(&:id) - [failed_id]))
+      expect(errors).to contain_exactly(a_string_including("##{submission.id} ", 'submitted_for_review', "user ##{failed_id} ", 'RuntimeError'))
       expect(errors.first).not_to include('private@example.com')
+    end
+  end
+
+  describe 'when the recipients cannot be looked up' do
+    let(:error) { RuntimeError.new('private@example.com') }
+    let(:errors) { [] }
+
+    before do
+      allow(Rails.logger).to receive(:error) { |message| errors << message }
+    end
+
+    def expect_reported(event)
+      expect(Sentry).to have_received(:capture_exception).once.with(error)
+      expect(errors).to contain_exactly(a_string_including("##{submission.id} ", " #{event} ", 'RuntimeError'))
+      expect(errors.first).not_to include('private@example.com')
+    end
+
+    [:submitted, :resubmitted].each do |event|
+      it "reports the failure without raising when #{event}" do
+        allow(SubProgramContact).to receive(:development_officers).and_raise(error)
+        allow(Sentry).to receive(:capture_exception)
+
+        expect { notifier.public_send("notify_#{event}!") }.not_to raise_error
+
+        expect(queued).to be_empty
+        expect_reported(event)
+      end
+    end
+
+    [:changes_requested, :approved].each do |event|
+      it "queues the submitter email and reports the failure without raising when #{event}" do
+        allow(SubProgramContact).to receive(:development_officers).and_raise(error)
+        allow(Sentry).to receive(:capture_exception)
+
+        expect { notifier.public_send("notify_#{event}!") }.not_to raise_error
+
+        expect(queued).to contain_exactly(email(event, submitter))
+        expect_reported(event)
+      end
+    end
+
+    it 'reports the failure without raising when archived' do
+      note = submission.archive!(user: bystander)
+      allow(submission).to receive(:user).and_raise(error)
+      allow(Sentry).to receive(:capture_exception)
+
+      expect { notifier.notify_archived!(note: note) }.not_to raise_error
+
+      expect(queued).to be_empty
+      expect_reported(:archived)
+    end
+
+    it 'reports the failure without raising when restored' do
+      allow(submission).to receive(:user).and_raise(error)
+      allow(Sentry).to receive(:capture_exception)
+
+      expect { notifier.notify_restored! }.not_to raise_error
+
+      expect(queued).to be_empty
+      expect_reported(:restored)
     end
   end
 end

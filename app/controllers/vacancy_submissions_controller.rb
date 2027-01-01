@@ -168,7 +168,7 @@ class VacancySubmissionsController < ApplicationController
 
   def approve
     @submission.approve!(user: current_user, seen_version: params[:seen_version])
-    notify_approved
+    notifier(@submission).notify_approved!
     redirect_to vacancy_submission_path(@submission), notice: 'Submission approved.'
   rescue VacancySubmission::InvalidTransition
     # Ahead of rescue StandardError, which would report an unexpected error.
@@ -236,14 +236,6 @@ class VacancySubmissionsController < ApplicationController
   # During impersonation the actor is the administrator, so the impersonated user is still emailed.
   def notifier(submission)
     VacancySubmissions::Notifier.new(submission, actor: true_user)
-  end
-
-  # The approval has committed, so a failure here must not be reported as a failed approval.
-  def notify_approved
-    notifier(@submission).notify_approved!
-  rescue StandardError => e
-    Rails.logger.error("VacancySubmission ##{@submission.id} approval emails failed: #{e.class}")
-    Sentry.capture_exception(e)
   end
 
   def refuse_invalid_transition

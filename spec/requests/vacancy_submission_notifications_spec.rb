@@ -53,10 +53,8 @@ RSpec.describe 'Vacancy submission emails from review actions', type: :request d
     end
 
     it 'keeps the approval and reports it when the emails fail' do
-      notifier = instance_double(VacancySubmissions::Notifier)
-      allow(VacancySubmissions::Notifier).to receive(:new).and_return(notifier)
       error = RuntimeError.new('private@example.com')
-      allow(notifier).to receive(:notify_approved!).and_raise(error)
+      allow(SubProgramContact).to receive(:development_officers).and_raise(error)
       errors = []
       allow(Rails.logger).to receive(:error) { |message| errors << message }
       expect(Sentry).to receive(:capture_exception).with(error)
@@ -78,6 +76,22 @@ RSpec.describe 'Vacancy submission emails from review actions', type: :request d
 
       expect(queued).to be_empty
     end
+  end
+
+  it 'keeps a submitted vacancy and reports it created when the reviewers cannot be looked up' do
+    creator = user_with(can_add_vacancies: true, can_view_programs: true)
+    unit = { uid: 'u1', building_id: sub_program.building_id.to_s, unit_number: '1A', date_ready: Date.current.iso8601, age_limit: 'N/A', bedrooms: 'One bedroom' }
+    allow(User).to receive(:vacancy_reviewers).and_raise(RuntimeError)
+    sign_in creator
+
+    post vacancy_submissions_path, params: {
+      commit: 'Submit Vacancy',
+      vacancy_submission: { program_id: program.id, sub_program_id: sub_program.id, units: { '0' => unit } },
+    }
+
+    expect(response).to redirect_to(vacancy_submissions_path)
+    expect(flash[:notice]).to eq('Vacancy submission created.')
+    expect(VacancySubmission.where(user: creator).pluck(:status)).to eq(['awaiting_approval'])
   end
 
   # The person acting is the signed-in admin, not the user they impersonate.
