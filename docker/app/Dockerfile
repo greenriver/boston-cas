@@ -143,10 +143,12 @@ WORKDIR /app
 # net-imap is a bundled gem baked into the Ruby install; the app loads the Gemfile.lock version
 # instead, so the bundled copy (whatever version this Ruby ships) is removed to keep Trivy from
 # flagging it.
+# debug (CVE-2026-162279, CVE-2026-162280) is also bundled with Ruby. It is not in Gemfile.lock, so it is removed.
 RUN gem update --system \
   && gem update rexml rack erb net-imap resolv \
   && gem cleanup rexml rack erb net-imap resolv \
   && gem uninstall -i /usr/local/lib/ruby/gems/4.0.0 net-imap --all --executables \
+  && gem uninstall -i /usr/local/lib/ruby/gems/4.0.0 debug --all --executables \
   && find /usr/local/lib/ruby/gems -path "*/specifications/default/erb-*.gemspec" -delete \
   && find /usr/local/lib/ruby/gems -path "*/specifications/default/net-imap-*.gemspec" -delete \
   && find /usr/local/lib/ruby/gems -path "*/specifications/default/resolv-*.gemspec" -delete \
