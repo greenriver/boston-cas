@@ -83,9 +83,7 @@ module VacancySubmissionsHelper
   end
 
   def vacancy_age_limit_rules_by_type
-    @vacancy_age_limit_rules_by_type ||= begin
-      Rule.where(type: VacancySubmission::ALL_AGE_LIMIT_OPTIONS.values.flatten.map { |age_rule| age_rule[:rule_class].name }).index_by(&:type)
-    end
+    @vacancy_age_limit_rules_by_type ||= Rule.where(type: VacancySubmission::ALL_AGE_LIMIT_OPTIONS.values.flatten.map { |age_rule| age_rule[:rule_class].name }).index_by(&:type)
   end
 
   # An empty list means no restriction on either side.
