@@ -1793,10 +1793,7 @@ RSpec.describe VacancySubmission, type: :model do
         context 'age_limit' do
           let!(:age_greater_than_eightteen_rule) { create(:eighteen_plus) }
           let!(:age_greater_than_twenty_five_rule) { create(:twenty_five_plus) }
-          let!(:age_greater_than_sixty_two_rule) { create(:age_greater_than_sixty_two) }
-
-          # Approval looks a rule up by type, so a hand-added rule overlaps it only as the one rule of its type.
-          before { Rule.where(type: 'Rules::AgeGreaterThanSixtyTwo').where.not(id: age_greater_than_sixty_two_rule.id).destroy_all }
+          let(:age_greater_than_sixty_two_rule) { Rules::AgeGreaterThanSixtyTwo.sole }
 
           def age_unit(age_limit, **attributes)
             { **unit_details, 'building_id' => building.id, 'unit_number' => '1A', 'age_limit' => age_limit, **attributes.stringify_keys }
