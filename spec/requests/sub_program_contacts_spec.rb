@@ -48,6 +48,19 @@ RSpec.describe 'Sub-program default contacts', type: :request do
     { shelter_agency: [stored_shelter], housing_subsidy_admin: [stored_hsa], do: [stored_do] }
   end
 
+  it 'redirects to the edit page with a notice and saves the posted contacts without a remote request' do
+    sign_in contact_editor
+    params = { shelter_agency_contact_ids: [stored_shelter.id.to_s], housing_subsidy_admin_contact_ids: [stored_hsa.id.to_s], do_contact_ids: [new_contact.id.to_s] }
+
+    patch program_sub_program_contacts_path(program.id, sub_program), params: { program_contacts: params }
+
+    expect(response).to redirect_to(edit_program_sub_program_contacts_path(program, sub_program))
+    expect(flash[:notice]).to eq('Contacts updated')
+    expect(rows(:do)).to contain_exactly(new_contact.id)
+    expect(rows(:shelter_agency)).to contain_exactly(stored_shelter.id)
+    expect(rows(:housing_subsidy_admin)).to contain_exactly(stored_hsa.id)
+  end
+
   describe 'setting Development Officer contacts' do
     let(:submission) { create(:vacancy_submission, the_program: program, the_sub_program: sub_program) }
 
@@ -82,6 +95,14 @@ RSpec.describe 'Sub-program default contacts', type: :request do
       save_contacts(all_stored.merge(do: [new_contact, Contact.new(id: unused_id)]))
 
       expect(response).to have_http_status(:ok)
+      expect(rows(:do)).to contain_exactly(new_contact.id)
+    end
+
+    it 'adds one row for a contact id posted twice' do
+      sign_in contact_editor
+
+      save_contacts(all_stored.merge(do: [new_contact, new_contact]))
+
       expect(rows(:do)).to contain_exactly(new_contact.id)
     end
 
