@@ -59,9 +59,10 @@ RSpec.describe 'Contact email follows the user email', type: :request do
   end
 
   it "moves each of the user's contacts that had the old address" do
-    second = create(:contact, user: user, email: 'Before@GreenRiver.com')
-    someone_else = create(:user, contact: create(:contact, email: 'elsewhere@greenriver.com'))
-    unrelated = create(:contact, user: someone_else, email: 'before@greenriver.com')
+    second = create(:contact, user: user)
+    second.update_columns(email: 'Before@GreenRiver.com')
+    unrelated = create(:user).contact
+    unrelated.update_columns(email: 'before@greenriver.com')
 
     change_email('after@greenriver.com')
     confirm_email
@@ -102,7 +103,9 @@ RSpec.describe 'Contact email follows the user email', type: :request do
   end
 
   describe "when another user's contact holds the new address" do
-    let(:other) { create(:user, email: 'other@greenriver.com', contact: create(:contact, email: 'after@greenriver.com')) }
+    let(:other) do
+      create(:user, email: 'other@greenriver.com').tap { |u| u.contact.update_columns(email: 'after@greenriver.com') }
+    end
 
     it 'gives that contact its own login address, so each person gets only their own mail' do
       other
@@ -144,20 +147,27 @@ RSpec.describe 'Contact email follows the user email', type: :request do
   describe 'when an administrator changes the email on the user form' do
     let(:admin) { create(:user).tap { |u| u.roles << create(:role, can_edit_users: true) } }
 
-    it "corrects another user's contact holding the typed address only once the user confirms it" do
-      other = create(:user, email: 'other@greenriver.com', contact: create(:contact, email: 'after@greenriver.com'))
+    it "moves the contact, and corrects another user's contact holding the address, only once the user confirms it" do
+      other = create(:user, email: 'other@greenriver.com')
+      other.contact.update_columns(email: 'after@greenriver.com')
       sign_in admin
 
       patch admin_user_path(user), params: {
         user: {
           agency_id: user.agency_id,
-          contact_attributes: { id: user.contact.id, first_name: 'Ann', last_name: 'Vited', email: 'after@greenriver.com' },
+          email: 'after@greenriver.com',
+          contact_attributes: { first_name: 'Ann', last_name: 'Vited' },
         },
       }
 
       expect(user.reload.unconfirmed_email).to eq('after@greenriver.com')
-      expect(user.contact.reload.email).to eq('after@greenriver.com')
+      expect(user.contact.reload).to have_attributes(email: 'before@greenriver.com', first_name: 'Ann')
       expect(other.contact.reload.email).to eq('after@greenriver.com')
+
+      get edit_admin_user_path(user)
+      expect(response.body).to include('Waiting for the user to confirm a change to after@greenriver.com')
+      email_box = Nokogiri::HTML(response.body).at_css('input[name="user[email]"]')
+      expect(email_box['value']).to eq('before@greenriver.com')
 
       sign_in user
       confirm_email

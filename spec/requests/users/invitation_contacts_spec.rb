@@ -32,7 +32,8 @@ RSpec.describe 'Contact linked to an invited user', type: :request do
 
   describe "with the email of another user's contact" do
     let(:officer) do
-      create(:user, contact: create(:contact, email: email)).tap do |u|
+      create(:user).tap do |u|
+        u.contact.update_columns(email: email)
         u.roles << create(:role, can_view_assigned_vacancy_submissions: true)
       end
     end
@@ -70,7 +71,8 @@ RSpec.describe 'Contact linked to an invited user', type: :request do
   end
 
   it "gives another user's contact its own login address, so each person gets only their own mail" do
-    other = create(:user, email: 'other@greenriver.com', contact: create(:contact, email: 'Shared@GreenRiver.com'))
+    other = create(:user, email: 'other@greenriver.com')
+    other.contact.update_columns(email: 'Shared@GreenRiver.com')
 
     invitee = invite(email)
 

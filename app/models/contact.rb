@@ -36,6 +36,10 @@ class Contact < ApplicationRecord
 
   validates_presence_of :first_name, :last_name, :email
 
+  # Repeated before saving because saves that skip validations also skip the first callback.
+  before_validation :copy_login_email
+  before_save :copy_login_email
+
   scope :active_contacts, -> do
     # The list of contacts associated with an active login user
     # If non-user contacts should be available, use an outer join?
@@ -45,6 +49,12 @@ class Contact < ApplicationRecord
   # Contacts that can be linked to an account with this email.
   def self.unlinked_with_email(email)
     where(user_id: nil).where('LOWER(email) = ?', email.to_s.downcase).order(:id)
+  end
+
+  # The stored login, so a change the user has not confirmed does not move their mail.
+  private def copy_login_email
+    login = user&.email_in_database
+    self.email = login if login.present?
   end
 
   def full_name

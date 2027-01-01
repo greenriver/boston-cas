@@ -72,7 +72,6 @@ class User < ApplicationRecord
     super
     self.first_name = contact.first_name
     self.last_name = contact.last_name
-    self.email = contact.email
   end
 
   def self.non_admin

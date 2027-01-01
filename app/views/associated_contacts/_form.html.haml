@@ -7,7 +7,8 @@
       = contact_fields.input :first_name, disabled: disabled, hint: hint
       = contact_fields.input :last_name, disabled: disabled
       = contact_fields.input :role, disabled: disabled
-      = contact_fields.input :email, as: :email, disabled: disabled
+      - linked = contact_fields.object.user.present?
+      = contact_fields.input :email, as: :email, disabled: disabled || linked, hint: (linked ? 'This is the email the user signs in with. Change it on their user account.' : nil)
       = contact_fields.input :phone, disabled: disabled
       = contact_fields.input :cell_phone, disabled: disabled
 
