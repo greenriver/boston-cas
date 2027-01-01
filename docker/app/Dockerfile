@@ -198,7 +198,7 @@ RUN bundle config without development test doc \
   && find /bundle -name "*.c" -exec rm {} \;
 
 COPY --chown=app-user:${GROUP_ID} package.json yarn.lock ./
-RUN yarn install --frozen-lockfile \
+RUN NODE_ENV=production yarn install --frozen-lockfile \
   && yarn cache clean
 
 COPY --chown=app-user:${GROUP_ID} . ./
@@ -212,7 +212,9 @@ RUN rm -rf tmp/* \
   && mkdir -p tmp/pids locale var \
   && mkdir -p app/assets/stylesheets/theme/styles \
   && touch app/assets/stylesheets/theme/styles/_variables.scss \
-  && RAILS_ENV=production ./bin/rake assets:precompile \
+  && NODE_ENV=production RAILS_ENV=production ./bin/rake assets:precompile \
+  && { test ! -e node_modules/vitest && test ! -e node_modules/yarn-deduplicate \
+    || { echo 'Dev packages are installed in the production image' >&2; false; }; } \
   && rm -rf tmp/* \
   && mkdir tmp/pids
 

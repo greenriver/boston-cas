@@ -1245,12 +1245,39 @@ RSpec.describe VacancySubmissionsController, type: :controller do
     context 'when the edit form re-renders with a unit error' do
       render_views
 
-      it 'gives the form each unit error with its unit and field' do
-        params = update_params.deep_merge(
+      let(:params_with_invalid_link) do
+        update_params.deep_merge(
           vacancy_submission: { units: { '0' => { media_links: { '0' => { url: 'ftp://example.com/bath.jpg', label: 'Bath' } } } } },
         )
+      end
 
-        patch :update, params: params
+      it 'connects the form, selects and section containers to the vacancy submission form controller' do
+        patch :update, params: params_with_invalid_link
+
+        form = Nokogiri::HTML(response.body).at_css("form[data-controller='vacancy-submission-form']")
+        value = ->(name) { form["data-vacancy-submission-form-#{name}-value"] }
+        expect(JSON.parse(value.call('programs')).map { |data| [data['id'], data['sub_programs'].pluck('id')] }).to eq([[program.id, [sub_program.id]]])
+        expect(value.call('initial-program')).to eq(program.id.to_s)
+        expect(value.call('initial-sub-program')).to eq(sub_program.id.to_s)
+        expect(value.call('vacancy-submission-id')).to eq(submission.id.to_s)
+        expect(form.css('[data-vacancy-submission-form-target]').map { |element| element['data-vacancy-submission-form-target'] }).to contain_exactly(
+          'programSelect', 'subProgramSelect', 'routeContainer', 'requirementsContainer', 'documentsContainer', 'vacancyContainer'
+        )
+      end
+
+      it 'forwards the posted unit details instead of the stored ones' do
+        patch :update, params: params_with_invalid_link
+
+        container = Nokogiri::HTML(response.body).at_css("[data-vacancy-submission-form-target='vacancyContainer']")
+        units = JSON.parse(container['data-forward-params'])['units']
+        expect(units.map { |unit| [unit['unit_number'], unit['media_links']] }).to eq(
+          [['2B', [{ 'url' => 'ftp://example.com/bath.jpg', 'label' => 'Bath' }]]],
+        )
+        expect(submission.reload.draft_data['units'].pluck('unit_number')).not_to include('2B')
+      end
+
+      it 'gives the form each unit error with its unit and field' do
+        patch :update, params: params_with_invalid_link
 
         container = Nokogiri::HTML(response.body).at_css('[data-field-errors]')
         expect(JSON.parse(container['data-field-errors'])).to contain_exactly(

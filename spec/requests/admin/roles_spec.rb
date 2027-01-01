@@ -17,6 +17,46 @@ RSpec.describe 'Admin::Roles', type: :request do
     sign_in admin
   end
 
+  describe 'GET admin_roles' do
+    let!(:role) { create(:role, name: 'Case Manager', can_view_reports: true, can_view_buildings: false) }
+    let(:form) do
+      get admin_roles_path
+      Nokogiri::HTML(response.body).at_css("[data-controller='role-manager'] form")
+    end
+
+    def action_on(selector)
+      form.at_css(selector)['data-action']
+    end
+
+    it 'connects the form, search box and role toggles to the role manager' do
+      expect(form['action']).to eq(batch_update_admin_roles_path)
+      expect(form['data-action']).to eq('submit->role-manager#disableUnchangedFields')
+      expect(action_on("[data-role-manager-target='searchInput']").split).to contain_exactly(
+        'keyup->role-manager#searchPermissions', 'keydown.enter->role-manager#preventSubmit'
+      )
+      expect(action_on("[data-role-manager-target='roleToggle'][data-role-manager-role-value='#{role.id}']")).to eq('change->role-manager#toggleColumn')
+      expect(form.css("[data-role-manager-target='changeCount']").size).to eq(2)
+      expect(form.css("[data-role-manager-target='changeButton'] input[type='submit']").size).to eq(2)
+    end
+
+    it "renders each permission in its role's column with an unchecked fallback and a change handler" do
+      column = form.at_css("[data-role-manager-target='roleColumn'][data-role-manager-role-value='#{role.id}']")
+
+      { can_view_reports: 'checked', can_view_buildings: nil }.each do |permission, checked|
+        fallback, checkbox = column.css("input[name='role[#{role.id}][#{permission}]']").to_a
+        expect([fallback['type'], fallback['value']]).to eq(['hidden', '0'])
+        expect([checkbox['type'], checkbox['value'], checkbox['checked']]).to eq(['checkbox', '1', checked])
+        expect(checkbox['data-role-manager-target']).to eq('individualPermission')
+        expect(checkbox['data-action']).to eq('role-manager#updateState')
+
+        row = checkbox.ancestors('.form-check').first
+        expect(row.at_css('label').text).to eq(permission.to_s.humanize)
+        expect(row.css('.input-status').size).to eq(1)
+        expect(row.ancestors("[data-role-manager-target='subCategoryWrapper']").size).to eq(1)
+      end
+    end
+  end
+
   describe 'PATCH batch_update_admin_roles' do
     let!(:role) { create(:role, name: 'Changed', can_view_reports: false, can_view_buildings: true) }
     let!(:untouched_role) { create(:role, name: 'Untouched', can_view_reports: false, can_view_buildings: true) }

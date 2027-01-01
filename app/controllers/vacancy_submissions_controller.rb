@@ -315,6 +315,12 @@ class VacancySubmissionsController < ApplicationController
     not_authorized! unless can_add_vacancies? || can_review_vacancies?
   end
 
+  def not_authorized!
+    return head(:forbidden) if request.xhr?
+
+    super
+  end
+
   def submission_params
     params.require(:vacancy_submission).permit(
       :program_id, :sub_program_id, :notes, :units_posted, :required_documents_posted,

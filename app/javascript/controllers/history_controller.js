@@ -118,7 +118,7 @@ export default class extends Controller {
           const newCard = doc.querySelector('.jHistoryCount')
           const oldEventCount = this.element.dataset.historyEvents
           const newEventCount = newCard?.dataset?.historyEvents
-          if (newEventCount !== oldEventCount) {
+          if (newCard && newEventCount !== oldEventCount) {
             const state = this.captureState()
             const wrapper = this.element.closest('.jDynamicHistory')
             if (wrapper && typeof jQuery !== 'undefined') {
