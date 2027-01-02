@@ -18,11 +18,12 @@
         - unless hide_inherited
           .mb-6= render 'requirement_manager/inherited_rules', inheritee: form.object
         - if can_assign_requirements?
+          -# Row numbers must have no gaps: requirements_controller.js numbers new rows from the count of rows shown.
+          - editable_requirements = requirements.select { |r| all_rules_by_id.key?(r.rule_id) }
           %fieldset{data: { controller: 'requirements' }}
             %div{data: { 'requirements-target': 'list' }}
-              - requirements.each_with_index do |req, req_i|
+              - editable_requirements.each_with_index do |req, req_i|
                 - rule = all_rules_by_id[req.rule_id]
-                - next unless rule
                 - rule_name = on_unit ? (rule.alternate_name.presence || rule.name_with_verb) : rule.name_with_verb
                 .mb-2{data: { 'req-entry': '' }}
                   %input{type: 'hidden', name: "#{base_name}[requirements_attributes][#{req_i}][id]", value: req.id}
@@ -60,7 +61,7 @@
                         %input.form-control{ type: 'text', name: "#{base_name}[requirements_attributes][#{req_i}][variable]", value: req.variable, placeholder: 'Value', class: ('is-invalid' if variable_errors.any?), data: { 'req-variable': '' }}
                       - if variable_errors.any?
                         .invalid-feedback.d-block= variable_errors.first
-              - removed_requirements.each.with_index(requirements.size) do |req, req_i|
+              - removed_requirements.each.with_index(editable_requirements.size) do |req, req_i|
                 %div{hidden: true, data: { 'req-entry': '' }}
                   %input{type: 'hidden', name: "#{base_name}[requirements_attributes][#{req_i}][id]", value: req.id}
                   %input{type: 'hidden', name: "#{base_name}[requirements_attributes][#{req_i}][_destroy]", value: '1'}

@@ -138,6 +138,28 @@ RSpec.describe 'Requirement manager rules card', type: :request do
         expect(requirement_owner.reload.name).to eq('New Name')
         expect(Requirement.where(requirer: requirement_owner).ids).to contain_exactly(kept.id)
       end
+
+      # New rows are numbered from the count of rows on the page, as requirements_controller.js does.
+      it 'saves an added rule when the record also has a requirement whose rule was deleted' do
+        deleted_rule = create(:homeless)
+        orphan = requirement_owner.requirements.create!(rule: deleted_rule, positive: true, created_at: 1.day.ago)
+        deleted_rule.destroy
+        added_rule = create(:female)
+        get edit_building_path(requirement_owner)
+        rules = posted_rules
+        rules.values.find { |attributes| attributes['id'] == removed.id.to_s }['_destroy'] = '1'
+        save_building('', rules)
+
+        next_index = rules_card.css("[data-requirements-target='list'] > [data-req-entry]").size.to_s
+        added = { next_index => { 'rule_id' => added_rule.id.to_s, 'positive' => 'true' } }
+        save_building('New Name', posted_rules.deep_merge(added))
+
+        expect(Requirement.where(requirer: requirement_owner).pluck(:id, :rule_id)).to contain_exactly(
+          [orphan.id, deleted_rule.id],
+          [kept.id, rule.id],
+          [be_an(Integer), added_rule.id],
+        )
+      end
     end
   end
 
