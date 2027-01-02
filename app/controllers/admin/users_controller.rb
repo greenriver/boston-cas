@@ -97,7 +97,7 @@ module Admin
     def update
       if adding_admin?
         unless current_user.valid_password?(confirmation_params[:confirmation_password])
-          flash[:error] = 'User not updated. Incorrect password'
+          flash.now[:error] = 'User not updated. Incorrect password'
           @user.build_contact unless @user.contact
           render :confirm
           return
@@ -107,7 +107,7 @@ module Admin
       if save_user
         redirect_to({ action: :index }, notice: 'User updated')
       else
-        flash[:error] = 'Please review the form problems below'
+        flash.now[:error] = 'Please review the form problems below'
         render :edit
       end
     end

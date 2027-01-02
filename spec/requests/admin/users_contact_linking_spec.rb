@@ -220,6 +220,16 @@ RSpec.describe 'Linking a contact from the admin user form', type: :request do
     end
   end
 
+  it 'shows the form problems message on the redrawn form only' do
+    submit({ first_name: '', last_name: 'Vited' })
+    expect(response.body).to include('Please review the form problems below')
+
+    get admin_users_path
+
+    expect(response).to have_http_status(:ok)
+    expect(response.body).not_to include('Please review the form problems below')
+  end
+
   describe 'granting an administrative role, which asks for a password first' do
     let(:admin_role) { create(:role, can_edit_users: true) }
 
@@ -274,6 +284,17 @@ RSpec.describe 'Linking a contact from the admin user form', type: :request do
       expect(response.body).not_to include('rejected-password')
       password_inputs = Nokogiri::HTML(response.body).css('input[name="user[confirmation_password]"]')
       expect(password_inputs.map { |input| input['type'] }).to eq(['password'])
+    end
+
+    it 'shows the incorrect password message on the redrawn page only' do
+      submit({ first_name: 'Ann', last_name: 'Vited' }, role_ids: ['', admin_role.id.to_s])
+      confirm_with_password('wrong')
+      expect(response.body).to include('Incorrect password')
+
+      get admin_users_path
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include('Incorrect password')
     end
 
     describe 'with changes to client access rules in the same save' do

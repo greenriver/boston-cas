@@ -275,5 +275,16 @@ RSpec.describe 'Contact linked to an invited user', type: :request do
       password_inputs = Nokogiri::HTML(response.body).css('input[name="user[confirmation_password]"]')
       expect(password_inputs.map { |input| input['type'] }).to eq(['password'])
     end
+
+    it 'shows the incorrect password message on the redrawn page only' do
+      request_invitation
+      confirm_with_password('wrong')
+      expect(response.body).to include('Incorrect password')
+
+      get admin_users_path
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include('Incorrect password')
+    end
   end
 end
