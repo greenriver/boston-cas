@@ -259,9 +259,7 @@ RSpec.describe 'Linking a contact from the admin user form', type: :request do
 
     it 'keeps the typed contact when a wrong password is corrected' do
       submit({ first_name: 'Ann', last_name: 'Vited' }, role_ids: ['', admin_role.id.to_s])
-      fields = user_form_fields
-      fields['user']['confirmation_password'] = 'wrong'
-      post admin_user_path(user), params: fields
+      confirm_with_password('wrong')
 
       confirm_with_password
 
@@ -284,6 +282,8 @@ RSpec.describe 'Linking a contact from the admin user form', type: :request do
       let(:female) { create(:female) }
       let!(:edited) { user.requirements.create!(rule: bedrooms, positive: true, variable: '1') }
       let!(:removed) { user.requirements.create!(rule: veteran, positive: true) }
+
+      let(:rule_notice) { 'Any changes you made to the client access rules will be saved at the same time.' }
 
       def rules_of(owner)
         owner.requirements.reload.map { |requirement| [requirement.id, requirement.rule_id, requirement.positive, requirement.variable] }
@@ -308,6 +308,7 @@ RSpec.describe 'Linking a contact from the admin user form', type: :request do
           before_changes = rules_of(user)
 
           submit_rules(all_rule_changes)
+          expect(response.body).to include(rule_notice)
           confirm_with_password('wrong')
           expect(rules_of(user)).to match_array(before_changes)
 
@@ -317,6 +318,13 @@ RSpec.describe 'Linking a contact from the admin user form', type: :request do
             [be_an(Integer), female.id, true, nil],
           )
           expect(user.reload.roles).to contain_exactly(admin_role)
+        end
+
+        it 'does not mention rules when none were posted' do
+          submit({ first_name: 'Ann', last_name: 'Vited' }, role_ids: ['', admin_role.id.to_s])
+
+          expect(response.body).to include('enter your password below')
+          expect(response.body).not_to include(rule_notice)
         end
 
         it 'changes nothing when a posted rule belongs to another user' do
@@ -338,7 +346,10 @@ RSpec.describe 'Linking a contact from the admin user form', type: :request do
         before_changes = rules_of(user)
 
         submit_rules(all_rule_changes)
-        confirm_with_password
+        expect(response.body).not_to include(rule_notice)
+        fields = user_form_fields
+        fields['user'].merge!('confirmation_password' => password, 'requirements_attributes' => all_rule_changes)
+        post admin_user_path(user), params: fields
 
         expect(user.reload.roles).to contain_exactly(admin_role)
         expect(rules_of(user)).to match_array(before_changes)

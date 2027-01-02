@@ -8,6 +8,8 @@
     = @admin_role_name
     to this account, you are granting the user administrative privileges. To confirm this change, please
     enter your password below.
+  - if can_assign_requirements? && request.POST[:user].key?(:requirements_attributes)
+    %p Any changes you made to the client access rules will be saved at the same time.
 
   = simple_form_for [:admin, @user] do |f|
     = f.error_notification
