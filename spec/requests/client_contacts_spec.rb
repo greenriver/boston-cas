@@ -168,7 +168,34 @@ RSpec.describe 'Client default contacts', type: :request do
 
       save_contacts(shelter_agency: [existing_contact.id, removed_contact.id])
 
-      expect(rows.map(&:last)).to contain_exactly(existing_contact.id, removed_contact.id)
+      expect(rows).to contain_exactly([existing_join.id, existing_contact.id], [removed_join.id, removed_contact.id])
+    end
+
+    it 'removes one type from a row that holds two' do
+      removed_join.update!(hsp: true)
+
+      save_contacts(shelter_agency: [existing_contact.id, removed_contact.id])
+
+      expect(client.reload.shelter_agency_contacts).to contain_exactly(existing_contact, removed_contact)
+      expect(client.hsp_contacts).to be_empty
+    end
+
+    it 'saves the contacts of every type' do
+      ids = ClientContact.contact_types.index_with { [create(:contact).id] }
+
+      save_contacts(ids)
+
+      stored = ids.to_h { |type, _| [type, ClientContact.where(client_id: client.id, type => true).pluck(:contact_id)] }
+      expect(stored).to eq(ids)
+    end
+
+    it 'removes nothing when adding a contact fails' do
+      allow_any_instance_of(ClientContact).to receive(:save!).and_raise(ActiveRecord::RecordNotSaved)
+
+      save_contacts(shelter_agency: [existing_contact.id, added_contact.id])
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(rows).to contain_exactly([existing_join.id, existing_contact.id], [removed_join.id, removed_contact.id])
     end
 
     it 'ignores a contact id that does not exist and saves the rest' do

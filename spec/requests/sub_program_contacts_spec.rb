@@ -224,6 +224,16 @@ RSpec.describe 'Sub-program default contacts', type: :request do
     end
   end
 
+  it 'removes nothing when adding a contact fails' do
+    sign_in contact_editor
+    allow_any_instance_of(SubProgramContact).to receive(:save!).and_raise(ActiveRecord::RecordNotSaved)
+
+    save_contacts(all_stored.merge(do: [new_contact]))
+
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(SubProgramContact.where(sub_program_id: sub_program.id).ids).to contain_exactly(do_row.id, shelter_row.id, hsa_row.id)
+  end
+
   describe 'edit history' do
     around do |example|
       PaperTrail.enabled = true
