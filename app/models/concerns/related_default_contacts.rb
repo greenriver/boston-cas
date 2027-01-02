@@ -4,6 +4,8 @@
 # License detail: https://github.com/greenriver/boston-cas/blob/stable/LICENSE.md
 ###
 
+# frozen_string_literal: true
+
 module RelatedDefaultContacts
   extend ActiveSupport::Concern
 
@@ -100,5 +102,27 @@ module RelatedDefaultContacts
 
   def contact_type_for(input_name)
     Contact.contact_type_for(input_name)
+  end
+
+  private
+
+  # Rows that stay selected are left alone, so edit history records only additions and removals.
+  # Removal is by destroy, which records a version.
+  def save_contact_rows(rows, types)
+    all_types = rows.klass.contact_types
+    missing = types.index_with { |type| public_send("#{type}_contact_ids").map(&:to_i).uniq }
+    existing_ids = Contact.where(id: missing.values.flatten).pluck(:id)
+    types.each { |type| public_send("#{type}_contact_ids=", missing[type] & existing_ids) }
+    rows.find_each do |row|
+      row_types = all_types.select { |type| row[type] }
+      next unless row_types.intersect?(types)
+      next if row_types.one? && missing[row_types.first].delete(row.contact_id)
+
+      row.destroy!
+      (row_types - types).each { |type| rows.create!(type => true, :contact_id => row.contact_id) }
+    end
+    missing.each do |type, ids|
+      (ids & existing_ids).each { |id| rows.create!(type => true, :contact_id => id) }
+    end
   end
 end
