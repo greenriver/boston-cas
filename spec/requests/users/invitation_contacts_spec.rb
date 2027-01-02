@@ -13,13 +13,13 @@ RSpec.describe 'Contact linked to an invited user', type: :request do
   let(:admin) { create(:user).tap { |u| u.roles << create(:role, can_edit_users: true) } }
   let(:email) { 'shared@greenriver.com' }
 
-  def invite(address, agency_id: agency.id, role_ids: [''])
+  def invite(address, agency_id: agency.id, role_ids: [''], phone: '')
     sign_in admin
     post user_invitation_path, params: {
       user: {
         agency_id: agency_id,
         role_ids: role_ids,
-        contact_attributes: { first_name: 'Ann', last_name: 'Vited', phone: '', email: address },
+        contact_attributes: { first_name: 'Ann', last_name: 'Vited', phone: phone, email: address },
       },
     }
     User.find_by(email: address.downcase)
@@ -207,5 +207,73 @@ RSpec.describe 'Contact linked to an invited user', type: :request do
     expect(invitee.contact.id).to eq(own.id)
     expect(own.reload.email).to eq(email)
     expect { deliver_to(email) }.to change(Message.where(contact_id: own.id), :count).by(1)
+  end
+
+  describe 'phone number' do
+    it 'is saved on a new contact' do
+      expect(invite(email, phone: '555-0100').contact.phone).to eq('555-0100')
+    end
+
+    it 'replaces the number on an unlinked contact' do
+      unlinked = create(:contact, email: email, phone: '555-0199')
+
+      invite(email, phone: '555-0100')
+
+      expect(unlinked.reload).to have_attributes(user_id: User.find_by(email: email).id, phone: '555-0100')
+    end
+
+    it 'keeps the number on an unlinked contact when left blank' do
+      unlinked = create(:contact, email: email, phone: '555-0199')
+
+      invite(email, phone: '')
+
+      expect(unlinked.reload).to have_attributes(user_id: User.find_by(email: email).id, phone: '555-0199')
+    end
+  end
+
+  describe 'with an administrative role, which asks for a password first' do
+    let(:password) { Digest::SHA256.hexdigest('abcd1234abcd') }
+    let(:admin_role) { create(:role, can_edit_users: true) }
+
+    def request_invitation
+      sign_in admin
+      post confirm_users_invitations_path, params: {
+        user: {
+          agency_id: agency.id,
+          role_ids: ['', admin_role.id.to_s],
+          contact_attributes: { first_name: 'Ann', last_name: 'Vited', phone: '555-0100', email: email },
+        },
+      }
+    end
+
+    def confirm_with_password(entered)
+      form = Nokogiri::HTML(response.body).at_css(%(form[action="#{user_invitation_path}"]))
+      pairs = form.css('input[name]').map { |input| [input['name'], input['value'].to_s] }
+      fields = Rack::Utils.parse_nested_query(URI.encode_www_form(pairs))
+      fields['user']['confirmation_password'] = entered
+      post user_invitation_path, params: fields
+    end
+
+    it 'saves the phone number after a wrong password is corrected' do
+      request_invitation
+      confirm_with_password('wrong')
+      expect(User.find_by(email: email)).to be_nil
+
+      confirm_with_password(password)
+
+      invitee = User.find_by(email: email)
+      expect(invitee.contact.phone).to eq('555-0100')
+      expect(invitee.roles).to contain_exactly(admin_role)
+    end
+
+    it 'leaves a rejected password out of the redrawn page' do
+      request_invitation
+      confirm_with_password('rejected-password')
+
+      expect(response.body).to include('Incorrect password')
+      expect(response.body).not_to include('rejected-password')
+      password_inputs = Nokogiri::HTML(response.body).css('input[name="user[confirmation_password]"]')
+      expect(password_inputs.map { |input| input['type'] }).to eq(['password'])
+    end
   end
 end
