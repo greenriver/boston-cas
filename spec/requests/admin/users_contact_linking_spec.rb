@@ -45,9 +45,9 @@ RSpec.describe 'Linking a contact from the admin user form', type: :request do
     create(:user, email: email).tap { |owner| owner.contact.update_columns(email: address) }
   end
 
-  def submit(contact_attributes, role_ids: [''], email: user.email)
+  def submit(contact_attributes, role_ids: [''], email: user.email, **user_attributes)
     post confirm_admin_user_path(user), params: {
-      user: { agency_id: user.agency_id, email: email, role_ids: role_ids, contact_attributes: contact_attributes },
+      user: { agency_id: user.agency_id, email: email, role_ids: role_ids, contact_attributes: contact_attributes, **user_attributes },
     }
   end
 
@@ -223,9 +223,9 @@ RSpec.describe 'Linking a contact from the admin user form', type: :request do
   describe 'granting an administrative role, which asks for a password first' do
     let(:admin_role) { create(:role, can_edit_users: true) }
 
-    def confirm_with_password
+    def confirm_with_password(entered = password)
       fields = user_form_fields
-      fields['user']['confirmation_password'] = password
+      fields['user']['confirmation_password'] = entered
       post admin_user_path(user), params: fields
     end
 
@@ -266,6 +266,83 @@ RSpec.describe 'Linking a contact from the admin user form', type: :request do
       confirm_with_password
 
       expect(Contact.where(user_id: user.id).pluck(:first_name, :email)).to eq([['Ann', user.email]])
+    end
+
+    it 'leaves a rejected password out of the redrawn page' do
+      submit({ first_name: 'Ann', last_name: 'Vited' }, role_ids: ['', admin_role.id.to_s])
+      confirm_with_password('rejected-password')
+
+      expect(response.body).to include('Incorrect password')
+      expect(response.body).not_to include('rejected-password')
+      password_inputs = Nokogiri::HTML(response.body).css('input[name="user[confirmation_password]"]')
+      expect(password_inputs.map { |input| input['type'] }).to eq(['password'])
+    end
+
+    describe 'with changes to client access rules in the same save' do
+      let(:bedrooms) { create(:bedrooms_required) }
+      let(:veteran) { create(:veteran) }
+      let(:female) { create(:female) }
+      let!(:edited) { user.requirements.create!(rule: bedrooms, positive: true, variable: '1') }
+      let!(:removed) { user.requirements.create!(rule: veteran, positive: true) }
+
+      def rules_of(owner)
+        owner.requirements.reload.map { |requirement| [requirement.id, requirement.rule_id, requirement.positive, requirement.variable] }
+      end
+
+      def submit_rules(rules)
+        submit({ first_name: 'Ann', last_name: 'Vited' }, role_ids: ['', admin_role.id.to_s], requirements_attributes: rules)
+      end
+
+      def all_rule_changes
+        {
+          '0' => { id: edited.id, _destroy: '0', rule_id: bedrooms.id, positive: 'false', variable: '3' },
+          '1' => { id: removed.id, _destroy: '1', rule_id: veteran.id, positive: 'true' },
+          '2' => { rule_id: female.id, positive: 'true' },
+        }
+      end
+
+      context 'when the admin can assign rules' do
+        let(:admin) { create(:user).tap { |u| u.roles << create(:role, can_edit_users: true, can_assign_requirements: true) } }
+
+        it 'saves the edit, removal and addition only once the right password is entered' do
+          before_changes = rules_of(user)
+
+          submit_rules(all_rule_changes)
+          confirm_with_password('wrong')
+          expect(rules_of(user)).to match_array(before_changes)
+
+          confirm_with_password
+          expect(rules_of(user)).to contain_exactly(
+            [edited.id, bedrooms.id, false, '3'],
+            [be_an(Integer), female.id, true, nil],
+          )
+          expect(user.reload.roles).to contain_exactly(admin_role)
+        end
+
+        it 'changes nothing when a posted rule belongs to another user' do
+          other = create(:user)
+          others_rule = other.requirements.create!(rule: veteran, positive: true)
+          before_changes = rules_of(user)
+
+          submit_rules('0' => { id: others_rule.id, _destroy: '1', rule_id: veteran.id, positive: 'true' })
+          confirm_with_password
+
+          expect(response).to have_http_status(:not_found)
+          expect(rules_of(other)).to eq([[others_rule.id, veteran.id, true, nil]])
+          expect(rules_of(user)).to match_array(before_changes)
+          expect(user.reload.roles).to be_empty
+        end
+      end
+
+      it 'grants the role but leaves the rules alone when the admin cannot assign rules' do
+        before_changes = rules_of(user)
+
+        submit_rules(all_rule_changes)
+        confirm_with_password
+
+        expect(user.reload.roles).to contain_exactly(admin_role)
+        expect(rules_of(user)).to match_array(before_changes)
+      end
     end
   end
 end
