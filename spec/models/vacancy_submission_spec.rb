@@ -173,6 +173,86 @@ RSpec.describe VacancySubmission, type: :model do
       end
     end
 
+    describe 'age limit values' do
+      def submission_with_age(age_limit, status: 'awaiting_approval')
+        described_class.new(
+          status: status,
+          draft_data: {
+            'program_id' => program.id,
+            'sub_program_id' => sub_program.id,
+            'is_voucher' => false,
+            'units' => [{ **unit_details, 'building_id' => building.id, 'unit_number' => '1A', 'age_limit' => age_limit }],
+          },
+        )
+      end
+
+      ['62+ ', '99+'].each do |age_limit|
+        it "rejects #{age_limit.inspect} on a submitted vacancy" do
+          vs = submission_with_age(age_limit)
+
+          expect(vs).not_to be_valid
+          expect(unit_errors(vs)).to contain_exactly(
+            unit_index: 0, field: 'age_limit', field_message: 'Select an age limit', full_message: 'Unit 1 needs an age limit',
+          )
+        end
+      end
+
+      it 'saves a draft holding an unknown age limit' do
+        vs = submission_with_age('99+', status: 'draft')
+
+        expect(vs.save).to be(true)
+        expect(vs.reload.units.first['age_limit']).to eq('99+')
+      end
+    end
+
+    describe 'bedroom and accessibility values' do
+      def submission_with_unit(status: 'awaiting_approval', **attributes)
+        unit = { **unit_details, 'building_id' => building.id, 'unit_number' => '1A' }
+        described_class.new(
+          status: status,
+          draft_data: {
+            'program_id' => program.id,
+            'sub_program_id' => sub_program.id,
+            'is_voucher' => false,
+            'units' => [unit, { **unit, 'unit_number' => '1B', **attributes.stringify_keys }],
+          },
+        )
+      end
+
+      it 'rejects a bedroom value that is not one of the options' do
+        vs = submission_with_unit(bedrooms: 'Two bedrooms ')
+
+        expect(vs).not_to be_valid
+        expect(unit_errors(vs)).to contain_exactly(
+          unit_index: 1, field: 'bedrooms', field_message: 'Select the number of bedrooms', full_message: 'Unit 2 needs a number of bedrooms',
+        )
+      end
+
+      it 'accepts the legacy bedroom label' do
+        expect(submission_with_unit(bedrooms: 'Three or more bedrooms')).to be_valid
+      end
+
+      it 'rejects an accessibility value that is not one of the options' do
+        vs = submission_with_unit(accessibility: ['Ground floor unit', 'Wheelchair accessible unit '])
+
+        expect(vs).not_to be_valid
+        expect(unit_errors(vs)).to contain_exactly(
+          unit_index: 1, field: 'accessibility', field_message: 'Select accessibility from the listed options', full_message: 'Unit 2 has an unknown accessibility option',
+        )
+      end
+
+      it 'accepts a blank accessibility value' do
+        expect(submission_with_unit(accessibility: [''])).to be_valid
+      end
+
+      it 'saves a draft holding unknown bedroom and accessibility values' do
+        vs = submission_with_unit(status: 'draft', bedrooms: 'Two bedrooms ', accessibility: ['Wheelchair accessible unit '])
+
+        expect(vs.save).to be(true)
+        expect(vs.reload.units.last.slice('bedrooms', 'accessibility')).to eq('bedrooms' => 'Two bedrooms ', 'accessibility' => ['Wheelchair accessible unit '])
+      end
+    end
+
     context 'when a unit has more than four bedrooms' do
       let(:submission) do
         described_class.new(
@@ -592,6 +672,14 @@ RSpec.describe VacancySubmission, type: :model do
           expect(submission).not_to be_valid
           expect(unit_errors(submission)).to contain_exactly(error_for('value does not belong to Laundry'))
         end
+      end
+    end
+  end
+
+  describe '.age_limit_rules' do
+    [nil, '', '99+'].each do |age_limit|
+      it "returns no rules for #{age_limit.inspect}" do
+        expect(described_class.age_limit_rules(age_limit)).to eq([])
       end
     end
   end
@@ -1703,44 +1791,107 @@ RSpec.describe VacancySubmission, type: :model do
         end
 
         context 'age_limit' do
+          let!(:youth_rule) { create(:is_currently_youth) }
+          let(:age_greater_than_sixty_two_rule) { Rules::AgeGreaterThanSixtyTwo.sole }
+
+          def age_unit(age_limit, **attributes)
+            { **unit_details, 'building_id' => building.id, 'unit_number' => '1A', 'age_limit' => age_limit, **attributes.stringify_keys }
+          end
+
+          def age_requirements(unit)
+            unit.requirements.reject { |r| r.rule.is_a?(Rules::BedroomExact) }
+          end
+
+          def rule_pairs(requirements)
+            requirements.map { |r| [r.rule.type, r.positive] }
+          end
+
           {
-            '50+' => :age_greater_than_fifty_rule,
-            '55+' => :age_greater_than_fifty_five_rule,
-            '60+' => :age_greater_than_sixty_rule,
-          }.each do |age_limit_option, rule_let|
-            it "creates the expected Requirement for age_limit: #{age_limit_option}" do
-              physical_submission.units = [
-                {
-                  **unit_details,
-                  'building_id' => building.id,
-                  'unit_number' => '1A',
-                  'age_limit' => age_limit_option,
-                },
-              ]
+            'N/A' => [],
+            '18-24 (youth)' => [['Rules::Youth', true]],
+            '50+' => [['Rules::AgeGreaterThanFifty', true]],
+            '55+' => [['Rules::AgeGreaterThanFiftyFive', true]],
+            '62+' => [['Rules::AgeGreaterThanSixtyTwo', true]],
+            '60+' => [['Rules::AgeGreaterThanSixty', true]],
+          }.each do |age_limit_option, expected|
+            it "creates the expected Requirements for age_limit: #{age_limit_option}" do
+              physical_submission.units = [age_unit(age_limit_option)]
               physical_submission.save!
 
               physical_submission.approve!(user: user)
-              age_requirements = Unit.last.requirements.reject { |r| r.rule.is_a?(Rules::BedroomExact) }
-              expect(age_requirements.size).to eq(1)
-              requirement = age_requirements.last
-              expect(requirement.rule.type).to eq(send(rule_let).type)
-              expect(requirement.positive).to eq(true)
+
+              expect(rule_pairs(age_requirements(Unit.last))).to match_array(expected)
             end
           end
 
-          it 'creates no Requirement when age_limit is N/A' do
-            physical_submission.units = [
-              {
-                **unit_details,
-                'building_id' => building.id,
-                'unit_number' => '1A',
-                'age_limit' => 'N/A',
-              },
-            ]
+          it 'replaces the age requirement after an edit and keeps a hand-added one for the same rule' do
+            hand_added = { 'rule_id' => age_greater_than_sixty_two_rule.id.to_s, 'positive' => 'true', 'variable' => '' }
+            physical_submission.units = [age_unit('62+', requirements: [hand_added])]
+            physical_submission.save!
+            physical_submission.return_for_changes!(body: 'Wrong age.', user: user)
+
+            edited = physical_submission.draft_data.merge('units' => [age_unit('18-24 (youth)', requirements: [hand_added])])
+            physical_submission.save_edit!(user: user, draft_data: edited)
+            physical_submission.resubmit!(user: user)
+            physical_submission.approve!(user: user)
+
+            expect(rule_pairs(age_requirements(Unit.last))).to contain_exactly(
+              ['Rules::Youth', true],
+              ['Rules::AgeGreaterThanSixtyTwo', true],
+            )
+          end
+
+          it 'keeps a hand-added requirement for the rule the age limit also adds' do
+            hand_added = { 'rule_id' => age_greater_than_sixty_two_rule.id.to_s, 'positive' => 'true', 'variable' => '' }
+            physical_submission.units = [age_unit('62+', requirements: [hand_added])]
             physical_submission.save!
 
             physical_submission.approve!(user: user)
-            expect(Unit.last.requirements.map { |r| r.rule.type }).to eq(['Rules::BedroomExact'])
+
+            expect(age_requirements(Unit.last).map { |r| [r.rule_id, r.positive] }).to eq([[age_greater_than_sixty_two_rule.id, true]] * 2)
+          end
+
+          it 'matches clients aged 18 through 24 and clients marked as youth with no date of birth for age_limit: 18-24 (youth)' do
+            travel_to Date.new(2026, 6, 15) do
+              physical_submission.units = [age_unit('18-24 (youth)', 'date_ready': Date.current.iso8601)]
+              physical_submission.save!
+              physical_submission.approve!(user: user)
+              turns_eighteen_today = create(:client, date_of_birth: Date.new(2008, 6, 15))
+              turns_twenty_five_tomorrow = create(:client, date_of_birth: Date.new(2001, 6, 16))
+              turns_eighteen_tomorrow = create(:client, date_of_birth: Date.new(2008, 6, 16))
+              turns_twenty_five_today = create(:client, date_of_birth: Date.new(2001, 6, 15))
+              marked_as_youth = create(:client, date_of_birth: nil, is_currently_youth: true)
+              unknown_age = create(:client, date_of_birth: nil, is_currently_youth: false)
+              clients = Client.where(id: [turns_eighteen_today, turns_twenty_five_tomorrow, turns_eighteen_tomorrow, turns_twenty_five_today, marked_as_youth, unknown_age].map(&:id))
+
+              matching = age_requirements(Unit.last).reduce(clients) { |scope, requirement| requirement.clients_that_fit(scope) }
+
+              expect(matching).to contain_exactly(turns_eighteen_today, turns_twenty_five_tomorrow, marked_as_youth)
+            end
+          end
+
+          def expect_approval_refused(message)
+            counts = -> { [Unit.count, Voucher.count, Requirement.count] }
+
+            expect do
+              expect { physical_submission.approve!(user: user) }.to raise_error(ActiveRecord::RecordInvalid, message)
+            end.not_to(change { counts.call })
+            expect(physical_submission.reload.status).to eq('awaiting_approval')
+          end
+
+          it 'creates nothing when the rule for the age limit is not configured' do
+            Rule.where(type: 'Rules::Youth').destroy_all
+            physical_submission.units = [age_unit('18-24 (youth)')]
+            physical_submission.save!
+
+            expect_approval_refused(/Required rule 'Rules::Youth' is not configured/)
+          end
+
+          it 'creates nothing when the stored age limit is unknown' do
+            physical_submission.units = [age_unit('99+')]
+            physical_submission.save!(validate: false)
+
+            expect_approval_refused(/Unit 1 needs an age limit/)
           end
         end
 

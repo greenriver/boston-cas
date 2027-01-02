@@ -7,6 +7,8 @@
     %dd.vs-field-value.mb-2= unit['age_limit'].presence || '—'
     %dt.vs-field-label Bedrooms
     %dd.vs-field-value.mb-2= VacancySubmission.bedrooms_label(unit['bedrooms'].presence) || '—'
+  - age_limit_label = local_assigns[:approved] ? 'Added by the age limit' : 'Added at approval by the age limit'
+  = render 'vacancy_submissions/age_limit_requirements', requirements: vacancy_age_limit_requirements(unit['age_limit']), label: age_limit_label
 - else
   %fieldset.mb-4
     %legend
@@ -17,15 +19,20 @@
           Date unit will be ready
           %abbr{title: 'required'} *
         %input.form-control{ type: 'date', name: "vacancy_submission[units][#{index}][date_ready]", value: unit['date_ready'], min: Date.today.iso8601, required: true }
-    .row.mb-3
+    .row.mb-3{ data: { controller: 'vacancy-unit-age-limit' } }
       .col-md-6
         %label.form-label
           Age limit
           %abbr{title: 'required'} *
-        %select.form-select.select2{ name: "vacancy_submission[units][#{index}][age_limit]", required: true }
+        %select.form-select.select2{ name: "vacancy_submission[units][#{index}][age_limit]", required: true, data: { 'vacancy-unit-age-limit-target' => 'select' } }
           %option{value: ''} Select...
           - VacancySubmission::AGE_LIMIT_OPTIONS.each_key do |opt|
             %option{value: opt, selected: unit['age_limit'] == opt}= opt
+      .col-12{ aria: { live: 'polite' } }
+        - VacancySubmission::AGE_LIMIT_OPTIONS.each do |opt, age_rules|
+          - next if age_rules.empty?
+          .mt-2{ data: { 'vacancy-unit-age-limit-target' => 'requirements', 'age-limit' => opt }, hidden: unit['age_limit'] != opt }
+            = render 'vacancy_submissions/age_limit_requirements', requirements: vacancy_age_limit_requirements(opt), label: 'Added at approval by the age limit'
     .row.mb-3
       .col-md-6
         %label.form-label

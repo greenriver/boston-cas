@@ -1,0 +1,4 @@
+- if requirements.any?
+  %div{ data: { 'age-limit-requirements': '' } }
+    %p.vs-field-label= label
+    = render 'requirement_manager/requirements_table', requirements: requirements, on_unit: true

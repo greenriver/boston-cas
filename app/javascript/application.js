@@ -12,6 +12,7 @@ import ReturnModalController from './controllers/return_modal_controller'
 import RoleManagerController from './controllers/role_manager_controller'
 import VacancySubmissionFormController from './controllers/vacancy_submission_form_controller'
 import RequirementsController from './controllers/requirements_controller'
+import VacancyUnitAgeLimitController from './controllers/vacancy_unit_age_limit_controller'
 import VacancyUnitBuildingController from './controllers/vacancy_unit_building_controller'
 import VacancyUnitHousingAttributesController from './controllers/vacancy_unit_housing_attributes_controller'
 import VacancyUnitMediaLinksController from './controllers/vacancy_unit_media_links_controller'
@@ -58,6 +59,7 @@ application.register('return-modal', ReturnModalController)
 application.register('role-manager', RoleManagerController)
 application.register('vacancy-submission-form', VacancySubmissionFormController)
 application.register('requirements', RequirementsController)
+application.register('vacancy-unit-age-limit', VacancyUnitAgeLimitController)
 application.register('vacancy-unit-building', VacancyUnitBuildingController)
 application.register('vacancy-unit-housing-attributes', VacancyUnitHousingAttributesController)
 application.register('vacancy-unit-media-links', VacancyUnitMediaLinksController)
