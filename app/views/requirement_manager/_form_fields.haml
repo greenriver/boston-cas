@@ -5,6 +5,7 @@
 - all_rules = Rule.order(:name).to_a
 - all_rules_by_id = all_rules.index_by(&:id)
 - requirements = form.object.requirements.reject(&:marked_for_destruction?).sort_by { |r| r.created_at || Time.current }
+- removed_requirements = form.object.requirements.select { |r| r.persisted? && r.marked_for_destruction? }
 - base_name = form.object_name
 
 .row
@@ -59,6 +60,10 @@
                         %input.form-control{ type: 'text', name: "#{base_name}[requirements_attributes][#{req_i}][variable]", value: req.variable, placeholder: 'Value', class: ('is-invalid' if variable_errors.any?), data: { 'req-variable': '' }}
                       - if variable_errors.any?
                         .invalid-feedback.d-block= variable_errors.first
+              - removed_requirements.each.with_index(requirements.size) do |req, req_i|
+                %div{hidden: true, data: { 'req-entry': '' }}
+                  %input{type: 'hidden', name: "#{base_name}[requirements_attributes][#{req_i}][id]", value: req.id}
+                  %input{type: 'hidden', name: "#{base_name}[requirements_attributes][#{req_i}][_destroy]", value: '1'}
             %template{data: { 'req-template': '' }}
               .mb-2{data: { 'req-entry': '' }}
                 .d-flex.gap-2.align-items-center
