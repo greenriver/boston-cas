@@ -59,6 +59,17 @@ RSpec.describe Rules::Youth, type: :model do
       end
     end
 
+    context 'when clients have a date of birth outside the youth range' do
+      it 'treats only clients marked as youth as youth' do
+        marked = create(:client, is_currently_youth: true, date_of_birth: 30.years.ago.to_date)
+        unmarked = create(:client, is_currently_youth: false, date_of_birth: 30.years.ago.to_date)
+        clients = Client.where(id: [marked.id, unmarked.id])
+
+        expect(positive.clients_that_fit(clients)).to contain_exactly(marked)
+        expect(negative.clients_that_fit(clients)).to contain_exactly(unmarked)
+      end
+    end
+
     context 'when clients have a birthday today or tomorrow' do
       it 'treats ages 18 through 24 as youth' do
         travel_to Date.new(2026, 6, 15) do
