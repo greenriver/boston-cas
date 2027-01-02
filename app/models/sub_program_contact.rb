@@ -4,7 +4,11 @@
 # License detail: https://github.com/greenriver/boston-cas/blob/stable/LICENSE.md
 ###
 
+# frozen_string_literal: true
+
 class SubProgramContact < ApplicationRecord
+  has_paper_trail
+
   belongs_to :sub_program, inverse_of: :sub_program_contacts
   belongs_to :contact, inverse_of: :sub_program_contacts
 

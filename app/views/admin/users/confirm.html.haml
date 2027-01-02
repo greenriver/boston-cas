@@ -8,16 +8,22 @@
     = @admin_role_name
     to this account, you are granting the user administrative privileges. To confirm this change, please
     enter your password below.
+  - if can_assign_requirements? && request.POST[:user].key?(:requirements_attributes)
+    %p Any changes you made to the client access rules will be saved at the same time.
 
   = simple_form_for [:admin, @user] do |f|
     = f.error_notification
 
     = f.hidden_field "safari_username", value: "nil"
 
-    - request.POST[:user].each do | key, value |
+    - request.POST[:user].except(:confirmation_password).each do | key, value |
       - if value.is_a? Array
         - value.each do |item|
           = f.hidden_field key, multiple: true, value: item
+      - elsif key == 'requirements_attributes'
+        - value.each do |index, attributes|
+          - attributes.each do |name, attribute|
+            = hidden_field_tag "user[requirements_attributes][#{index}][#{name}]", attribute, id: nil
       - elsif value.is_a? Hash
         = f.simple_fields_for :contact do |c|
           - value.each do | key, value |

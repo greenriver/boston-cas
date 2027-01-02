@@ -68,15 +68,8 @@ module Admin
     end
 
     def edit
-      # check for existing contact with the same email
-      contact = Contact.where('LOWER(email) = ?', @user.email.downcase)&.first
-      unless @user.contact
-        if contact.present?
-          @user.contact = contact
-        else
-          @user.build_contact
-        end
-      end
+      offer_unlinked_contact
+      @user.build_contact unless @user.contact
       @client_contacts = Client.where(id: ClientContact.where(contact_id: @user.contact).select(:client_id))
       @subgrantee_contacts = Subgrantee.where(id: SubgranteeContact.where(contact_id: @user.contact).select(:subgrantee_id))
       @building_contacts = Building.where(id: BuildingContact.where(contact_id: @user.contact).select(:building_id))
@@ -84,7 +77,10 @@ module Admin
     end
 
     def confirm
-      update unless adding_admin?
+      return update unless adding_admin?
+
+      # The confirmation page carries the contact fields forward only when the user has a contact object.
+      @user.build_contact unless @user.contact
     end
 
     def impersonate
@@ -101,17 +97,17 @@ module Admin
     def update
       if adding_admin?
         unless current_user.valid_password?(confirmation_params[:confirmation_password])
-          flash[:error] = 'User not updated. Incorrect password'
+          flash.now[:error] = 'User not updated. Incorrect password'
+          @user.build_contact unless @user.contact
           render :confirm
           return
         end
       end
 
-      @user.assign_attributes(user_params)
-      if @user.save
+      if save_user
         redirect_to({ action: :index }, notice: 'User updated')
       else
-        flash[:error] = 'Please review the form problems below'
+        flash.now[:error] = 'Please review the form problems below'
         render :edit
       end
     end
@@ -139,6 +135,28 @@ module Admin
     end
 
     private
+
+    # The contact to link is looked up here rather than taken from the form, which can be stale.
+    def save_user
+      User.transaction do
+        @user.lock!
+        linking = params.dig(:user, :contact_attributes).present? && @user.contact.nil?
+        offer_unlinked_contact(Contact.lock) if linking
+        @user.assign_attributes(user_params)
+        raise ActiveRecord::Rollback unless @user.save
+
+        @user.reclaim_email_from_other_users_contacts
+        true
+      end
+    end
+
+    # Sets the association without saving it; `@user.contact =` would write the link immediately.
+    def offer_unlinked_contact(scope = Contact.all)
+      return if @user.contact
+
+      contact = scope.unlinked_with_email(@user.email).first
+      @user.association(:contact).target = contact if contact
+    end
 
     def adding_admin?
       existing_roles = @user.user_roles
@@ -173,7 +191,7 @@ module Admin
         :exclude_from_directory,
         :exclude_phone_from_directory,
         role_ids: [],
-        contact_attributes: [:id, :first_name, :last_name, :phone, :email, :role],
+        contact_attributes: [:first_name, :last_name, :phone, :role],
         requirements_attributes: [:id, :rule_id, :positive, :variable, :_destroy],
       )
       assignable_requirements(permitted)

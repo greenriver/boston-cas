@@ -10,7 +10,7 @@ class ImmediateMailer < ApplicationMailer
   def immediate(message, recipient, delivery_method_options = nil)
     @message = message
     # Don't send to disabled accounts, or contacts with no accounts
-    contact = Contact.find_by(email: recipient)
+    contact = message.contact
     return if contact.blank? || !contact.notification_recipient?
 
     mail(

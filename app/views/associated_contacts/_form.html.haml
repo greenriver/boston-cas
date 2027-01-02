@@ -7,7 +7,10 @@
       = contact_fields.input :first_name, disabled: disabled, hint: hint
       = contact_fields.input :last_name, disabled: disabled
       = contact_fields.input :role, disabled: disabled
-      = contact_fields.input :email, as: :email, disabled: disabled
+      - if (user = contact_fields.object.user)
+        = contact_fields.input :email, as: :email, disabled: true, input_html: { value: user.email }, hint: 'This is the email the user signs in with. Change it on their user account.'
+      - else
+        = contact_fields.input :email, as: :email, disabled: disabled
       = contact_fields.input :phone, disabled: disabled
       = contact_fields.input :cell_phone, disabled: disabled
 
